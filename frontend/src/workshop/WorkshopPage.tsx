@@ -1,0 +1,410 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  ClipboardCheck,
+  ClipboardList,
+  LayoutDashboard,
+  Package,
+  PackagePlus,
+  Wrench,
+} from "lucide-react";
+import type {
+  ApiRequest,
+  Part,
+  PartAliasCreate,
+  PartCreate,
+  PartNumber,
+  PartWithdrawal,
+  PartWithdrawalCreate,
+  PrimaryNumberChange,
+  Reconciliation,
+  ReconciliationCreate,
+  ReviewDecision,
+  StockReceipt,
+  StockReceiptCreate,
+  WorkOrder,
+  WorkOrderCreate,
+  WorkshopUser,
+  WorkshopUserIdentity,
+} from "./types";
+import { workshopErrorMessage } from "./messages";
+import { buildUserDirectory, indexById } from "./utils";
+import { UserDirectoryContext } from "./userDirectory";
+import WorkOrdersTab from "./WorkOrdersTab";
+import PartsTab from "./PartsTab";
+import WithdrawalsTab from "./WithdrawalsTab";
+import ReconciliationsTab from "./ReconciliationsTab";
+import ReceiptsTab from "./ReceiptsTab";
+import OverviewTab, { type OverviewTarget } from "./OverviewTab";
+
+type Tab = "overview" | OverviewTarget | "receipts";
+
+type Resource =
+  | "workOrders"
+  | "parts"
+  | "withdrawals"
+  | "receipts"
+  | "reconciliations"
+  | "users";
+
+const ENDPOINTS: Record<Resource, string> = {
+  workOrders: "/workshop/work-orders",
+  parts: "/workshop/parts",
+  withdrawals: "/workshop/withdrawals",
+  receipts: "/workshop/receipts",
+  reconciliations: "/workshop/reconciliations",
+  users: "/workshop/users",
+};
+
+type WorkshopData = {
+  workOrders: WorkOrder[];
+  parts: Part[];
+  withdrawals: PartWithdrawal[];
+  receipts: StockReceipt[];
+  reconciliations: Reconciliation[];
+  // Users referenced in the records, for showing who did what.
+  users: WorkshopUserIdentity[];
+};
+
+const EMPTY_DATA: WorkshopData = {
+  workOrders: [],
+  parts: [],
+  withdrawals: [],
+  receipts: [],
+  reconciliations: [],
+  users: [],
+};
+
+type WorkshopPageProps = {
+  apiRequest: ApiRequest;
+  currentUser: WorkshopUser;
+};
+
+function WorkshopPage({ apiRequest, currentUser }: WorkshopPageProps) {
+  // Mirrors backend permissions; the backend remains the authority.
+  const canManage = currentUser.role === "customer_admin";
+  const canWithdraw =
+    currentUser.role === "customer_admin" || currentUser.role === "technician";
+
+  const [tab, setTab] = useState<Tab>("overview");
+  const [data, setData] = useState<WorkshopData>(EMPTY_DATA);
+  // `loading` covers only the first load; a manual refresh keeps the tabs
+  // (and their form state) mounted.
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState("");
+
+  // apiRequest is recreated on every App render; the initial load must run
+  // once, so it reads the latest function through a ref.
+  const apiRef = useRef(apiRequest);
+  useEffect(() => {
+    apiRef.current = apiRequest;
+  });
+
+  async function fetchResources(api: ApiRequest, resources: Resource[]) {
+    const results = await Promise.all(
+      resources.map((resource) => api(ENDPOINTS[resource]))
+    );
+    return Object.fromEntries(
+      resources.map((resource, index) => [resource, results[index]])
+    ) as Partial<WorkshopData>;
+  }
+
+  async function refresh(...resources: Resource[]) {
+    try {
+      // A new record may reference a user that is not in the directory yet.
+      const withUsers = Array.from(new Set<Resource>([...resources, "users"]));
+      const updates = await fetchResources(apiRequest, withUsers);
+      setData((previous) => ({ ...previous, ...updates }));
+    } catch (err) {
+      setLoadError(workshopErrorMessage(err, "Kunde inte uppdatera verkstadsdata."));
+    }
+  }
+
+  async function reload() {
+    setRefreshing(true);
+    setLoadError("");
+    await refresh("workOrders", "parts", "withdrawals", "receipts", "reconciliations");
+    setRefreshing(false);
+  }
+
+  useEffect(() => {
+    let cancelled = false;
+
+    fetchResources(apiRef.current, [
+      "workOrders",
+      "parts",
+      "withdrawals",
+      "receipts",
+      "reconciliations",
+      "users",
+    ])
+      .then((loaded) => {
+        if (!cancelled) setData({ ...EMPTY_DATA, ...loaded });
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setLoadError(workshopErrorMessage(err, "Kunde inte hämta verkstadsdata."));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const partsById = useMemo(() => indexById(data.parts), [data.parts]);
+  const userDirectory = useMemo(() => buildUserDirectory(data.users), [data.users]);
+
+  async function createWorkOrder(payload: WorkOrderCreate) {
+    await apiRequest(ENDPOINTS.workOrders, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    await refresh("workOrders");
+  }
+
+  async function createPart(payload: PartCreate) {
+    await apiRequest(ENDPOINTS.parts, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    await refresh("parts");
+  }
+
+  // Part number history. Every change reloads the parts afterwards, also on
+  // failure: a 409 often means someone else changed the numbers, and the
+  // part list (primary number, aliases, retired numbers) must show that.
+  async function loadPartNumbers(partId: string) {
+    return (await apiRequest(
+      `${ENDPOINTS.parts}/${partId}/numbers`
+    )) as PartNumber[];
+  }
+
+  async function changePartNumbers(path: string, payload?: unknown) {
+    try {
+      await apiRequest(path, {
+        method: "POST",
+        body: payload === undefined ? undefined : JSON.stringify(payload),
+      });
+    } finally {
+      await refresh("parts");
+    }
+  }
+
+  async function addPartAlias(partId: string, payload: PartAliasCreate) {
+    await changePartNumbers(`${ENDPOINTS.parts}/${partId}/aliases`, payload);
+  }
+
+  async function retirePartAlias(partId: string, numberId: string) {
+    await changePartNumbers(
+      `${ENDPOINTS.parts}/${partId}/numbers/${numberId}/retire`
+    );
+  }
+
+  async function changePrimaryNumber(partId: string, payload: PrimaryNumberChange) {
+    await changePartNumbers(`${ENDPOINTS.parts}/${partId}/primary-number`, payload);
+  }
+
+  async function createWithdrawal(payload: PartWithdrawalCreate) {
+    try {
+      await apiRequest(ENDPOINTS.withdrawals, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    } catch (err) {
+      // E.g. 409 insufficient stock: show the current stock next to the error.
+      await refresh("parts");
+      throw err;
+    }
+    await refresh("withdrawals", "parts");
+  }
+
+  // The key identifies one logical receipt: the tab sends the same key when
+  // the same receipt is retried, so a lost response cannot register it twice.
+  async function createReceipt(payload: StockReceiptCreate, idempotencyKey: string) {
+    try {
+      await apiRequest(ENDPOINTS.receipts, {
+        method: "POST",
+        headers: { "Idempotency-Key": idempotencyKey },
+        body: JSON.stringify(payload),
+      });
+    } catch (err) {
+      // Show the current stock next to the error.
+      await refresh("parts");
+      throw err;
+    }
+    // Stock has increased, which can make a pending count stale.
+    await refresh("receipts", "parts");
+  }
+
+  async function createReconciliation(payload: ReconciliationCreate) {
+    await apiRequest(ENDPOINTS.reconciliations, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    // Creating a reconciliation never changes stock; parts are not reloaded.
+    await refresh("reconciliations");
+  }
+
+  async function reviewReconciliation(id: string, decision: ReviewDecision) {
+    try {
+      await apiRequest(`${ENDPOINTS.reconciliations}/${id}/review`, {
+        method: "POST",
+        body: JSON.stringify({ decision }),
+      });
+    } finally {
+      // On success stock may have changed; on 409 (stale or already
+      // reviewed) the lists must show the current state.
+      await refresh("reconciliations", "parts");
+    }
+  }
+
+  const pendingCount = data.reconciliations.filter(
+    (item) => item.status === "pending"
+  ).length;
+
+  const tabs: { id: Tab; label: string; icon: typeof Wrench }[] = [
+    { id: "overview", label: "Översikt", icon: LayoutDashboard },
+    { id: "withdrawals", label: "Materialuttag", icon: Wrench },
+    { id: "work-orders", label: "Arbetsordrar", icon: ClipboardList },
+    { id: "parts", label: "Artiklar", icon: Package },
+    { id: "receipts", label: "Inleverans", icon: PackagePlus },
+    {
+      id: "reconciliations",
+      label: pendingCount > 0 ? `Avstämning (${pendingCount})` : "Avstämning",
+      icon: ClipboardCheck,
+    },
+  ];
+
+  return (
+    <div className="users-page workshop-page">
+      <div className="users-heading">
+        <div>
+          <h1>Verkstad</h1>
+          <p>
+            {canManage
+              ? "Hantera arbetsordrar, artiklar, materialuttag, inleveranser och lageravstämningar."
+              : canWithdraw
+                ? "Registrera materialuttag och se lagersaldo."
+                : "Se arbetsordrar, lagersaldo, uttag, inleveranser och avstämningar."}
+          </p>
+        </div>
+
+        <button
+          className="refresh-documents"
+          onClick={() => void reload()}
+          disabled={loading || refreshing}
+        >
+          {loading || refreshing ? "Hämtar..." : "Uppdatera"}
+        </button>
+      </div>
+
+      <div className="workshop-tabs" role="tablist">
+        {tabs.map((item) => {
+          const Icon = item.icon;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === item.id}
+              className={`workshop-tab ${tab === item.id ? "active" : ""}`}
+              onClick={() => setTab(item.id)}
+            >
+              <Icon size={17} />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {loadError && <div className="document-error">{loadError}</div>}
+
+      {loading ? (
+        <p>Hämtar verkstadsdata...</p>
+      ) : (
+        <UserDirectoryContext.Provider value={userDirectory}>
+          <div hidden={tab !== "overview"}>
+            <OverviewTab
+              workOrders={data.workOrders}
+              parts={data.parts}
+              partsById={partsById}
+              withdrawals={data.withdrawals}
+              reconciliations={data.reconciliations}
+              currentUser={currentUser}
+              onNavigate={setTab}
+            />
+          </div>
+
+          {/* Tabs stay mounted so form state (e.g. the selected work order)
+              survives switching tabs. */}
+          <div hidden={tab !== "withdrawals"}>
+            <WithdrawalsTab
+              workOrders={data.workOrders}
+              parts={data.parts}
+              partsById={partsById}
+              withdrawals={data.withdrawals}
+              currentUser={currentUser}
+              canWithdraw={canWithdraw}
+              onCreate={createWithdrawal}
+            />
+          </div>
+
+          <div hidden={tab !== "work-orders"}>
+            <WorkOrdersTab
+              workOrders={data.workOrders}
+              withdrawals={data.withdrawals}
+              partsById={partsById}
+              currentUser={currentUser}
+              canManage={canManage}
+              onCreate={createWorkOrder}
+            />
+          </div>
+
+          <div hidden={tab !== "parts"}>
+            <PartsTab
+              parts={data.parts}
+              currentUser={currentUser}
+              canManage={canManage}
+              onCreate={createPart}
+              numberActions={{
+                load: loadPartNumbers,
+                addAlias: addPartAlias,
+                retireAlias: retirePartAlias,
+                changePrimary: changePrimaryNumber,
+              }}
+            />
+          </div>
+
+          <div hidden={tab !== "receipts"}>
+            <ReceiptsTab
+              parts={data.parts}
+              partsById={partsById}
+              receipts={data.receipts}
+              currentUser={currentUser}
+              canManage={canManage}
+              onCreate={createReceipt}
+            />
+          </div>
+
+          <div hidden={tab !== "reconciliations"}>
+            <ReconciliationsTab
+              reconciliations={data.reconciliations}
+              parts={data.parts}
+              partsById={partsById}
+              currentUser={currentUser}
+              canManage={canManage}
+              onCreate={createReconciliation}
+              onReview={reviewReconciliation}
+            />
+          </div>
+        </UserDirectoryContext.Provider>
+      )}
+    </div>
+  );
+}
+
+export default WorkshopPage;

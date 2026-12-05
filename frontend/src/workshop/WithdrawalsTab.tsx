@@ -1,0 +1,268 @@
+import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import type {
+  Part,
+  PartWithdrawal,
+  PartWithdrawalCreate,
+  WorkOrder,
+  WorkshopUser,
+} from "./types";
+import { workshopErrorMessage } from "./messages";
+import { formatDateTime, userLabel } from "./utils";
+import { useUserDirectory } from "./userDirectory";
+import PartPicker from "./PartPicker";
+
+type Confirmation = {
+  partId: string;
+  quantity: number;
+  orderNumber: string;
+};
+
+type WithdrawalsTabProps = {
+  workOrders: WorkOrder[];
+  parts: Part[];
+  partsById: Map<string, Part>;
+  withdrawals: PartWithdrawal[];
+  currentUser: WorkshopUser;
+  canWithdraw: boolean;
+  onCreate: (data: PartWithdrawalCreate) => Promise<void>;
+};
+
+function WithdrawalsTab({
+  workOrders,
+  parts,
+  partsById,
+  withdrawals,
+  currentUser,
+  canWithdraw,
+  onCreate,
+}: WithdrawalsTabProps) {
+  // Kept after a successful withdrawal: several parts are usually taken
+  // for the same work order in a row.
+  const userDirectory = useUserDirectory();
+  const [workOrderId, setWorkOrderId] = useState(
+    workOrders.length === 1 ? workOrders[0].id : ""
+  );
+  const [partId, setPartId] = useState<string | null>(null);
+  const [quantity, setQuantity] = useState("1");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+
+  const searchRef = useRef<HTMLInputElement>(null);
+  const quantityRef = useRef<HTMLInputElement>(null);
+
+  const selectedPart = partId ? partsById.get(partId) ?? null : null;
+  const quantityValue = Number(quantity);
+  const quantityValid = Number.isInteger(quantityValue) && quantityValue > 0;
+  const exceedsStock =
+    selectedPart !== null &&
+    quantityValid &&
+    quantityValue > selectedPart.stock_quantity;
+
+  // Focus moves in layout effects, i.e. synchronously right after React
+  // swaps the search field and the selected part. With a deferred focus
+  // (requestAnimationFrame/useEffect), keys typed immediately after Enter
+  // landed on <body> and were lost.
+  useLayoutEffect(() => {
+    if (canWithdraw && workOrderId && !partId) {
+      searchRef.current?.focus();
+    }
+  }, [canWithdraw, workOrderId, partId]);
+
+  useLayoutEffect(() => {
+    if (partId) {
+      quantityRef.current?.focus();
+      quantityRef.current?.select();
+    }
+  }, [partId]);
+
+  function selectPart(part: Part | null) {
+    setPartId(part?.id ?? null);
+    setError("");
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!workOrderId || !selectedPart || !quantityValid || saving) return;
+
+    const orderNumber =
+      workOrders.find((order) => order.id === workOrderId)?.order_number ?? "";
+
+    setSaving(true);
+    setError("");
+    setConfirmation(null);
+
+    try {
+      await onCreate({
+        part_id: selectedPart.id,
+        work_order_id: workOrderId,
+        quantity: quantityValue,
+      });
+
+      setConfirmation({
+        partId: selectedPart.id,
+        quantity: quantityValue,
+        orderNumber,
+      });
+      setPartId(null);
+      setQuantity("1");
+    } catch (err) {
+      setError(workshopErrorMessage(err, "Kunde inte registrera uttaget."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const confirmedPart = confirmation ? partsById.get(confirmation.partId) : undefined;
+  const workOrdersById = new Map(workOrders.map((order) => [order.id, order]));
+
+  return (
+    <>
+      {canWithdraw && (
+        <form className="user-create-card" onSubmit={handleSubmit}>
+          <h2>Registrera materialuttag</h2>
+
+          {workOrders.length === 0 ? (
+            <p className="part-picker-hint">
+              Det finns inga arbetsordrar. En kundadministratör behöver skapa en
+              arbetsorder innan uttag kan registreras.
+            </p>
+          ) : (
+            <div className="workshop-withdrawal-form">
+              <label>
+                Arbetsorder
+                <select
+                  className="user-role-select"
+                  value={workOrderId}
+                  onChange={(event) => {
+                    setWorkOrderId(event.target.value);
+                    setConfirmation(null);
+                  }}
+                  required
+                >
+                  <option value="">Välj arbetsorder</option>
+                  {workOrders.map((order) => (
+                    <option key={order.id} value={order.id}>
+                      {order.order_number}
+                      {order.description ? ` – ${order.description}` : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              {/* Not a <label>: the picker contains buttons, and a label
+                  would forward clicks on its text to "Byt artikel". */}
+              <div className="workshop-field">
+                <span>Artikel</span>
+                <PartPicker
+                  parts={parts}
+                  selectedPart={selectedPart}
+                  onSelect={selectPart}
+                  inputRef={searchRef}
+                  disabled={saving || !workOrderId}
+                />
+              </div>
+
+              <label>
+                Antal
+                <input
+                  ref={quantityRef}
+                  className="user-role-select workshop-quantity"
+                  type="number"
+                  min={1}
+                  step={1}
+                  value={quantity}
+                  onChange={(event) => setQuantity(event.target.value)}
+                  disabled={saving || !selectedPart}
+                  required
+                />
+              </label>
+            </div>
+          )}
+
+          {!quantityValid && selectedPart && (
+            <div className="workshop-warning workshop-form-message">
+              Antalet måste vara ett heltal större än 0.
+            </div>
+          )}
+          {exceedsStock && selectedPart && (
+            <div className="workshop-warning workshop-form-message">
+              Antalet överstiger registrerat saldo ({selectedPart.stock_quantity}).
+              Uttaget avvisas om saldot inte räcker.
+            </div>
+          )}
+          {error && <div className="document-error workshop-form-message">{error}</div>}
+          {confirmation && (
+            <div className="workshop-success workshop-form-message">
+              Registrerat: {confirmation.quantity} st{" "}
+              {confirmedPart
+                ? `${confirmedPart.article_number} ${confirmedPart.name}`
+                : "artikel"}{" "}
+              på arbetsorder {confirmation.orderNumber}.
+              {confirmedPart &&
+                ` Aktuellt saldo: ${confirmedPart.stock_quantity}.`}
+            </div>
+          )}
+
+          {workOrders.length > 0 && (
+            <button
+              className="user-primary-button"
+              type="submit"
+              disabled={saving || !workOrderId || !selectedPart || !quantityValid}
+            >
+              {saving ? "Registrerar..." : "Registrera uttag"}
+            </button>
+          )}
+        </form>
+      )}
+
+      <div className="users-list-section">
+        <h2>Registrerade uttag</h2>
+
+        {withdrawals.length === 0 ? (
+          <p>Inga uttag har registrerats ännu.</p>
+        ) : (
+          <div className="users-table-wrap">
+            <table className="users-table">
+              <thead>
+                <tr>
+                  <th>Tidpunkt</th>
+                  <th>Arbetsorder</th>
+                  <th>Artikel</th>
+                  <th>Antal</th>
+                  <th>Registrerad av</th>
+                </tr>
+              </thead>
+              <tbody>
+                {withdrawals.map((item) => {
+                  const part = partsById.get(item.part_id);
+                  const order = workOrdersById.get(item.work_order_id);
+
+                  return (
+                    <tr key={item.id}>
+                      <td>{formatDateTime(item.created_at)}</td>
+                      <td>{order?.order_number ?? "Okänd arbetsorder"}</td>
+                      <td>
+                        {part ? (
+                          <>
+                            <strong>{part.article_number}</strong> {part.name}
+                          </>
+                        ) : (
+                          "Okänd artikel"
+                        )}
+                      </td>
+                      <td>{item.quantity}</td>
+                      <td>{userLabel(item.user_id, currentUser, userDirectory)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+export default WithdrawalsTab;

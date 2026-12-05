@@ -1,0 +1,78 @@
+import { ApiError } from "../api";
+
+// Swedish translations of the Workshop backend's error messages
+// (backend/app/workshop/service.py and router.py). Unknown messages are
+// shown unchanged.
+const BACKEND_MESSAGES: Record<string, string> = {
+  "Work order already exists": "Det finns redan en arbetsorder med det numret.",
+  // Also returned when the number is an active alias of another part.
+  "Article number already exists":
+    "Numret används redan som artikelnummer eller alias för en artikel.",
+  "Part not found": "Artikeln hittades inte.",
+  "Work order not found": "Arbetsordern hittades inte.",
+  "Insufficient stock":
+    "Otillräckligt lagersaldo. Uttaget registrerades inte – kontrollera aktuellt saldo.",
+  "Reconciliation not found": "Avstämningen hittades inte.",
+  "Idempotency-Key has already been used for a different receipt":
+    "Inleveransen kunde inte registreras eftersom den krockade med en tidigare registrering. Kontrollera listan och försök igen.",
+  "Stock would exceed the maximum quantity":
+    "Inleveransen skulle ge ett lagersaldo över det högsta tillåtna. Kontrollera antalet.",
+  "Reconciliation has already been reviewed":
+    "Avstämningen har redan granskats av någon annan.",
+  "Stock has changed since the count was recorded. Create a new reconciliation.":
+    "Lagersaldot har ändrats sedan räkningen registrerades. Avstämningen kan inte godkännas – registrera en ny räkning.",
+  "The change conflicts with existing data":
+    "Ändringen krockar med befintliga uppgifter.",
+  "Platform administrators cannot access workshop data":
+    "Plattformsadministratörer har inte åtkomst till verkstadsdata.",
+  "User has no assigned tenant": "Du saknar en kopplad kundmiljö.",
+  "Part number not found": "Numret hittades inte på artikeln.",
+  "The primary number cannot be retired. Change the primary number instead.":
+    "Primärnumret kan inte pensioneras. Byt primärnummer i stället.",
+  "Part number is already retired": "Numret är redan pensionerat.",
+  "The new primary number is the same as the current one":
+    "Det nya primärnumret är samma som det nuvarande.",
+  "Part has no active primary number":
+    "Artikeln saknar ett aktivt primärnummer. Kontakta support.",
+  "The part's primary number was changed concurrently":
+    "Primärnumret ändrades samtidigt av någon annan. Kontrollera historiken och försök igen.",
+  "The change conflicted with a concurrent change. Try again.":
+    "Ändringen krockade med en samtidig ändring. Försök igen.",
+};
+
+// 422 from the backend's article number rule
+// (backend/app/workshop/part_number_rules.py).
+const FORBIDDEN_CHARACTER_MESSAGE = "Article number must not contain";
+const FORBIDDEN_CHARACTER_TRANSLATION =
+  "Artikelnumret får inte innehålla tabbar, radbrytningar, osynliga tecken eller specialmellanslag. Endast vanliga mellanslag är tillåtna.";
+
+function isForbiddenCharacterError(detail: unknown): boolean {
+  return (
+    Array.isArray(detail) &&
+    detail.some(
+      (issue) =>
+        typeof issue?.msg === "string" &&
+        issue.msg.includes(FORBIDDEN_CHARACTER_MESSAGE)
+    )
+  );
+}
+
+export function translateBackendMessage(message: string): string {
+  return BACKEND_MESSAGES[message] ?? message;
+}
+
+export function workshopErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof ApiError && typeof error.detail === "string") {
+    return translateBackendMessage(error.detail);
+  }
+
+  if (error instanceof ApiError && isForbiddenCharacterError(error.detail)) {
+    return FORBIDDEN_CHARACTER_TRANSLATION;
+  }
+
+  if (error instanceof Error && error.message) {
+    return error.message;
+  }
+
+  return fallback;
+}

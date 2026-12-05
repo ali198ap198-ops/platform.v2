@@ -1,0 +1,562 @@
+
+import uuid
+
+from datetime import datetime, timezone
+
+from sqlalchemy import (
+    BigInteger,
+    Computed,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    CheckConstraint,
+    ForeignKeyConstraint,
+    Identity,
+    Index,
+    UniqueConstraint,
+    text,
+)
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.database import Base
+from app.workshop.part_number_rules import FORBIDDEN_POSTGRES_CLASS
+
+
+class WorkOrderDB(Base):
+    __tablename__ = "work_orders"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id",
+            "order_number",
+            name="uq_work_orders_tenant_order_number",
+        ),
+        # Target for composite foreign keys that enforce same-tenant references.
+        UniqueConstraint(
+            "id",
+            "tenant_id",
+            name="uq_work_orders_id_tenant",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id"),
+        nullable=False,
+        index=True,
+    )
+
+    order_number: Mapped[str] = mapped_column(
+        String(100),
+        nullable=False,
+    )
+
+    description: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    status: Mapped[str] = mapped_column(
+        String(30),
+        nullable=False,
+        default="open",
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+
+class PartDB(Base):
+    __tablename__ = "parts"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id",
+            "article_number",
+            name="uq_parts_tenant_article_number",
+        ),
+        # Target for composite foreign keys that enforce same-tenant references.
+        UniqueConstraint(
+            "id",
+            "tenant_id",
+            name="uq_parts_id_tenant",
+        ),
+        CheckConstraint(
+            "stock_quantity >= 0",
+            name="ck_parts_stock_nonnegative",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id"),
+        nullable=False,
+        index=True,
+    )
+
+    article_number: Mapped[str] = mapped_column(
+        String(100),
+        nullable=False,
+    )
+
+    name: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False,
+    )
+
+    description: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    stock_quantity: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    # Read-only view of the number history. Rows are written explicitly by
+    # the service; viewonly prevents ORM cascades from ever deleting or
+    # rewriting history rows.
+    numbers: Mapped[list["PartNumberDB"]] = relationship(
+        viewonly=True,
+        order_by="PartNumberDB.sequence",
+    )
+
+    @property
+    def aliases(self) -> list[str]:
+        return [
+            number.number
+            for number in self.numbers
+            if number.kind == "alias" and number.retired_at is None
+        ]
+
+    @property
+    def retired_numbers(self) -> list["PartNumberDB"]:
+        """Summary of retired numbers, for historical search matches.
+
+        One entry per normalized number (its most recent retirement), and
+        none for numbers that are active on this part again. The full
+        history is available from GET /workshop/parts/{id}/numbers.
+        """
+        active = {
+            number.normalized_number
+            for number in self.numbers
+            if number.retired_at is None
+        }
+
+        latest: dict[str, PartNumberDB] = {}
+        for number in self.numbers:  # ordered by sequence
+            if (
+                number.retired_at is not None
+                and number.normalized_number not in active
+            ):
+                latest.pop(number.normalized_number, None)
+                latest[number.normalized_number] = number
+
+        return list(latest.values())
+
+
+class PartNumberDB(Base):
+    """Primary numbers and aliases of a part, including retired ones.
+
+    `parts.article_number` mirrors the active primary row. Rows are never
+    deleted or rewritten: retiring a number only sets retired_at/retired_by.
+    """
+
+    __tablename__ = "part_numbers"
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["part_id", "tenant_id"],
+            ["parts.id", "parts.tenant_id"],
+            name="fk_part_numbers_part_same_tenant",
+        ),
+        CheckConstraint(
+            "kind IN ('primary', 'alias')",
+            name="ck_part_numbers_kind",
+        ),
+        # See app/workshop/part_number_rules.py for the rule.
+        CheckConstraint(
+            "btrim(number) <> ''",
+            name="ck_part_numbers_number_not_blank",
+        ),
+        CheckConstraint(
+            "number = btrim(number)",
+            name="ck_part_numbers_number_trimmed",
+        ),
+        CheckConstraint(
+            f"number !~ '{FORBIDDEN_POSTGRES_CLASS}'",
+            name="ck_part_numbers_allowed_characters",
+        ),
+        CheckConstraint(
+            "retired_by IS NULL OR retired_at IS NOT NULL",
+            name="ck_part_numbers_retired_by_requires_retired_at",
+        ),
+        # An active number (primary or alias) belongs to one part per
+        # tenant. Retired numbers are excluded, so they may be reused.
+        Index(
+            "uq_part_numbers_active_number",
+            "tenant_id",
+            "normalized_number",
+            unique=True,
+            postgresql_where=text("retired_at IS NULL"),
+        ),
+        # At most one active primary number per part.
+        Index(
+            "uq_part_numbers_active_primary",
+            "part_id",
+            unique=True,
+            postgresql_where=text("kind = 'primary' AND retired_at IS NULL"),
+        ),
+        Index(
+            "ix_part_numbers_tenant_number",
+            "tenant_id",
+            "normalized_number",
+        ),
+        # History is ordered by sequence within a part.
+        Index("ix_part_numbers_part_sequence", "part_id", "sequence"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+
+    # Insertion order assigned by the database. created_at can tie for rows
+    # written in the same transaction; sequence never does, so it is the
+    # stable history order.
+    sequence: Mapped[int] = mapped_column(
+        BigInteger,
+        Identity(always=True),
+        nullable=False,
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id"),
+        nullable=False,
+    )
+
+    part_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        # Enforced by the composite (part_id, tenant_id) foreign key.
+        nullable=False,
+    )
+
+    # As entered, trimmed.
+    number: Mapped[str] = mapped_column(
+        String(100),
+        nullable=False,
+    )
+
+    # The single definition of normalization: computed by the database so
+    # application code and migrations can never disagree.
+    normalized_number: Mapped[str] = mapped_column(
+        String(100),
+        Computed("upper(btrim(number))", persisted=True),
+    )
+
+    kind: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+    )
+
+    note: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    # NULL for rows created by the migration backfill.
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id"),
+        nullable=True,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    retired_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    retired_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id"),
+        nullable=True,
+    )
+
+
+class PartWithdrawalDB(Base):
+    __tablename__ = "part_withdrawals"
+
+    __table_args__ = (
+        CheckConstraint(
+            "quantity > 0",
+            name="ck_part_withdrawals_quantity_positive",
+        ),
+        ForeignKeyConstraint(
+            ["part_id", "tenant_id"],
+            ["parts.id", "parts.tenant_id"],
+            name="fk_part_withdrawals_part_same_tenant",
+        ),
+        ForeignKeyConstraint(
+            ["work_order_id", "tenant_id"],
+            ["work_orders.id", "work_orders.tenant_id"],
+            name="fk_part_withdrawals_work_order_same_tenant",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id"),
+        nullable=False,
+        index=True,
+    )
+
+    part_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        # References are enforced by the composite (id, tenant_id) foreign keys
+        # in __table_args__, which also guarantee the same tenant.
+        nullable=False,
+    )
+
+    work_order_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        # References are enforced by the composite (id, tenant_id) foreign keys
+        # in __table_args__, which also guarantee the same tenant.
+        nullable=False,
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id"),
+        nullable=False,
+    )
+
+    quantity: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+
+class StockReceiptDB(Base):
+    """Material received into stock (goods receipt).
+
+    Each receipt increases the part's stock in the same transaction, under
+    the same row lock as withdrawals and reconciliations. Receipts are never
+    changed or deleted, so they form the audit record of every increase.
+
+    idempotency_key identifies one logical receipt, chosen by the client.
+    The unique constraint guarantees that a repeated request (e.g. a retry
+    after a network error) cannot register the same receipt twice.
+    """
+
+    __tablename__ = "stock_receipts"
+
+    __table_args__ = (
+        CheckConstraint(
+            "quantity > 0",
+            name="ck_stock_receipts_quantity_positive",
+        ),
+        CheckConstraint(
+            "reference IS NULL OR (btrim(reference) <> '' "
+            "AND reference = btrim(reference))",
+            name="ck_stock_receipts_reference_trimmed",
+        ),
+        ForeignKeyConstraint(
+            ["part_id", "tenant_id"],
+            ["parts.id", "parts.tenant_id"],
+            name="fk_stock_receipts_part_same_tenant",
+        ),
+        UniqueConstraint(
+            "tenant_id",
+            "idempotency_key",
+            name="uq_stock_receipts_tenant_idempotency_key",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id"),
+        nullable=False,
+        index=True,
+    )
+
+    part_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        # References are enforced by the composite (id, tenant_id) foreign key
+        # in __table_args__, which also guarantees the same tenant.
+        nullable=False,
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id"),
+        nullable=False,
+    )
+
+    quantity: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+    )
+
+    # Free-text reference such as a delivery note or purchase order number.
+    # There is no supplier or purchase order model.
+    reference: Mapped[str | None] = mapped_column(
+        String(100),
+        nullable=True,
+    )
+
+    # From the Idempotency-Key request header; unique per tenant.
+    idempotency_key: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        nullable=False,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+
+class ReconciliationDB(Base):
+    __tablename__ = "reconciliations"
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'approved', 'rejected')",
+            name="ck_reconciliations_status",
+        ),
+        CheckConstraint(
+            "expected_quantity >= 0",
+            name="ck_reconciliations_expected_nonnegative",
+        ),
+        CheckConstraint(
+            "actual_quantity >= 0",
+            name="ck_reconciliations_actual_nonnegative",
+        ),
+        ForeignKeyConstraint(
+            ["part_id", "tenant_id"],
+            ["parts.id", "parts.tenant_id"],
+            name="fk_reconciliations_part_same_tenant",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id"),
+        nullable=False,
+        index=True,
+    )
+
+    part_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        # References are enforced by the composite (id, tenant_id) foreign keys
+        # in __table_args__, which also guarantee the same tenant.
+        nullable=False,
+    )
+
+    expected_quantity: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+    )
+
+    actual_quantity: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+    )
+
+    status: Mapped[str] = mapped_column(
+        String(30),
+        nullable=False,
+        default="pending",
+    )
+
+    notes: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    # Who registered the count. NULL for reconciliations created before
+    # this was recorded (migration b5e2d8c4f1a9); always set by the API.
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "users.id",
+            name="fk_reconciliations_created_by_users",
+        ),
+        nullable=True,
+    )
+
+    reviewed_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id"),
+        nullable=True,
+    )
+
+    reviewed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )

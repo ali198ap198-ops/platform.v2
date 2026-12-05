@@ -1,0 +1,485 @@
+# AI Platform - Project Guide
+
+Working guide for developers and AI coding assistants. Read it before
+changing code. Product direction is in `DEVELOPMENT_ROADMAP.md`.
+
+Status as of 2026-12-01 (`main` at `c386aaf`).
+
+## 1. Product direction
+
+The current focus is **inventory accuracy and traceability from shelf to
+work order** (the Workshop module):
+
+- Every material withdrawal is linked to a work order, a user and a time.
+- Differences between expected and actual stock are detected, reviewed and
+  resolved traceably.
+- Registration must be quick and simple: stock is never more accurate than
+  the registrations behind it.
+- AI cannot know that a part has been taken if the withdrawal was never
+  registered. It can only interpret what has been registered.
+- AI supports interpreting reliable data. It is not the main product, and
+  general AI diagnostics should not be built as the main product.
+- Barcodes are not required in the first version.
+
+## 2. Architecture
+
+| Part | Technology |
+|---|---|
+| Backend | Python, FastAPI, SQLAlchemy 2, Pydantic 2, JWT (HS256, 30 min) |
+| Database | PostgreSQL 17, migrations with Alembic |
+| Frontend | React 19, TypeScript, Vite; lint with oxlint; tests with `node --test` |
+| AI | Local Ollama: `llama3.1:8b` (chat), `nomic-embed-text` (embeddings), RAG over uploaded PDFs |
+| Multi-tenancy | All data is filtered on `tenant_id`; composite foreign keys `(id, tenant_id)` prevent cross-tenant references in the database |
+
+### Layout
+
+```text
+backend/
+  app/
+    main.py              auth, users, tenants, AI chat, conversations, knowledge endpoints
+    core/config.py       settings (pydantic-settings, reads backend/.env)
+    database.py          engine, SessionLocal, Base, get_db
+    security/            JWT, passwords, roles and permissions
+    tenants/             tenant model
+    conversations/       conversations and messages
+    services/            Ollama client, AI router, knowledge base (documents, chunks, RAG)
+    workshop/            Workshop module: models, schemas, service, router, part_number_rules
+  migrations/            Alembic
+  tests/                 pytest
+  create_tables.py       creates the base tables (tenants, users); see 5.2
+.github/workflows/ci.yml  CI (see 5.5)
+frontend/
+  src/App.tsx            main app (login, chat, documents, users)
+  src/workshop/          Workshop views
+  tests/                 node --test tests
+```
+
+### Configuration
+
+Settings are read from `backend/.env` through pydantic-settings.
+Environment variables take precedence over `.env`. `.env` is never
+committed.
+
+| Variable | Purpose |
+|---|---|
+| `DATABASE_URL` | Application database |
+| `TEST_DATABASE_URL` | Test database; all its tables are dropped by the tests |
+| `JWT_SECRET_KEY` | JWT signing key; the default is for development only |
+| `OLLAMA_BASE_URL`, `OLLAMA_MODEL` | Local Ollama server and chat model |
+
+## 3. Implemented functionality
+
+### Platform
+
+- JWT login, user management, roles and permissions.
+- Multi-tenancy with tenant isolation for conversations and documents.
+- AI chat via Ollama with conversation history.
+- PDF upload, text extraction, indexing, RAG search, document list and
+  reindexing.
+
+### Workshop backend (`backend/app/workshop/`)
+
+All workshop data belongs to one tenant. Every lookup is filtered on the
+logged-in user's tenant, and composite foreign keys `(id, tenant_id)` stop
+records from referring to another tenant's data. The user recorded on a
+record is always taken from the logged-in session, never from the request.
+
+#### Work orders
+
+- Create (order number, optional description) and list. The order number is
+  unique per tenant.
+- Every work order has the status `open`. There is no endpoint to change the
+  status or close a work order.
+
+#### Parts and part numbers
+
+- Create (article number, name, optional description, start stock) and
+  list. Stock can never become negative (database CHECK).
+- Creating a part also creates its first primary number, with the creator
+  and time recorded.
+- Part numbers and aliases (table `part_numbers`):
+  - one active primary number per part, plus optional aliases;
+  - active numbers are unique per tenant, compared as `upper(btrim(number))`;
+  - the primary number can be changed, optionally keeping the old one as an
+    alias;
+  - aliases can be retired; the full history is kept with a stable order
+    (`sequence`) and records who made each change and when;
+  - retired numbers can be reused by another part;
+  - tabs, line breaks, invisible characters and special spaces are rejected
+    (`part_number_rules.py`);
+  - conflicts return 409.
+
+#### Receipts (inleverans)
+
+- Material received into stock, linked to part, user and time, with an
+  optional free-text reference (max 100 characters) such as a delivery note
+  or purchase order number. There is no supplier or purchase order model.
+- Stock is increased atomically under the same row lock as withdrawals and
+  reconciliations, so a pending count becomes stale after a receipt.
+- A receipt that would take stock above the maximum integer value returns
+  409.
+- Receipts are never changed or deleted. There is no reversal (see 6).
+- **Idempotency.** Registration requires an `Idempotency-Key` header (a UUID
+  chosen by the client for one logical receipt). The key is unique per
+  tenant in the database (`uq_stock_receipts_tenant_idempotency_key`).
+  - Repeating the same request (same key, part, quantity, reference and
+    user) returns the original receipt with 200 and
+    `Idempotent-Replayed: true`; stock is not changed again.
+  - Reusing the key for different content returns 409.
+  - A missing or invalid key returns 422.
+  - Concurrent requests for the same part are serialized by the part's row
+    lock; any other race is caught by the unique constraint.
+  - The frontend keeps the key while the same receipt is retried, so a
+    retry after a network error cannot register it twice, and creates a
+    new key after success or when the entered receipt changes.
+
+#### Withdrawals
+
+- Linked to part, work order, user and time. Stock is decreased atomically
+  under a row lock. Insufficient stock returns 409.
+- Withdrawals are never changed or deleted.
+
+#### Reconciliations and review
+
+- **Count:** the expected quantity is read under a row lock and the counted
+  quantity is recorded, with an optional comment and the user who
+  registered it (`created_by`). Creating a reconciliation never changes
+  stock. Reconciliations registered before `created_by` existed have it set
+  to NULL, shown as "Okänd (före spårning)".
+- **Review:** a customer admin approves or rejects a pending
+  reconciliation.
+  - Approval sets stock to the counted quantity in the same transaction,
+    and is refused with 409 if stock changed after the count.
+  - The reviewer (`reviewed_by`) and the review time are recorded for
+    approvals as well as rejections.
+  - The reconciliation row is locked during review, so it can only be
+    reviewed once; a second review returns 409.
+  - An approved reconciliation is the audit record of the stock change:
+    expected quantity, counted quantity, who registered it, who reviewed it
+    and when.
+
+#### Traceability: who did what and when
+
+| Record | Who | When |
+|---|---|---|
+| Part number (primary or alias) | `created_by`; `retired_by` when retired | `created_at`; `retired_at` |
+| Receipt | `user_id` | `created_at` |
+| Withdrawal | `user_id` (plus the work order) | `created_at` |
+| Reconciliation, count | `created_by` (NULL for old rows) | `created_at` |
+| Reconciliation, review | `reviewed_by` | `reviewed_at` |
+
+Work orders and parts themselves have no creator field; a part's creator
+is the `created_by` of its first primary number.
+
+`GET /workshop/users` returns only id and email of the tenant's users who
+appear in these records. The frontend uses it to show who did what to every
+workshop role, without the `MANAGE_USERS` permission that `GET /users`
+requires.
+
+#### Endpoints and permissions
+
+| Method | Path | Permission |
+|---|---|---|
+| GET | `/workshop/work-orders`, `/workshop/parts`, `/workshop/parts/{id}/numbers`, `/workshop/withdrawals`, `/workshop/receipts`, `/workshop/reconciliations`, `/workshop/users` | `VIEW_DATA` |
+| POST | `/workshop/withdrawals` | `REGISTER_WITHDRAWALS` |
+| POST | `/workshop/work-orders`, `/workshop/parts` | `MANAGE_WORKSHOP` |
+| POST | `/workshop/parts/{id}/aliases`, `/workshop/parts/{id}/primary-number`, `/workshop/parts/{id}/numbers/{number_id}/retire` | `MANAGE_WORKSHOP` |
+| POST | `/workshop/receipts` (requires `Idempotency-Key`) | `MANAGE_WORKSHOP` |
+| POST | `/workshop/reconciliations`, `/workshop/reconciliations/{id}/review` | `MANAGE_WORKSHOP` |
+
+All workshop endpoints also deny platform administrators and users without
+a tenant (403).
+
+#### Roles
+
+| Role | Workshop | AI assistant (`USE_AI`) | Documents (`MANAGE_KNOWLEDGE`) | Users (`MANAGE_USERS`) |
+|---|---|---|---|---|
+| `viewer` | Read everything | No | No | No |
+| `technician` | Read, register withdrawals | Yes | No | No |
+| `customer_admin` | Everything: work orders, parts and numbers, receipts, withdrawals, counts and review | Yes | Yes | Own tenant; may create and assign technicians and viewers |
+| `platform_admin` | Denied | No, see below | No, see below | All tenants |
+
+**Platform administrators cannot currently use the AI assistant or
+Documents.** The role has `USE_AI` and `MANAGE_KNOWLEDGE`, but the
+conversation and document endpoints also require the user to belong to a
+tenant, and a platform administrator has none. They answer 403 with "Du
+måste tillhöra en kundmiljö.".
+
+Tenants are created with `POST /tenants` (`MANAGE_TENANTS`, platform admin
+only). There is no user interface for creating tenants.
+
+The menu hides pages a role lacks the permission for (`frontend/src/roles.ts`,
+`canUseAiAssistant` and `canManageDocuments`, which mirror the permissions in
+`backend/app/security/permissions.py`; a test compares them). The menu checks
+only permissions, not the tenant requirement, so a platform administrator
+still sees "AI-assistent" and "Dokumentation" (and lands on "AI-assistent"
+after login) and gets the error above.
+
+### Workshop frontend (`frontend/src/workshop/`)
+
+- `WorkshopPage` with the tabs Översikt, Materialuttag, Arbetsordrar,
+  Artiklar, Inleverans and Avstämning. Workshop roles land on Översikt
+  after login. Forms are shown only to roles that may use them; the lists
+  are shown to every workshop role.
+- `OverviewTab`: counters and short lists for open work orders, parts with
+  low stock (at or below a fixed threshold of 5; there is no reorder level
+  per part), pending reconciliations and the latest withdrawals.
+- `PartPicker` searches current numbers, aliases and names.
+  - Enter selects only an unambiguous active match.
+  - Retired numbers are shown as history and can never be selected.
+  - Enter never auto-selects when the query exactly matches a retired
+    number, even if the part also matches an active number.
+- `PartNumbersPanel` shows the history with who changed what, adds and
+  retires aliases and changes the primary number. Retiring an alias and
+  changing the primary number ask for confirmation first.
+- `WithdrawalsTab` and `ReceiptsTab` confirm a registration with the new
+  stock, and list every registration with who made it.
+- `ReconciliationsTab` lists pending, approved and rejected counts with
+  "Registrerad av" and "Granskad av". It asks for confirmation before a
+  review is sent, stating the new stock and the difference for an
+  approval. Approval is disabled when the stock has changed since the
+  count (the backend would refuse it); rejection is still possible.
+- Users are shown as "Du" (the logged-in user), by email when known
+  (`userLabel` with the user directory from `GET /workshop/users`), or as
+  "Okänd användare".
+
+## 4. Database and migrations
+
+The chain has a single head, `c8f3a6d2e7b1`:
+
+```text
+<base> -> d92cfda30ac9  add tenant foreign key to users
+       -> f38ae5cef56d  add conversations and messages
+       -> 8d610350f16d  add knowledge documents
+       -> 61d2ab9fe936  add knowledge chunks
+       -> eb3682d869d8  add workshop models
+       -> c4a7e1d9b2f3  workshop integrity constraints and reconciliation review
+       -> d81f3a6c5e20  drop redundant single-column workshop foreign keys
+       -> a7c3e5f1b2d4  add part_numbers
+       -> b5e2d8c4f1a9  add reconciliations.created_by
+       -> c8f3a6d2e7b1  add stock_receipts (head)
+```
+
+- The first migration assumes that `tenants` and `users` already exist. No
+  migration creates them, so `create_tables.py` must run first on a new
+  database (see 5.2).
+- `a7c3e5f1b2d4` has a preflight check. It aborts without changes if
+  existing part numbers are blank, untrimmed, contain forbidden characters,
+  or collide after normalization within a tenant. It runs in one
+  transaction.
+- **Downgrading `a7c3e5f1b2d4` permanently deletes all number history and
+  aliases.** Do not run it once the feature is in use.
+- `b5e2d8c4f1a9` adds a nullable `created_by` column and does not change
+  existing rows. Its preflight aborts if the column already exists.
+  **Downgrading it permanently deletes who registered each
+  reconciliation.**
+- `c8f3a6d2e7b1` adds the `stock_receipts` table and does not change
+  existing tables. Its preflight aborts if the table already exists.
+  **Downgrading it permanently deletes every receipt**; the stock they
+  added remains but can no longer be traced.
+- After `alembic upgrade head`, `alembic check` reports no differences
+  between the migrations and the models.
+
+## 5. Local development
+
+### 5.1 Requirements
+
+- Python 3.13, PostgreSQL 17, Node.js 22 (the versions CI uses).
+- Ollama with `llama3.1:8b` and `nomic-embed-text`, only for the AI features
+  and for the tests marked `ollama`.
+
+### 5.2 Backend
+
+```sh
+cd backend
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+`backend/.env` is optional for local development. `app/core/config.py` has
+development defaults: `DATABASE_URL` points to `ai_platform` and
+`TEST_DATABASE_URL` to `ai_platform_test` on localhost, and
+`JWT_SECRET_KEY` is a development-only key. Create `backend/.env` (never
+committed) only if you need other values. The defaults are not suitable
+for production, where at least `JWT_SECRET_KEY` and the database
+connection must be set to your own values.
+
+Then create separate databases for development and test, for example
+`ai_platform` and `ai_platform_test`.
+
+New, empty database. Check `DATABASE_URL` first:
+
+```sh
+python create_tables.py     # creates tenants and users
+alembic upgrade head
+```
+
+Existing database: run only `alembic upgrade head`, after taking a backup.
+
+Start the server:
+
+```sh
+uvicorn app.main:app --reload
+```
+
+`create_test_user.py` creates a technician user in the database that
+`DATABASE_URL` points to. Use it for development only.
+
+### 5.3 Frontend
+
+```sh
+cd frontend
+npm ci
+npm run dev
+```
+
+### 5.4 Checks before every commit
+
+Backend, against a dedicated test database:
+
+```sh
+cd backend && pytest -m "not ollama"
+```
+
+- Without `-m`, the two tests that call a real Ollama server also run.
+- The tests run `create_all`/`drop_all` against `TEST_DATABASE_URL`, so it
+  must never point to a database with data you want to keep.
+- The test suite refuses to run unless the database name in
+  `TEST_DATABASE_URL` ends with `_test` and differs from `DATABASE_URL`
+  (`tests/db_guard.py`).
+
+Frontend:
+
+```sh
+cd frontend && npm run lint && npm test && npm run build
+```
+
+Baseline on 2026-12-01 (`main` at `c386aaf`):
+
+- Backend: 256 tests pass with `-m "not ollama"`.
+- Frontend: lint passes with 9 warnings in `App.tsx`. All 82 tests pass
+  (logic tests for part search, roles, user labels, the overview, receipts
+  and review confirmation). The build passes.
+
+### 5.5 CI
+
+GitHub Actions (`.github/workflows/ci.yml`) runs on every pull request and
+on pushes to `main`:
+
+- **Backend**, on Python 3.13 with a throwaway PostgreSQL 17:
+  1. `create_tables.py`, then `alembic upgrade head` on an empty database;
+  2. `alembic check`;
+  3. `pytest -m "not ollama"`.
+- **Frontend**, on Node 22: `npm ci`, lint, test and build.
+
+A pull request must be green in CI before it is merged. This is a
+mandatory project rule.
+
+GitHub does not enforce it at the moment: on the current plan (GitHub Free,
+private repository) branch protection and rulesets are not available, so
+GitHub blocks neither a merge with failing or missing checks nor a direct
+push to `main`. Following the rule is therefore the responsibility of
+whoever merges:
+
+- check that every CI job on the pull request has passed before merging;
+- never push directly to `main`.
+
+## 6. Known limitations
+
+1. **Part search runs in the browser.**
+   - `GET /workshop/parts` returns every part with its aliases and history,
+     which does not scale to tens of thousands of parts.
+   - The withdrawal, receipt, reconciliation and work order lists also use
+     this full list (`partsById`) to show part numbers and names.
+2. **No migration creates `tenants` and `users`** (see 4), and there is no
+   user interface or script for creating a tenant or the first platform
+   administrator. See `docs/demo-guide.md` for how to prepare a demo
+   environment.
+3. **No component tests** for the React views, only logic tests for the
+   helper modules.
+4. **Uppercasing differs between JavaScript and PostgreSQL** for about 100
+   Unicode characters, plus 24 outside the BMP. The backend is
+   authoritative and returns 409. The frontend only mirrors the comparison
+   for search.
+5. **The "changed concurrently" case** for number changes is protected by
+   row locks, but it could not be triggered through the API in tests.
+6. **Layout:** the leftover Vite template styles in `frontend/src/index.css`
+   center and enlarge headings. On screens up to 700 px the sidebar starts
+   closed and covers the content while open; wide tables scroll
+   horizontally inside their own area.
+7. **The Ollama tests do not run in CI**, since CI has no Ollama server.
+8. **A wrong receipt or withdrawal cannot be corrected as such.** Both are
+   never changed or deleted, and there is no reversal. A mistake can only
+   be corrected with a reconciliation, which does not refer to the
+   original record. How to correct them is an open product decision (see
+   `docs/next-areas-proposal.md`).
+9. **The start stock of a part is not recorded as a movement.** It is
+   written directly to the stock, so it has no user or reference of its
+   own (the part's first primary number records who created the part).
+10. **Work orders cannot be closed.** Every work order stays `open`, and
+   withdrawals are accepted on any work order.
+11. **Low stock uses one fixed threshold (5)** for every part; there is no
+   reorder level per part.
+12. **AI does not use workshop data.** The AI assistant answers from
+   uploaded PDF documents only.
+13. There is no ERP integration and no barcode support.
+
+## 7. Development rules
+
+- Preserve the existing architecture. Never rewrite large parts of the
+  application unnecessarily.
+- Never remove working functionality or permission rules without approval.
+- Maintain strict tenant isolation:
+  - filter every query on tenant;
+  - keep the composite foreign keys.
+- Never commit secrets, `.env` files, customer documents or customer data.
+- Never expose customer documents publicly. `storage/` is git-ignored.
+- Keep local AI processing available. Never send restricted customer data
+  to cloud AI without explicit authorization.
+- Require human approval for critical machine actions.
+- Ask before changing the database schema. Every migration must:
+  - have a preflight check;
+  - be transactional;
+  - be tested on a copy before it runs against a real database.
+- Before migrating a database with data that must be kept:
+  - take a backup;
+  - check `DATABASE_URL` before every Alembic command.
+
+## 8. Git workflow
+
+- Never change `main` directly. Work on a dedicated branch from the current
+  `main`, one branch per area, for example `docs/...`, `fix/...`,
+  `feature/...` or `ci/...`.
+- Make small, focused changes. Inspect existing code before changing it,
+  and explain larger changes before implementing them.
+- Add files explicitly. Do not use `git add .` or `git add -A`.
+- Run the checks in 5.4 before committing.
+- Open a pull request against `main`.
+  - Pull requests are never merged automatically, only after review and
+    explicit approval.
+  - Use a regular merge, so the reviewed history is kept.
+- Do not delete feature branches without approval.
+- Do not commit a nested clone of the repository if one exists in the
+  working directory.
+
+## 9. Rules for AI coding assistants
+
+- Read this guide and the relevant code before proposing changes.
+- Report your understanding and a plan, and wait for approval before
+  changing code.
+- Do not commit or push before the change has been reviewed and approved.
+- Report results faithfully: test failures with their output, and skipped
+  steps as skipped.
+- Never put customer insights or customer data in the repository, in
+  commits or in pull requests.
+- Never change the database schema without explicit approval.
+
+## 10. Definition of done
+
+1. The implementation is finished, with tests for new functionality.
+2. Relevant tests, lint and build pass.
+3. Existing functionality still works.
+4. Tenant isolation and permissions have been considered.
+5. Error handling is implemented.
+6. Documentation is updated when needed.
+7. The change has been reviewed and merged through a pull request.

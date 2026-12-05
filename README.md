@@ -1,2 +1,136 @@
-# platform.v2
-version 2 av prototyp 1
+# AI Platform
+
+En säker multi-tenant-plattform för verkstäder och serviceföretag. Fokus är **lagerprecision och spårbarhet från lagerhylla till arbetsorder** (Workshop-modulen). Plattformen har också AI-stöd med lokal bearbetning via Ollama.
+
+Utvecklarguide och regler finns i [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md), och planen finns i [`DEVELOPMENT_ROADMAP.md`](DEVELOPMENT_ROADMAP.md).
+
+## 1. Projektöversikt
+
+### Workshop: lagerhantering och spårbarhet
+
+- **Arbetsordrar** med ordernummer som är unika per tenant. Alla arbetsordrar har status "Öppen"; de kan inte avslutas ännu.
+- **Artiklar** med lagersaldo som aldrig kan bli negativt.
+- **Artikelnummer och historik:**
+  - varje artikel har ett aktivt primärnummer och kan ha alias;
+  - primärnumret kan bytas, och det gamla numret kan behållas som alias;
+  - alias kan pensioneras; historiken sparas med vem som ändrade och när;
+  - pensionerade nummer visas som historik vid sökning men kan inte väljas.
+- **Inleverans:** inkommande material registreras med artikel, antal, valfri referens (till exempel följesedel eller inköpsordernummer), användare och tidpunkt. Saldot ökar direkt. En idempotensnyckel gör att samma inleverans aldrig registreras två gånger, även om begäran skickas om efter ett nätverksfel.
+- **Materialuttag** som alltid knyts till artikel, arbetsorder, användare och tidpunkt. Saldot minskas atomiskt och kan inte bli negativt.
+- **Lageravstämning:**
+  - det räknade antalet registreras tillsammans med det förväntade saldot och vem som räknade;
+  - en kundadministratör godkänner eller avslår efter en bekräftelse som visar nytt saldo och differens;
+  - ett godkännande justerar saldot spårbart, och granskare och tidpunkt sparas;
+  - godkännande spärras om saldot har ändrats sedan räkningen.
+- **Spårbarhet:** varje inleverans, uttag, nummerändring, räkning och granskning visar vem som gjorde den och när. Alla roller ser e-postadressen, och den inloggade användaren visas som "Du".
+- **Behörigheter per roll:**
+  - läsare (viewer) ser allt men ändrar inget;
+  - tekniker (technician) registrerar uttag;
+  - kundadministratör (customer admin) hanterar arbetsordrar, artiklar och nummer, inleveranser, uttag, avstämningar och granskning, samt tekniker och läsare i den egna kundmiljön;
+  - plattformsadministratör (platform admin) har ingen åtkomst till verkstadsdata.
+
+En guide för att demonstrera och testa Workshop finns i [`docs/demo-guide.md`](docs/demo-guide.md). Förslag på nästa utvecklingsområden finns i [`docs/next-areas-proposal.md`](docs/next-areas-proposal.md).
+
+### Plattform och AI
+
+- Inloggning med JWT, användare, roller och behörigheter.
+- Strikt separering av data mellan företag (multi-tenancy).
+- AI-assistent och dokumentsökning (RAG) över uppladdade PDF-dokument, med lokal AI-bearbetning via Ollama.
+- Kunskapsbas: PDF-dokument kan laddas upp, listas och indexeras om, inom den egna tenanten. Det kräver behörigheten att hantera kunskapsbasen.
+
+AI är ett stöd för att tolka data som redan är tillförlitligt registrerad. AI kan inte veta att en artikel har tagits om uttaget aldrig registrerats.
+
+## 2. Teknikstack
+
+- **Backend:** Python, FastAPI, SQLAlchemy 2, Pydantic 2, PostgreSQL 17, Alembic, Pytest, JWT-autentisering
+- **Frontend:** React 19, TypeScript, Vite, oxlint, `node --test`
+- **AI:** Ollama med Llama 3.1 8B och nomic-embed-text, Retrieval-Augmented Generation (RAG)
+- **CI:** GitHub Actions (`.github/workflows/ci.yml`)
+
+## 3. Projektstruktur
+
+```text
+.
+├── .github/workflows/ci.yml   CI för backend och frontend
+├── backend/
+│   ├── app/
+│   │   ├── core/              inställningar
+│   │   ├── security/          JWT, lösenord, roller och behörigheter
+│   │   ├── tenants/           tenants
+│   │   ├── conversations/     konversationer och meddelanden
+│   │   ├── services/          Ollama, AI-router, kunskapsbas (RAG)
+│   │   ├── workshop/          Workshop-modulen
+│   │   └── main.py
+│   ├── migrations/            Alembic
+│   ├── tests/                 pytest
+│   ├── create_tables.py
+│   └── requirements.txt
+├── frontend/
+│   ├── src/                   React-appen; Workshop-vyerna i src/workshop/
+│   ├── tests/
+│   └── package.json
+├── docs/
+│   ├── demo-guide.md          demo- och testguide för Workshop
+│   └── next-areas-proposal.md förslag på nästa utvecklingsområden
+├── DEVELOPMENT_ROADMAP.md
+├── PROJECT_GUIDE.md
+└── README.md
+```
+
+## 4. Kom igång
+
+Detaljerade instruktioner finns i `PROJECT_GUIDE.md`, avsnitt 5.
+
+Krav: Python 3.13, PostgreSQL 17 och Node.js 22. Ollama behövs bara för AI-funktionerna.
+
+### Backend
+
+```sh
+cd backend
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+1. Konfiguration: `backend/.env` är valfri lokalt. `backend/app/core/config.py` har standardvärden för utveckling:
+   - `DATABASE_URL` pekar på `ai_platform` på localhost;
+   - `TEST_DATABASE_URL` pekar på `ai_platform_test` på localhost;
+   - `JWT_SECRET_KEY` är en nyckel som bara är avsedd för utveckling.
+
+   Skapa `backend/.env` om du behöver andra värden. Filen committas aldrig. **Standardvärdena är inte lämpliga för produktion.** Där måste minst `JWT_SECRET_KEY` och databasanslutningen sättas till egna värden.
+2. Skapa separata databaser för utveckling och test, till exempel `ai_platform` och `ai_platform_test`.
+3. Ny, tom databas. Kontrollera först `DATABASE_URL`:
+
+   ```sh
+   python create_tables.py
+   alembic upgrade head
+   ```
+
+   Befintlig databas: ta en backup och kör sedan bara `alembic upgrade head`.
+4. Starta servern:
+
+   ```sh
+   uvicorn app.main:app --reload
+   ```
+
+### Frontend
+
+```sh
+cd frontend
+npm ci
+npm run dev
+```
+
+### Kontroller
+
+Aktivera backendens virtuella miljö innan backendtesterna körs, annars hittas inte `pytest` och beroendena. Kör sedan från projektets rot:
+
+```sh
+source backend/.venv/bin/activate
+(cd backend && pytest -m "not ollama")
+(cd frontend && npm run lint && npm test && npm run build)
+```
+
+Backendtesterna tömmer databasen i `TEST_DATABASE_URL`. Därför vägrar de köra om inte båda dessa villkor är uppfyllda:
+
+- databasnamnet i `TEST_DATABASE_URL` slutar på `_test`;
+- testdatabasen är en annan databas än den som `DATABASE_URL` pekar på.
