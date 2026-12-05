@@ -63,6 +63,7 @@ def post(
     transfer_id: uuid.UUID | None = None,
     reconciliation_id: uuid.UUID | None = None,
     tracking_change_id: uuid.UUID | None = None,
+    stock_count_id: uuid.UUID | None = None,
     lot_id: uuid.UUID | None = None,
 ) -> Decimal:
     """Add one movement to the ledger; return the location's new balance.
@@ -88,6 +89,7 @@ def post(
             transfer_id=transfer_id,
             reconciliation_id=reconciliation_id,
             tracking_change_id=tracking_change_id,
+            stock_count_id=stock_count_id,
             lot_id=lot_id,
         )
         .returning(StockMovementDB.balance_after)

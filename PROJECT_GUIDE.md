@@ -62,7 +62,10 @@ backend/
       work_order_service.py  work orders, clock, completion, invoice basis
       parts_service.py     parts, primary numbers and aliases
       stock_service.py     withdrawals, receipts, returns
-      reconciliation_service.py  stock counts and their review
+      reconciliation_service.py  single counts (avstämning) and their review
+      stock_count_service.py  stock counts (inventering): many balances,
+                           many counters, reviewed and approved as a whole
+      open_counts.py       whether stock is in an open stock count
       registry_service.py  customers, machine cards, technicians, user identities
       routers/             one router per area, all under /workshop
   migrations/            Alembic
@@ -325,7 +328,7 @@ record is always taken from the logged-in session, never from the request.
   `stock_balances_guard` refuses any other change.
 - `stock_movements` is the ledger: one row per change of a balance
   (`opening_balance`, `receipt`, `withdrawal`, `return`, `transfer_in`,
-  `transfer_out`, `count_adjustment`, `tracking_change`), signed, with the
+  `transfer_out`, `count_adjustment`, `stock_count`, `tracking_change`), signed, with the
   lot for a part with batch or serial numbers, the document it comes
   from, the user, the time and the balance after it. The BEFORE INSERT
   trigger `stock_movements_apply` locks the location, refuses an archived
@@ -395,8 +398,11 @@ record is always taken from the logged-in session, never from the request.
   registered it (`created_by`). Creating a reconciliation never changes
   stock. Reconciliations registered before `created_by` existed have it set
   to NULL, shown as "Okänd (före spårning)".
+- A count is refused (409) while the balance is in an open stock count;
+  it is counted there.
 - **Review:** a customer admin approves or rejects a pending
-  reconciliation.
+  reconciliation. The one who registered the count cannot approve it
+  (409); rejecting it is allowed.
   - Approval sets the location's stock to the counted quantity in the same
     transaction (a `count_adjustment` in the ledger) and clears the
     location's flag. It is refused with 409 if the location's stock
@@ -408,6 +414,63 @@ record is always taken from the logged-in session, never from the request.
   - An approved reconciliation is the audit record of the stock change:
     expected quantity, counted quantity, who registered it, who reviewed it
     and when.
+
+#### Stock counts (inventering) (`stock_count_service.py`)
+
+A stock count is many balances counted by many people, reviewed and
+approved as a whole. Status: `counting` -> `review` -> `approved`, back
+to `counting` for a recount, or `cancelled` from either open status.
+
+- **Kinds** (`POST /workshop/stock-counts`, `COUNT_STOCK`):
+  - `full`: every balance with stock or flagged, in a location and every
+    location in it, or everywhere;
+  - `rolling`: the same, for the `parts` (default 20, at most 500) whose
+    last approved count is oldest, never counted first;
+  - `flagged`: only the flagged balances (negative stock, shortfalls).
+  - A balance in another open count is left out; with nothing left the
+    answer is 409. A tracked part gets one line per lot at the location.
+  - `blind`: counters do not see the stock expected, the difference or its
+    value. The approver sees them in review, everyone once the count is
+    closed.
+- **Entries** (`POST /{id}/entries`, up to 500 in one transaction): a
+  quantity per line, or per part and location (and lot) found where the
+  count had no line, which adds a `found` line. Entries are signed (a
+  counter corrects with a negative one), stored per user and time, never
+  changed (`stock_count_entries_append_only`), and the entries of the
+  line's current round add up to what was counted; the sum may not go
+  below zero.
+- **Snapshot:** the stock expected is read when a line gets its first
+  entry in a round, together with the ledger position (`expected_sequence`).
+  Stock taken or received while the count goes on is kept: approval posts
+  only `counted - expected` as a `stock_count` movement. Until the count
+  is approved or cancelled, each line shows the stock moved since its
+  snapshot.
+- **Reasons and notes** (`PATCH /{id}/lines/{line_id}`): damaged, expired,
+  shrinkage, misplaced, registration error, found, other.
+- **Unknown goods** (`POST /{id}/unknowns`): a description, optional code
+  and quantity at a location. Before approval each one is linked to a part
+  (`/resolve`, which adds it as an entry of the one who found it) or
+  dismissed.
+- **Review:** expected, counted, difference and its value at purchase
+  price per line and in total, who counted what.
+  - `POST /{id}/submit` sends it for review once every line is counted.
+  - `POST /{id}/recount` (`APPROVE_COUNTS`) sends chosen lines back: a new
+    round whose entries alone count, with a new snapshot.
+  - `POST /{id}/approve` (`APPROVE_COUNTS`) posts every difference to the
+    ledger, clears the count flags of the balances and locks the count
+    (`stock_counts_locked` refuses any change to it, its lines, entries or
+    unknowns), in one transaction. It is refused (409) for someone who
+    counted in it or found goods in it, while an unknown is open or a line
+    is uncounted, and for lines whose balance was counted again or
+    re-tracked after the snapshot (they must be recounted).
+  - `POST /{id}/cancel`: the creator or an approver; nothing changes in
+    stock.
+- **Interplay:** while a balance is in an open count, a single count of it
+  is refused, and the part's tracking cannot change nor the location be
+  archived. These checks and the count's own changes take the tenant lock
+  `lock_stock_counts` first.
+- The audit log records recounts, approvals (lines, adjusted lines and the
+  value) and cancellations.
 
 #### Traceability: who did what and when
 
@@ -423,6 +486,8 @@ record is always taken from the logged-in session, never from the request.
 | Location created, archived | `created_by`, `archived_by` | `created_at`, `archived_at` |
 | Reconciliation, count | `created_by` (NULL for old rows) | `created_at` |
 | Reconciliation, review | `reviewed_by` | `reviewed_at` |
+| Stock count | `created_by`, `submitted_by`, `approved_by` or `cancelled_by` | the matching `_at` |
+| Stock count entry, unknown goods | `user_id`; `resolved_by` for unknowns | `created_at`; `resolved_at` |
 
 Work orders and parts themselves have no creator field; a part's creator
 is the `created_by` of its first primary number.
@@ -450,6 +515,9 @@ requires.
 | POST | `/workshop/transfers` (requires `Idempotency-Key`) | `MOVE_STOCK` |
 | POST | `/workshop/reconciliations` | `COUNT_STOCK` |
 | POST | `/workshop/reconciliations/{id}/review` | `APPROVE_COUNTS` |
+| POST, PATCH | `/workshop/stock-counts`, `/{id}/entries`, `/{id}/lines/{line_id}`, `/{id}/unknowns`, `/{id}/unknowns/{unknown_id}/resolve`, `/{id}/submit` | `COUNT_STOCK` |
+| POST | `/workshop/stock-counts/{id}/cancel` | `COUNT_STOCK`, then checked in the service: the creator or someone with `APPROVE_COUNTS` |
+| POST | `/workshop/stock-counts/{id}/recount`, `/{id}/approve` | `APPROVE_COUNTS` |
 
 `tests/test_roles.py` calls every protected endpoint with every role and
 checks that exactly the roles with the permission get past the check.
@@ -527,13 +595,13 @@ after login) and gets the error above.
 ### Workshop frontend (`frontend/src/workshop/`)
 
 - `WorkshopPage` ("Lager" in the menu) with the tabs Översikt,
-  Materialuttag, Arbetsordrar, Artiklar, Inleverans, Flytt, Platser and
-  Avstämning. Forms are shown only to roles that may use them; the lists
+  Materialuttag, Arbetsordrar, Artiklar, Inleverans, Flytt, Platser,
+  Inventering and Avstämning. Forms are shown only to roles that may use them; the lists
   are shown to every workshop role.
 - `OverviewTab`: counters and short lists for open work orders, parts
   below their minimum level (`min_level` on the part card) or at or below
-  zero, locations flagged for a count, pending reconciliations and the
-  latest withdrawals.
+  zero, locations flagged for a count, pending reconciliations, stock
+  counts waiting for approval and the latest withdrawals.
 - Locations (`locations.ts`, pure helpers mirroring the backend's
   defaults, tested in `tests/locations.test.ts`):
   - `LocationsTab` ("Platser") shows the tree with the vans, what each
@@ -580,8 +648,22 @@ after login) and gets the error above.
   "Registrerad av" and "Granskad av". It asks for confirmation before a
   review is sent, stating the new stock and the difference for an
   approval. Approval is disabled when the stock at the counted location
-  has changed since the count (the backend would refuse it); rejection is
-  still possible.
+  has changed since the count (the backend would refuse it), and for the
+  one who registered the count; rejection is still possible.
+- Stock counts (`stockCounts.ts`, pure and tested in
+  `tests/stockCounts.test.ts`):
+  - `StockCountsTab` ("Inventering") starts a count (kind, name, location,
+    number of parts for a rolling count, blind) and lists the counts.
+  - `StockCountView` shows one count. While counting
+    (`StockCountCounting`), the counter picks a location and gets a row per
+    line there with -, a field and +, "0 här", and a save bar that sends
+    every changed row at once; parts found elsewhere and unknown goods are
+    added below. `StockCountLines` is the review table with filters,
+    reasons, notes and lines to recount; `StockCountUnknowns` links or
+    dismisses unknown goods.
+  - Approval and cancellation ask for confirmation; approval states the
+    number of adjusted lines and the value, and is disabled with the
+    reason when the backend would refuse it.
 - Users are shown as "Du" (the logged-in user), by email when known
   (`userLabel` with the user directory from `GET /workshop/users`), or as
   "Okänd användare".
@@ -589,7 +671,7 @@ after login) and gets the error above.
 ## 4. Database and migrations
 
 The schema is built by migrations only. The chain has a single head,
-`b6f1d3a8c2e9`:
+`d4e8a2c6f1b3`:
 
 ```text
 <base> -> 0f1501a3b94c  create tenants and users
@@ -609,7 +691,8 @@ The schema is built by migrations only. The chain has a single head,
        -> 6b3e0f2c9a71  add audit log and user role check
        -> 8c1d5a7e3f20  add part register fields, barcodes and decimal quantities
        -> a3c9e5f17b42  add stock locations, balances per location, transfers and the stock ledger
-       -> b6f1d3a8c2e9  add stock lots: batches, serial numbers and best-before dates (head)
+       -> b6f1d3a8c2e9  add stock lots: batches, serial numbers and best-before dates
+       -> d4e8a2c6f1b3  add stock counts (head)
 ```
 
 - `0f1501a3b94c` creates `tenants` and `users`, which the removed
@@ -685,6 +768,17 @@ The schema is built by migrations only. The chain has a single head,
   tracking-change rows (they add up to zero per location, so no balance
   changes) and **permanently deletes every batch, serial number,
   best-before date and tracking setting**. Balances per location stay.
+- `d4e8a2c6f1b3` adds `stock_counts`, `stock_count_lines`,
+  `stock_count_entries` and `stock_count_unknowns` with their triggers,
+  the movement kind `stock_count` and `stock_movements.stock_count_id`.
+  Existing data is not changed. Its preflight aborts if `stock_counts`
+  exists. **Its downgrade refuses while a stock count is counting or in
+  review**; otherwise every adjusted line of an approved count becomes an
+  approved reconciliation (expected and counted quantity, who counted and who
+  approved it), its movements become `count_adjustment` rows of those
+  reconciliations, so the ledger and every balance stay as they are, and
+  **the counts, their entries, rounds, reasons and unknown goods are
+  permanently deleted**.
 - After `alembic upgrade head`, `alembic check` reports no differences
   between the migrations and the models.
 
@@ -812,6 +906,10 @@ whoever merges:
      which does not scale to tens of thousands of parts.
    - The withdrawal, receipt, reconciliation and work order lists also use
      this full list (`partsById`) to show part numbers and names.
+   - A stock count is loaded with all its lines and entries in one
+     response (`GET /workshop/stock-counts/{id}`). A count of thousands of
+     balances works but is slow on a phone; count a large warehouse zone
+     by zone.
 2. **Tenants and the first platform administrator are created from the
    command line** (`python -m app.manage`, see `docs/drift.md`); there is
    no user interface for it.

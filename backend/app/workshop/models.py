@@ -47,7 +47,7 @@ LOCATION_KINDS = ("warehouse", "zone", "shelf", "bin", "vehicle")
 # adjustment does either.
 MOVEMENT_KINDS = (
     "opening_balance", "receipt", "withdrawal", "return",
-    "transfer_out", "transfer_in", "count_adjustment", "tracking_change",
+    "transfer_out", "transfer_in", "count_adjustment", "tracking_change", "stock_count",
 )
 
 # How a part's stock is traced: not at all, per batch (lot number, e.g.
@@ -1761,6 +1761,377 @@ class PartTrackingChangeDB(Base):
     )
 
 
+# Stock counts (inventeringar): a count of many balances at once, by any
+# number of people, reviewed and approved as a whole.
+
+# full: everything in stock under a location (or everywhere); rolling: the
+# parts counted longest ago; flagged: the balances flagged for a count.
+STOCK_COUNT_KINDS = ("full", "rolling", "flagged")
+
+# counting -> review -> approved; cancelled from either of the first two.
+# A recount sends a count in review back to counting.
+STOCK_COUNT_STATUSES = ("counting", "review", "approved", "cancelled")
+
+# Why a counted quantity differs from the expected one.
+COUNT_REASONS = (
+    "damaged", "expired", "shrinkage", "misplaced", "registration_error", "found", "other",
+)
+
+
+def _in(column: str, values: tuple[str, ...]) -> str:
+    return "{} IN ({})".format(column, ", ".join(f"'{value}'" for value in values))
+
+
+class StockCountDB(Base):
+    """One count (inventering) of many balances.
+
+    Its lines are the balances to count, chosen when it is created. While
+    it is counting, anyone who may count adds entries; the sum of a line's
+    entries in its current round is the counted quantity. Approval posts
+    the differences to the ledger (kind stock_count) in one transaction
+    and locks the count.
+    """
+
+    __tablename__ = "stock_counts"
+
+    __table_args__ = (
+        CheckConstraint(_in("kind", STOCK_COUNT_KINDS), name="ck_stock_counts_kind"),
+        CheckConstraint(_in("status", STOCK_COUNT_STATUSES), name="ck_stock_counts_status"),
+        CheckConstraint(
+            "(status = 'approved') = (approved_by IS NOT NULL)"
+            " AND (status = 'approved') = (approved_at IS NOT NULL)",
+            name="ck_stock_counts_approved",
+        ),
+        CheckConstraint(
+            "(status = 'cancelled') = (cancelled_by IS NOT NULL)"
+            " AND (status = 'cancelled') = (cancelled_at IS NOT NULL)",
+            name="ck_stock_counts_cancelled",
+        ),
+        CheckConstraint(
+            "(submitted_by IS NULL) = (submitted_at IS NULL)"
+            " AND (status <> 'approved' OR submitted_at IS NOT NULL)",
+            name="ck_stock_counts_submitted",
+        ),
+        ForeignKeyConstraint(
+            ["location_id", "tenant_id"],
+            ["stock_locations.id", "stock_locations.tenant_id"],
+            name="fk_stock_counts_location_same_tenant",
+        ),
+        UniqueConstraint("id", "tenant_id", name="uq_stock_counts_id_tenant"),
+        Index("ix_stock_counts_tenant_created_at", "tenant_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", name="fk_stock_counts_tenant_id_tenants"),
+        nullable=False,
+    )
+
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)
+
+    # Counters do not see the expected quantities.
+    blind: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+    # The location counted, with every location in it; NULL for all.
+    location_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+
+    status: Mapped[str] = mapped_column(String(10), nullable=False, default="counting")
+
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    created_by: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", name="fk_stock_counts_created_by_users"),
+        nullable=False,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False,
+    )
+
+    # The last time it was sent for review.
+    submitted_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", name="fk_stock_counts_submitted_by_users"),
+        nullable=True,
+    )
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    approved_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", name="fk_stock_counts_approved_by_users"),
+        nullable=True,
+    )
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    cancelled_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", name="fk_stock_counts_cancelled_by_users"),
+        nullable=True,
+    )
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    lines: Mapped[list["StockCountLineDB"]] = relationship(
+        viewonly=True,
+        lazy="selectin",
+        primaryjoin="StockCountDB.id == StockCountLineDB.count_id",
+        foreign_keys="StockCountLineDB.count_id",
+    )
+
+    unknowns: Mapped[list["StockCountUnknownDB"]] = relationship(
+        viewonly=True,
+        lazy="selectin",
+        primaryjoin="StockCountDB.id == StockCountUnknownDB.count_id",
+        foreign_keys="StockCountUnknownDB.count_id",
+        order_by="StockCountUnknownDB.created_at",
+    )
+
+
+class StockCountLineDB(Base):
+    """One balance to count: a part at a location (a lot of it, for a part
+    with batch or serial numbers).
+
+    `expected_quantity` is the balance when the first entry of the round
+    was registered, NULL until then. A recount starts a new round: the
+    entries of earlier rounds are kept but no longer counted.
+    """
+
+    __tablename__ = "stock_count_lines"
+
+    __table_args__ = (
+        CheckConstraint("round >= 1", name="ck_stock_count_lines_round"),
+        CheckConstraint(
+            "(expected_quantity IS NULL) = (expected_sequence IS NULL)",
+            name="ck_stock_count_lines_snapshot",
+        ),
+        CheckConstraint(
+            f"reason IS NULL OR {_in('reason', COUNT_REASONS)}",
+            name="ck_stock_count_lines_reason",
+        ),
+        ForeignKeyConstraint(
+            ["count_id", "tenant_id"],
+            ["stock_counts.id", "stock_counts.tenant_id"],
+            name="fk_stock_count_lines_count_same_tenant",
+        ),
+        ForeignKeyConstraint(
+            ["part_id", "tenant_id"],
+            ["parts.id", "parts.tenant_id"],
+            name="fk_stock_count_lines_part_same_tenant",
+        ),
+        ForeignKeyConstraint(
+            ["location_id", "tenant_id"],
+            ["stock_locations.id", "stock_locations.tenant_id"],
+            name="fk_stock_count_lines_location_same_tenant",
+        ),
+        ForeignKeyConstraint(
+            ["lot_id", "tenant_id", "part_id"],
+            ["stock_lots.id", "stock_lots.tenant_id", "stock_lots.part_id"],
+            name="fk_stock_count_lines_lot_same_part",
+        ),
+        # One line per balance in a count; no lot counts as one value.
+        UniqueConstraint(
+            "count_id", "part_id", "location_id", "lot_id",
+            name="uq_stock_count_lines_balance",
+            postgresql_nulls_not_distinct=True,
+        ),
+        UniqueConstraint("id", "tenant_id", "count_id", name="uq_stock_count_lines_id_tenant_count"),
+        Index("ix_stock_count_lines_tenant_part_location", "tenant_id", "part_id", "location_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", name="fk_stock_count_lines_tenant_id_tenants"),
+        nullable=False,
+    )
+
+    count_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    part_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    location_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    lot_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+
+    expected_quantity: Mapped[Decimal | None] = mapped_column(QUANTITY, nullable=True)
+
+    # The ledger position of that snapshot: the sequence of the balance's
+    # last movement then (0 if it had none). Movements after it happened
+    # while the line was being counted.
+    expected_sequence: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+
+    round: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+
+    # Added while counting: found where the count did not expect it.
+    found: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+    # Sent back for a recount and not counted again yet.
+    recount: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+    reason: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False,
+    )
+
+    part: Mapped["PartDB"] = relationship(
+        viewonly=True,
+        lazy="selectin",
+        primaryjoin="StockCountLineDB.part_id == PartDB.id",
+        foreign_keys="StockCountLineDB.part_id",
+    )
+
+    location: Mapped["StockLocationDB"] = relationship(
+        viewonly=True,
+        lazy="selectin",
+        primaryjoin="StockCountLineDB.location_id == StockLocationDB.id",
+        foreign_keys="StockCountLineDB.location_id",
+    )
+
+    lot: Mapped["StockLotDB | None"] = relationship(
+        viewonly=True,
+        lazy="selectin",
+        primaryjoin="StockCountLineDB.lot_id == StockLotDB.id",
+        foreign_keys="StockCountLineDB.lot_id",
+    )
+
+    entries: Mapped[list["StockCountEntryDB"]] = relationship(
+        viewonly=True,
+        lazy="selectin",
+        primaryjoin="StockCountLineDB.id == StockCountEntryDB.line_id",
+        foreign_keys="StockCountEntryDB.line_id",
+        order_by="StockCountEntryDB.created_at",
+    )
+
+
+class StockCountEntryDB(Base):
+    """What one person counted of a line, at one time: added to the line
+    (negative to correct an earlier entry). Never changed or deleted
+    (trigger stock_count_entries_append_only)."""
+
+    __tablename__ = "stock_count_entries"
+
+    __table_args__ = (
+        CheckConstraint("round >= 1", name="ck_stock_count_entries_round"),
+        ForeignKeyConstraint(
+            ["line_id", "tenant_id", "count_id"],
+            ["stock_count_lines.id", "stock_count_lines.tenant_id", "stock_count_lines.count_id"],
+            name="fk_stock_count_entries_line_same_count",
+        ),
+        Index("ix_stock_count_entries_line", "line_id", "round"),
+        Index("ix_stock_count_entries_count_user", "count_id", "user_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", name="fk_stock_count_entries_tenant_id_tenants"),
+        nullable=False,
+    )
+
+    count_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    line_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+
+    round: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    # Signed; zero means "counted, none there".
+    quantity: Mapped[Decimal] = mapped_column(QUANTITY, nullable=False)
+
+    comment: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", name="fk_stock_count_entries_user_id_users"),
+        nullable=False,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False,
+    )
+
+
+class StockCountUnknownDB(Base):
+    """Something found while counting that is not in the article register.
+
+    It changes no stock. Before the count can be approved it is either
+    linked to a part (its quantity then becomes an entry on that part's
+    line) or dismissed.
+    """
+
+    __tablename__ = "stock_count_unknowns"
+
+    __table_args__ = (
+        CheckConstraint("quantity > 0", name="ck_stock_count_unknowns_quantity"),
+        CheckConstraint(
+            "resolution IS NULL OR resolution IN ('linked', 'dismissed')",
+            name="ck_stock_count_unknowns_resolution",
+        ),
+        CheckConstraint(
+            "(resolution IS NULL) = (resolved_by IS NULL)"
+            " AND (resolution IS NULL) = (resolved_at IS NULL)"
+            " AND COALESCE(resolution = 'linked', false) = (line_id IS NOT NULL)",
+            name="ck_stock_count_unknowns_resolved",
+        ),
+        ForeignKeyConstraint(
+            ["count_id", "tenant_id"],
+            ["stock_counts.id", "stock_counts.tenant_id"],
+            name="fk_stock_count_unknowns_count_same_tenant",
+        ),
+        ForeignKeyConstraint(
+            ["location_id", "tenant_id"],
+            ["stock_locations.id", "stock_locations.tenant_id"],
+            name="fk_stock_count_unknowns_location_same_tenant",
+        ),
+        ForeignKeyConstraint(
+            ["line_id", "tenant_id", "count_id"],
+            ["stock_count_lines.id", "stock_count_lines.tenant_id", "stock_count_lines.count_id"],
+            name="fk_stock_count_unknowns_line_same_count",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", name="fk_stock_count_unknowns_tenant_id_tenants"),
+        nullable=False,
+    )
+
+    count_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    location_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+
+    description: Mapped[str] = mapped_column(String(255), nullable=False)
+    # A code read from it (barcode, number on the label), if any.
+    code: Mapped[str | None] = mapped_column(String(100), nullable=True)
+
+    quantity: Mapped[Decimal] = mapped_column(QUANTITY, nullable=False)
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", name="fk_stock_count_unknowns_user_id_users"),
+        nullable=False,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False,
+    )
+
+    resolution: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    # The line its quantity was counted on, when linked to a part.
+    line_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    resolved_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", name="fk_stock_count_unknowns_resolved_by_users"),
+        nullable=True,
+    )
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    resolution_comment: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
 # The document column each movement kind must point at (opening balances
 # point at none).
 MOVEMENT_DOCUMENTS = {
@@ -1772,6 +2143,7 @@ MOVEMENT_DOCUMENTS = {
     "transfer_in": "transfer_id",
     "count_adjustment": "reconciliation_id",
     "tracking_change": "tracking_change_id",
+    "stock_count": "stock_count_id",
 }
 
 
@@ -1805,7 +2177,7 @@ class StockMovementDB(Base):
         CheckConstraint(
             "(kind IN ('opening_balance', 'receipt', 'return', 'transfer_in') AND quantity > 0)"
             " OR (kind IN ('withdrawal', 'transfer_out') AND quantity < 0)"
-            " OR (kind IN ('count_adjustment', 'tracking_change') AND quantity <> 0)",
+            " OR (kind IN ('count_adjustment', 'tracking_change', 'stock_count') AND quantity <> 0)",
             name="ck_stock_movements_quantity_sign",
         ),
         CheckConstraint(
@@ -1855,6 +2227,11 @@ class StockMovementDB(Base):
             ["tracking_change_id", "tenant_id"],
             ["part_tracking_changes.id", "part_tracking_changes.tenant_id"],
             name="fk_stock_movements_tracking_change_same_tenant",
+        ),
+        ForeignKeyConstraint(
+            ["stock_count_id", "tenant_id"],
+            ["stock_counts.id", "stock_counts.tenant_id"],
+            name="fk_stock_movements_stock_count_same_tenant",
         ),
         # The lot belongs to the movement's part.
         ForeignKeyConstraint(
@@ -1920,6 +2297,7 @@ class StockMovementDB(Base):
     transfer_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     reconciliation_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     tracking_change_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    stock_count_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
 
     # The batch or serial number moved. Required for a part tracked per
     # lot, and absent otherwise, except on tracking_change rows (enforced

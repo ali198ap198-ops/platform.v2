@@ -35,6 +35,9 @@ class AuditAction(str, Enum):
     WORK_ORDER_INVOICED = "work_order.invoiced"
     RECONCILIATION_APPROVED = "reconciliation.approved"
     RECONCILIATION_REJECTED = "reconciliation.rejected"
+    STOCK_COUNT_RECOUNT_REQUESTED = "stock_count.recount_requested"
+    STOCK_COUNT_APPROVED = "stock_count.approved"
+    STOCK_COUNT_CANCELLED = "stock_count.cancelled"
 
 
 def record(

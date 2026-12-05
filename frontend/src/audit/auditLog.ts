@@ -38,7 +38,16 @@ export const AUDIT_FILTERS: ReadonlyArray<{ label: string; actions: readonly str
     label: "Arbetsordrar och fakturering",
     actions: ["work_order.hours_adjusted", "work_order.reopened", "work_order.invoiced"],
   },
-  { label: "Inventering", actions: ["reconciliation.approved", "reconciliation.rejected"] },
+  {
+    label: "Inventering",
+    actions: [
+      "reconciliation.approved",
+      "reconciliation.rejected",
+      "stock_count.approved",
+      "stock_count.recount_requested",
+      "stock_count.cancelled",
+    ],
+  },
   { label: "Batcher och serienummer", actions: ["part.tracking_changed", "stock_lot.changed"] },
 ];
 
@@ -112,6 +121,19 @@ export function describeEntry(entry: AuditEntry): string {
       const lot = d.lot ? ` av ${text(d.lot)}` : "";
       return `${verb} en räkning${lot}: ${swedishNumber(d.counted)} räknade mot ${swedishNumber(d.expected)} i systemet (${signed(d.difference)})`;
     }
+    case "stock_count.approved": {
+      const adjusted = Number(d.adjusted);
+      const value = Number(d.value);
+      return (
+        `Godkände inventeringen ${text(d.name)}: ${swedishNumber(d.lines)} rader, ` +
+        `${swedishNumber(d.adjusted)} ${adjusted === 1 ? "saldo" : "saldon"} justerade` +
+        (value ? ` (${signed(d.value)} kr)` : "")
+      );
+    }
+    case "stock_count.recount_requested":
+      return `Skickade ${swedishNumber(d.lines)} rader i inventeringen ${text(d.name)} på omräkning`;
+    case "stock_count.cancelled":
+      return `Avbröt inventeringen ${text(d.name)}`;
     case "part.tracking_changed":
       return (
         `Ändrade spårningen på ${text(d.article_number)} från ${tracking(d.from)} till ${tracking(d.to)}` +

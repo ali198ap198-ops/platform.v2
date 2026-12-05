@@ -4,8 +4,11 @@ Creates the company "Demoverkstad" with an administrator, an office user,
 a warehouse worker, two technicians, customers, machine cards, parts with
 prices and barcodes, batches with best-before dates (one of them expired)
 and serial numbers, a main warehouse with zones and shelves, a service van
-per technician loaded from the warehouse (first expired first), and a few
-work orders, so the whole flow can be tried at once. All data is made up.
+per technician loaded from the warehouse (first expired first), a few
+work orders, and a stock count of zone B that the warehouse worker has
+counted (two differences and an unknown item) and that waits for the
+administrator's approval, so the whole flow can be tried at once. All
+data is made up.
 
 Run after `alembic upgrade head`:
 
@@ -28,7 +31,7 @@ from app.database import SessionLocal
 from app.security.permissions import UserRole
 from app.security.user_service import user_service
 from app.tenants.db_models import TenantDB
-from app.workshop import ledger, lots
+from app.workshop import ledger, lots, schemas
 from app.workshop.locations_service import ensure_default_location
 from app.workshop.models import (
     CustomerDB,
@@ -36,11 +39,13 @@ from app.workshop.models import (
     PartBarcodeDB,
     PartDB,
     PartNumberDB,
+    StockCountLineDB,
     StockLocationDB,
     StockLotDB,
     StockTransferDB,
     WorkOrderDB,
 )
+from app.workshop.stock_count_service import stock_count_service
 
 
 SLUG = "demoverkstad"
@@ -123,6 +128,16 @@ PACKAGES = [
     ("90-0825", "7350012908997", "ask", "100"),
 ]
 
+# The stock count of zone B: what the warehouse worker counted where it
+# differs from the stock (article -> quantity, reason), and goods found
+# that are not in the register (shelf, description, quantity).
+COUNT_NAME = "Inventering zon B"
+COUNT_DIFFERENCES = {
+    "40-0710": ("1", "shrinkage"),
+    "50-1212": ("24", "damaged"),
+}
+COUNT_UNKNOWN = ("11A", "Blå hydraulslang utan etikett, ca 3 m", "3")
+
 # machine, description, technician
 ORDERS = [
     ("MK-0877", "Gnissel från bromsar fram. Kontrollera skivor och belägg.", "patrik@demo.se"),
@@ -130,6 +145,40 @@ ORDERS = [
     ("MK-0951", "Service 90 000 km och byt glödlampa halvljus vänster.", "sara@demo.se"),
     ("MK-1042", "Varningslampa luftfilter lyser.", None),
 ]
+
+
+def _count_zone_b(db, tenant_id: uuid.UUID, counter: uuid.UUID, zone_id: uuid.UUID,
+                  unknown_place: uuid.UUID) -> None:
+    """A full count of zone B through the same service as the app: counted
+    by the warehouse worker and sent for review."""
+    count = stock_count_service.create_count(db, tenant_id, counter, schemas.StockCountCreate(
+        name=COUNT_NAME, kind="full", location_id=zone_id,
+    ))
+    lines = db.scalars(select(StockCountLineDB).where(StockCountLineDB.count_id == count.id)).all()
+    entries, reasons = [], {}
+    for line in lines:
+        article = db.get(PartDB, line.part_id).article_number
+        if article in COUNT_DIFFERENCES:
+            counted, reason = COUNT_DIFFERENCES[article]
+            quantity = Decimal(counted)
+            reasons[line.id] = reason
+        elif line.lot_id is not None:
+            quantity = lots.lot_balance(db, tenant_id, line.part_id, line.location_id, line.lot_id)
+        else:
+            quantity = ledger.balance(db, tenant_id, line.part_id, line.location_id)
+        entries.append(schemas.StockCountEntryCreate(line_id=line.id, quantity=quantity))
+    stock_count_service.add_entries(
+        db, tenant_id, counter, count.id, schemas.StockCountEntries(entries=entries), can_approve=False,
+    )
+    for line_id, reason in reasons.items():
+        stock_count_service.update_line(
+            db, tenant_id, count.id, line_id, schemas.StockCountLineUpdate(reason=reason), can_approve=False,
+        )
+    _, description, quantity = COUNT_UNKNOWN
+    stock_count_service.add_unknown(db, tenant_id, counter, count.id, schemas.StockCountUnknownCreate(
+        location_id=unknown_place, description=description, quantity=Decimal(quantity),
+    ))
+    stock_count_service.submit(db, tenant_id, counter, count.id)
 
 
 def main() -> None:
@@ -175,11 +224,13 @@ def main() -> None:
 
         main = ensure_default_location(db, tenant.id)
         places: dict[str, StockLocationDB] = {}
+        zones: dict[str, StockLocationDB] = {}
         for code, (name, shelves) in ZONES.items():
             zone = StockLocationDB(tenant_id=tenant.id, kind="zone", code=code, name=name,
                                    parent_id=main.id, created_by=warehouse_worker)
             db.add(zone)
             db.flush()
+            zones[code] = zone
             for shelf in shelves:
                 places[shelf] = StockLocationDB(
                     tenant_id=tenant.id, kind="shelf", code=shelf, name=f"Hylla {shelf}",
@@ -268,6 +319,7 @@ def main() -> None:
             ))
 
         db.commit()
+        _count_zone_b(db, tenant.id, warehouse_worker, zones["B"].id, places[COUNT_UNKNOWN[0]].id)
     except Exception:
         db.rollback()
         raise

@@ -279,6 +279,7 @@ def test_withdrawal_beyond_stock_is_registered_and_flags_part_for_count(db_sessi
 def test_approved_count_clears_needs_count(db_session):
     tenant = create_tenant(db_session)
     user = create_user(db_session, tenant.id)
+    reviewer = create_user(db_session, tenant.id, role="customer_admin")
     part = create_part(db_session, tenant.id, stock=0)
     work_order = create_work_order(db_session, tenant.id)
     stock_service.create_withdrawal(
@@ -291,7 +292,7 @@ def test_approved_count_clears_needs_count(db_session):
     )
     reconciliation_service.review_reconciliation(
         db=db_session, tenant_id=tenant.id, reconciliation_id=reconciliation.id,
-        reviewer_id=user.id, decision="approved",
+        reviewer_id=reviewer.id, decision="approved",
     )
 
     with TestingSessionLocal() as db:
@@ -792,8 +793,9 @@ def test_reconciliation_waits_for_inflight_withdrawal(db_session):
     """expected_quantity must reflect a withdrawal that commits concurrently."""
     tenant = create_tenant(db_session)
     admin = create_user(db_session, tenant.id, role="customer_admin")
+    reviewer = create_user(db_session, tenant.id, role="customer_admin")
     part = create_part(db_session, tenant.id, stock=10)
-    tenant_id, part_id, admin_id = tenant.id, part.id, admin.id
+    tenant_id, part_id, admin_id, reviewer_id = tenant.id, part.id, admin.id, reviewer.id
 
     # An in-flight withdrawal: row locked, stock decremented, not committed.
     withdrawer = TestingSessionLocal()
@@ -838,7 +840,7 @@ def test_reconciliation_waits_for_inflight_withdrawal(db_session):
             db=db,
             tenant_id=tenant_id,
             reconciliation_id=outcome["id"],
-            reviewer_id=admin_id,
+            reviewer_id=reviewer_id,
             decision="approved",
         )
         assert reviewed.status == "approved"
@@ -934,6 +936,7 @@ def workshop_tenant(client):
             role: create_user(db, tenant.id, role=role.value)
             for role in (
                 UserRole.CUSTOMER_ADMIN,
+                UserRole.WAREHOUSE,
                 UserRole.TECHNICIAN,
                 UserRole.VIEWER,
             )
@@ -1041,16 +1044,17 @@ def test_customer_admin_can_manage_workshop(client, workshop_tenant):
     )
     assert part.status_code == 201
 
+    # Counted by the warehouse, approved by the administrator.
+    act_as(client, UserRole.WAREHOUSE, tenant_id, users[UserRole.WAREHOUSE])
     reconciliation = client.post(
         "/workshop/reconciliations",
         json={"part_id": part.json()["id"], "actual_quantity": 3},
     )
     assert reconciliation.status_code == 201
     assert reconciliation.json()["status"] == "pending"
-    assert reconciliation.json()["created_by"] == str(
-        users[UserRole.CUSTOMER_ADMIN]
-    )
+    assert reconciliation.json()["created_by"] == str(users[UserRole.WAREHOUSE])
 
+    act_as(client, UserRole.CUSTOMER_ADMIN, tenant_id, users[UserRole.CUSTOMER_ADMIN])
     reviewed = client.post(
         f"/workshop/reconciliations/{reconciliation.json()['id']}/review",
         json={"decision": "approved"},

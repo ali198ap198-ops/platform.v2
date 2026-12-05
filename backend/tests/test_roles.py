@@ -203,6 +203,55 @@ CASES = {
         set(TENANT_ROLES),
         lambda s: ("get", "/workshop/stock-lots?number=B-1", None),
     ),
+    "list stock counts": (
+        set(TENANT_ROLES),
+        lambda s: ("get", "/workshop/stock-counts", None),
+    ),
+    "read a stock count": (
+        set(TENANT_ROLES),
+        lambda s: ("get", f"/workshop/stock-counts/{uuid.uuid4()}", None),
+    ),
+    "start a stock count": (
+        {ADMIN, WAREHOUSE},
+        lambda s: ("post", "/workshop/stock-counts", {"name": "Inventering", "kind": "full"}),
+    ),
+    "count in a stock count": (
+        {ADMIN, WAREHOUSE},
+        lambda s: ("post", f"/workshop/stock-counts/{uuid.uuid4()}/entries",
+                   {"entries": [{"line_id": str(uuid.uuid4()), "quantity": 1}]}),
+    ),
+    "give a count line a reason": (
+        {ADMIN, WAREHOUSE},
+        lambda s: ("patch", f"/workshop/stock-counts/{uuid.uuid4()}/lines/{uuid.uuid4()}",
+                   {"reason": "damaged"}),
+    ),
+    "register unknown goods in a count": (
+        {ADMIN, WAREHOUSE},
+        lambda s: ("post", f"/workshop/stock-counts/{uuid.uuid4()}/unknowns",
+                   {"location_id": s["warehouse"]["id"], "description": "Blå slang", "quantity": 1}),
+    ),
+    "link unknown goods to a part": (
+        {ADMIN, WAREHOUSE},
+        lambda s: ("post", f"/workshop/stock-counts/{uuid.uuid4()}/unknowns/{uuid.uuid4()}/resolve",
+                   {"resolution": "dismissed"}),
+    ),
+    "send a stock count for review": (
+        {ADMIN, WAREHOUSE},
+        lambda s: ("post", f"/workshop/stock-counts/{uuid.uuid4()}/submit", None),
+    ),
+    "send count lines for a recount": (
+        {ADMIN},
+        lambda s: ("post", f"/workshop/stock-counts/{uuid.uuid4()}/recount",
+                   {"line_ids": [str(uuid.uuid4())]}),
+    ),
+    "approve a stock count": (
+        {ADMIN},
+        lambda s: ("post", f"/workshop/stock-counts/{uuid.uuid4()}/approve", None),
+    ),
+    "cancel a stock count": (
+        {ADMIN, WAREHOUSE},
+        lambda s: ("post", f"/workshop/stock-counts/{uuid.uuid4()}/cancel", None),
+    ),
 }
 
 

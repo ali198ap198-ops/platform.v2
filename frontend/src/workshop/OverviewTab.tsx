@@ -1,5 +1,14 @@
 import { useMemo } from "react";
-import type { Part, PartWithdrawal, Reconciliation, StockLocation, StockLot, WorkOrder, WorkshopUser } from "./types";
+import type {
+  Part,
+  PartWithdrawal,
+  Reconciliation,
+  StockCountSummary,
+  StockLocation,
+  StockLot,
+  WorkOrder,
+  WorkshopUser,
+} from "./types";
 import { formatDateTime, formatDifference, indexById, userLabel } from "./utils";
 import { useUserDirectory } from "./userDirectory";
 import { formatNumber, formatQuantity } from "./quantities";
@@ -14,7 +23,13 @@ import {
   withdrawalCountByWorkOrder,
 } from "./overview";
 
-export type OverviewTarget = "withdrawals" | "work-orders" | "parts" | "reconciliations" | "locations";
+export type OverviewTarget =
+  | "withdrawals"
+  | "work-orders"
+  | "parts"
+  | "reconciliations"
+  | "stock-counts"
+  | "locations";
 
 type OverviewTabProps = {
   workOrders: WorkOrder[];
@@ -23,6 +38,7 @@ type OverviewTabProps = {
   locations: StockLocation[];
   withdrawals: PartWithdrawal[];
   reconciliations: Reconciliation[];
+  stockCounts: StockCountSummary[];
   // Lots in stock with a best-before date within EXPIRY_WARNING_DAYS (or
   // passed), first expired first.
   expiringLots: StockLot[];
@@ -51,6 +67,7 @@ function OverviewTab({
   locations,
   withdrawals,
   reconciliations,
+  stockCounts,
   expiringLots,
   currentUser,
   onNavigate,
@@ -65,6 +82,7 @@ function OverviewTab({
   const countByOrder = useMemo(() => withdrawalCountByWorkOrder(withdrawals), [withdrawals]);
   const workOrdersById = useMemo(() => indexById(workOrders), [workOrders]);
   const toCount = useMemo(() => flaggedLocations(locations, parts), [locations, parts]);
+  const inReview = stockCounts.filter((count) => count.status === "review").length;
 
   const cards: { label: string; value: number; hint: string; target: OverviewTarget; warn?: boolean }[] = [
     { label: "Öppna arbetsordrar", value: open.length, hint: "Visa arbetsordrar", target: "work-orders" },
@@ -82,6 +100,13 @@ function OverviewTab({
       hint: "Visa avstämningar",
       target: "reconciliations",
       warn: pending.length > 0,
+    },
+    {
+      label: "Inventeringar att godkänna",
+      value: inReview,
+      hint: "Visa inventeringar",
+      target: "stock-counts",
+      warn: inReview > 0,
     },
     {
       label: "Platser att inventera",

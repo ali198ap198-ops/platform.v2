@@ -16,6 +16,8 @@ type PartPickerProps = {
   // A scanned GS1 code (GTIN with batch, serial number or date): called
   // after onSelect with what the code says, and the units one scan means.
   onGs1?: (part: Part, gs1: Gs1, quantity: number) => void;
+  // No stock shown: a blind count must not tell the counter what to expect.
+  hideStock?: boolean;
 };
 
 // Search by article number, active alias or name; Enter selects the part
@@ -30,6 +32,7 @@ function PartPicker({
   inputRef,
   disabled = false,
   onGs1,
+  hideStock = false,
 }: PartPickerProps) {
   const [query, setQuery] = useState("");
 
@@ -55,9 +58,11 @@ function PartPicker({
           <strong>{selectedPart.article_number}</strong>
           <span>{selectedPart.name}</span>
         </div>
-        <span className="stock-pill">
-          Saldo: {selectedPart.stock_quantity}
-        </span>
+        {!hideStock && (
+          <span className="stock-pill">
+            Saldo: {selectedPart.stock_quantity}
+          </span>
+        )}
         <button
           type="button"
           onClick={() => {
@@ -130,9 +135,11 @@ function PartPicker({
                   </span>
                 )}
               </span>
-              <span className="stock-pill">
-                Saldo: {formatQuantity(match.part.stock_quantity, match.part.unit)}
-              </span>
+              {!hideStock && (
+                <span className="stock-pill">
+                  Saldo: {formatQuantity(match.part.stock_quantity, match.part.unit)}
+                </span>
+              )}
             </button>
           ))}
           {total > matches.length && (

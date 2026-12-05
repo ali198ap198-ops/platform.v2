@@ -39,6 +39,7 @@ from app.workshop.common import (
     conflict,
     constraint_name,
     lock_part,
+    lock_stock_counts,
     not_found,
     now,
     quantity_text,
@@ -46,6 +47,7 @@ from app.workshop.common import (
 )
 from app.workshop import ledger, lots
 from app.workshop.locations_service import active_location, ensure_default_location
+from app.workshop.open_counts import PART_BEING_COUNTED, part_in_open_count
 from app.workshop.models import (
     PartBarcodeDB,
     PartDB,
@@ -446,7 +448,11 @@ class PartsService:
         Recorded in the audit log.
         """
         try:
+            # A count's lines are per lot or not: none may be open on the part.
+            lock_stock_counts(db, tenant_id)
             part = lock_part(db, tenant_id, part_id)
+            if part_in_open_count(db, tenant_id, part.id):
+                raise conflict(PART_BEING_COUNTED)
             old, new = part.tracking, data.tracking
             if new == old:
                 raise conflict(TRACKING_UNCHANGED)

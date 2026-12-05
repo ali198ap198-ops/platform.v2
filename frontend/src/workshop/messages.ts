@@ -123,6 +123,32 @@ const BACKEND_MESSAGES: Record<string, string> = {
     "En artikel med serienummer räknas i hela enheter.",
   "Best-before dates need batch or serial numbers":
     "Bäst före-datum kräver batch- eller serienummer.",
+  // Stock counts (backend/app/workshop/stock_count_service.py and
+  // open_counts.py).
+  "Stock count not found": "Inventeringen hittades inte.",
+  "Count line not found": "Raden finns inte i inventeringen.",
+  "Unknown item not found": "Den okända varan hittades inte.",
+  "There is nothing to count here that is not already being counted in another count":
+    "Det finns inget att räkna här som inte redan räknas i en annan inventering.",
+  "The count is not open for counting": "Inventeringen är inte öppen för räkning.",
+  "The count is not in review": "Inventeringen är inte skickad till granskning.",
+  "The count is approved or cancelled": "Inventeringen är redan godkänd eller avbruten.",
+  "The location is not part of the count": "Platsen ingår inte i inventeringen.",
+  "The counted quantity cannot be below zero": "Det räknade kan inte bli mindre än noll.",
+  "You counted in this count. Someone else must approve it.":
+    "Du har räknat i inventeringen. Någon annan måste godkänna den.",
+  "The item is already linked to a part or dismissed":
+    "Varan är redan kopplad till en artikel eller avfärdad.",
+  "The part's batch or serial tracking changed after the count was created":
+    "Artikelns spårning ändrades efter att inventeringen startades. Avbryt inventeringen och starta en ny.",
+  "Only the person who created the count, or someone who approves counts, can cancel it":
+    "Bara den som startade inventeringen eller en administratör kan avbryta den.",
+  "The part is being counted in an open stock count. Approve or cancel the count first.":
+    "Artikeln räknas i en pågående inventering. Godkänn eller avbryt den först.",
+  "The location is being counted in an open stock count. Approve or cancel the count first.":
+    "Platsen räknas i en pågående inventering. Godkänn eller avbryt den först.",
+  "You registered this count. Someone else must approve it.":
+    "Du registrerade räkningen. Någon annan måste godkänna den.",
 };
 
 // Messages with a batch or serial number, a date, a location or a quantity
@@ -142,6 +168,23 @@ const PATTERN_MESSAGES: [RegExp, (match: RegExpExecArray) => string][] = [
   [
     /^The lots at (.+) must add up to its stock of (-?[\d.]+)$/,
     (match) => `Batcherna på ${match[1]} ska tillsammans bli saldot där, ${match[2].replace(".", ",")}.`,
+  ],
+  [
+    /^(\d+) lines are not counted yet\. Count them \(0 if none are there\)\.$/,
+    (match) => `${match[1]} rader är inte räknade än. Räkna dem (0 om inget finns där).`,
+  ],
+  [
+    /^(\d+) unknown items are not linked to a part or dismissed yet$/,
+    (match) => `${match[1]} okända varor är inte kopplade till en artikel eller avfärdade än.`,
+  ],
+  [
+    /^The stock of (\d+) lines was counted again or got batch or serial numbers after it was counted here\. Send them for a recount\.$/,
+    (match) =>
+      `Saldot på ${match[1]} rader har räknats i en annan räkning eller fått batch- eller serienummer efter att det räknades här. Skicka raderna på omräkning.`,
+  ],
+  [
+    /^The stock is being counted in the stock count "(.+)"\. Count it there\.$/,
+    (match) => `Saldot räknas i inventeringen "${match[1]}". Räkna det där.`,
   ],
 ];
 
@@ -175,6 +218,13 @@ const VALIDATION_MESSAGES: [string, string][] = [
     "Lots are only given when the part gets batch or serial numbers",
     "Batcher anges bara när artikeln får batch- eller serienummer.",
   ],
+  ["Only a rolling count takes a number of parts", "Bara en rullande inventering har ett antal artiklar."],
+  [
+    "Give either a line of the count or a part and a location",
+    "Ange antingen en rad i inventeringen eller en artikel och en plats.",
+  ],
+  ["Give the part the goods are", "Välj vilken artikel varan är."],
+  ["A dismissed item is linked to no part", "En avfärdad vara kopplas inte till någon artikel."],
 ];
 
 function validationTranslation(detail: unknown): string | null {

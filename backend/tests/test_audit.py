@@ -259,24 +259,29 @@ def test_hours_on_an_unfinished_order_are_refused_and_not_recorded(client, compa
 
 
 def test_approving_and_rejecting_counts_is_recorded_with_the_difference(client, company, workshop):
-    admin = as_(client, company, "admin")
-    first = admin.post("/workshop/reconciliations", json={
-        "part_id": workshop["part"]["id"], "actual_quantity": 7,
+    lager = as_(client, company, "admin").post("/users", json={
+        "email": "lager@verkstaden.se", "password": PASSWORD, "role": "warehouse",
     }).json()
-    assert admin.post(f"/workshop/reconciliations/{first['id']}/review",
-                      json={"decision": "approved"}).status_code == 200
-    second = admin.post("/workshop/reconciliations", json={
-        "part_id": workshop["part"]["id"], "actual_quantity": 9,
-    }).json()
-    assert admin.post(f"/workshop/reconciliations/{second['id']}/review",
-                      json={"decision": "rejected"}).status_code == 200
+    company = {**company, "lager": lager}
+
+    def counted(quantity):
+        return as_(client, company, "lager").post("/workshop/reconciliations", json={
+            "part_id": workshop["part"]["id"], "actual_quantity": quantity,
+        }).json()
+
+    first = counted(7)
+    assert as_(client, company, "admin").post(f"/workshop/reconciliations/{first['id']}/review",
+                                              json={"decision": "approved"}).status_code == 200
+    second = counted(9)
+    assert as_(client, company, "admin").post(f"/workshop/reconciliations/{second['id']}/review",
+                                              json={"decision": "rejected"}).status_code == 200
 
     [approved] = entries("reconciliation.approved")
     # Quantities are written as text: they can have decimals (litres).
     assert approved.details["expected"] == "10"
     assert approved.details["counted"] == "7"
     assert approved.details["difference"] == "-3"
-    assert approved.details["counted_by"] == company["admin"]["id"]
+    assert approved.details["counted_by"] == lager["id"]
     [rejected] = entries("reconciliation.rejected")
     assert rejected.details["difference"] == "2"
 

@@ -15,8 +15,9 @@ from fastapi import HTTPException, status
 
 from app.security.models import UserDB
 from app.security.permissions import Permission, has_permission
-from app.workshop.common import commit, conflict, constraint_name, not_found, now
+from app.workshop.common import commit, conflict, constraint_name, lock_stock_counts, not_found, now
 from app.workshop.models import PartDB, StockBalanceDB, StockLocationDB
+from app.workshop.open_counts import LOCATION_BEING_COUNTED, location_in_open_count
 
 
 DEFAULT_CODE = "HUVUDLAGER"
@@ -315,6 +316,9 @@ class LocationsService:
     def archive_location(db: Session, tenant_id: uuid.UUID, user_id: uuid.UUID,
                          location_id: uuid.UUID) -> StockLocationDB:
         try:
+            # No count adds a line or an unknown item at the location while
+            # it is checked.
+            lock_stock_counts(db, tenant_id)
             # The ledger trigger reads the location FOR SHARE, so a movement
             # in progress finishes before this check, and none starts after.
             location = get_location(db, tenant_id, location_id, lock=True)
@@ -341,6 +345,8 @@ class LocationsService:
                 raise conflict(HOLDS_STOCK)
             if any(flagged for _, flagged in balances):
                 raise conflict(FLAGGED_FOR_COUNT)
+            if location_in_open_count(db, tenant_id, location.id):
+                raise conflict(LOCATION_BEING_COUNTED)
 
             location.archived_at = now()
             location.archived_by = user_id

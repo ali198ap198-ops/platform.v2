@@ -43,12 +43,19 @@ Utvecklarguide och regler finns i [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md), och pl
   - pensionerade nummer visas som historik vid sökning men kan inte väljas.
 - **Inleverans:** inkommande material registreras till en plats (artikelns hylla om inget annat väljs) med artikel, antal, valfri referens (till exempel följesedel eller inköpsordernummer), användare och tidpunkt. Saldot ökar direkt. En idempotensnyckel gör att samma inleverans aldrig registreras två gånger, även om begäran skickas om efter ett nätverksfel.
 - **Materialuttag** som alltid knyts till artikel, arbetsorder, plats, användare och tidpunkt. Saldot på platsen minskas atomiskt. Det som saknades sparas som `shortfall` och platsen flaggas för inventering. Material som inte gick åt lämnas tillbaka som en retur, till bilen om teknikern har en.
-- **Lageravstämning:**
+- **Inventering** (fliken Inventering):
+  - helinventering av en zon, ett lager eller allt, rullande inventering av de artiklar som räknades för längst sedan, eller bara flaggade platser (negativt saldo, brist vid uttag); valfritt blind, så att den som räknar inte ser systemets saldo;
+  - flera personer räknar samtidigt, plats för plats med − och +, och varje inmatning sparas med vem, var och när och summeras;
+  - artiklar som hittas på fel plats läggs till direkt, och okänt gods registreras med beskrivning och kopplas till en artikel eller avfärdas före godkännandet;
+  - granskningen visar förväntat, räknat, differens och värdet av differensen till inköpspris, med orsakskod (skadad, utgången, svinn, felplacerad, felregistrering, hittad, annat) och kommentar per rad;
+  - valda rader kan skickas tillbaka för omräkning;
+  - godkännandet låser inventeringen och justerar saldot i lagerboken i en transaktion, och den som räknat får inte godkänna; uttag och inleveranser under pågående inventering räknas inte bort.
+- **Lageravstämning** (en enstaka räkning av en plats):
   - det räknade antalet registreras för en plats tillsammans med platsens förväntade saldo och vem som räknade;
-  - en administratör godkänner eller avslår efter en bekräftelse som visar nytt saldo och differens;
+  - en administratör godkänner eller avslår efter en bekräftelse som visar nytt saldo och differens; den som räknade kan inte godkänna sin egen räkning;
   - ett godkännande justerar saldot spårbart, och granskare och tidpunkt sparas;
   - godkännande spärras om saldot på platsen har ändrats sedan räkningen.
-- **Spårbarhet:** varje inleverans, uttag, nummerändring, räkning och granskning visar vem som gjorde den och när. Alla roller ser e-postadressen, och den inloggade användaren visas som "Du".
+- **Spårbarhet:** varje inleverans, uttag, nummerändring, räkning, inventering och granskning visar vem som gjorde den och när. Alla roller ser e-postadressen, och den inloggade användaren visas som "Du".
 - **Behörigheter per roll** (kontrolleras i backend för varje anrop, menyn visar bara det rollen får använda):
   - läsare (viewer) ser allt men ändrar inget;
   - tekniker (technician) tar jobb, kör klockan, registrerar uttag och returer och skriver arbetstext;
@@ -163,12 +170,12 @@ cd backend
 python create_demo_data.py
 ```
 
-Det skapar företaget "Demoverkstad" med påhittade kunder, maskiner, artiklar (med streckkoder), ett huvudlager med zoner och hyllor, en servicebil per tekniker som är påfylld från lagret och fyra arbetsordrar. Lösenord för alla: `Demo1234!`
+Det skapar företaget "Demoverkstad" med påhittade kunder, maskiner, artiklar (med streckkoder), ett huvudlager med zoner och hyllor, en servicebil per tekniker som är påfylld från lagret, fyra arbetsordrar och en inventering av zon B som väntar på godkännande (två differenser och okänt gods, räknad av lager@demo.se). Lösenord för alla: `Demo1234!`
 
 - `patrik@demo.se` och `sara@demo.se`: tekniker. Öppna sidan i mobilen (eller smalt fönster) för teknikervyn.
 - `kontor@demo.se`: kontoret.
 - `lager@demo.se`: lagermedarbetare.
-- `admin@demo.se`: administratör för Demoverkstad.
+- `admin@demo.se`: administratör för Demoverkstad, godkänner inventeringen under Lager › Inventering.
 
 Skriptet vägrar köra om Demoverkstad redan finns, och bara med `ENVIRONMENT=development` (standard).
 

@@ -19,6 +19,12 @@ from app.workshop.models import (
     PartReturnDB,
     PartWithdrawalDB,
     ReconciliationDB,
+    StockCountDB,
+    StockCountEntryDB,
+    StockCountUnknownDB,
+    StockLocationDB,
+    StockLotDB,
+    StockMovementDB,
     StockReceiptDB,
     WorkOrderDB,
 )
@@ -119,8 +125,9 @@ class RegistryService:
         """Users that appear in the tenant's workshop records, as (id, email).
 
         Only users referenced by withdrawals, stock receipts, returns, part
-        number history, reconciliations or work orders are returned, so the
-        endpoint does not list every user of the tenant. Users outside the
+        number history, reconciliations, work orders, the stock ledger,
+        locations, lots or stock counts are returned, so the endpoint does
+        not list every user of the tenant. Users outside the
         tenant are never returned, even if referenced; the frontend shows
         them as unknown.
         """
@@ -153,11 +160,22 @@ class RegistryService:
             .where(PartReturnDB.tenant_id == tenant_id),
             *(
                 select(column)
-                .where(WorkOrderDB.tenant_id == tenant_id, column.is_not(None))
-                for column in (
-                    WorkOrderDB.assigned_to,
-                    WorkOrderDB.completed_by,
-                    WorkOrderDB.invoiced_by,
+                .where(model.tenant_id == tenant_id, column.is_not(None))
+                for model, column in (
+                    (WorkOrderDB, WorkOrderDB.assigned_to),
+                    (WorkOrderDB, WorkOrderDB.completed_by),
+                    (WorkOrderDB, WorkOrderDB.invoiced_by),
+                    (StockMovementDB, StockMovementDB.user_id),
+                    (StockLocationDB, StockLocationDB.created_by),
+                    (StockLocationDB, StockLocationDB.archived_by),
+                    (StockLotDB, StockLotDB.created_by),
+                    (StockCountDB, StockCountDB.created_by),
+                    (StockCountDB, StockCountDB.submitted_by),
+                    (StockCountDB, StockCountDB.approved_by),
+                    (StockCountDB, StockCountDB.cancelled_by),
+                    (StockCountEntryDB, StockCountEntryDB.user_id),
+                    (StockCountUnknownDB, StockCountUnknownDB.user_id),
+                    (StockCountUnknownDB, StockCountUnknownDB.resolved_by),
                 )
             ),
         ).subquery()

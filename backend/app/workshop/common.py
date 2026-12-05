@@ -115,6 +115,19 @@ def claim_code(db: Session, tenant_id: uuid.UUID, normalized: str) -> None:
     db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
 
 
+def lock_stock_counts(db: Session, tenant_id: uuid.UUID) -> None:
+    """Hold the tenant's stock count lines until the transaction ends.
+
+    Lines are added to counts (when a count is created and when goods are
+    found while counting) only under this lock, and a part's tracking
+    changes and a location is archived only under it, after checking that
+    no open count has lines for them. It is taken before any row lock
+    except that of the count itself, so it cannot be part of a lock cycle.
+    """
+    key = f"stock-counts:{tenant_id}"
+    db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
+
+
 def lock_part(db: Session, tenant_id: uuid.UUID, part_id: uuid.UUID) -> PartDB:
     """Lock the part row, or 404.
 

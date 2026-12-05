@@ -34,6 +34,13 @@ export function canApproveReconciliation(
 export const STALE_APPROVAL_HINT =
   "Saldot har ändrats sedan räkningen. Avslå och registrera en ny räkning.";
 
+// The backend refuses (409) to let whoever registered a count approve it.
+export function isOwnCount(item: Pick<Reconciliation, "created_by">, userId: string): boolean {
+  return item.created_by === userId;
+}
+
+export const OWN_COUNT_HINT = "Du registrerade räkningen. Någon annan måste godkänna den.";
+
 // Shown before a review is sent. Both decisions are final, and approval
 // overwrites the stock at the location, so the text states exactly what
 // will happen.
