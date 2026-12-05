@@ -47,6 +47,23 @@ def update_part(
     return parts_service.update_part(db, actor.tenant_id, part_id, data, actor.user_id)
 
 
+@router.post("/{part_id}/tracking", response_model=schemas.PartResponse)
+def change_part_tracking(
+    part_id: uuid.UUID,
+    data: schemas.PartTrackingChange,
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(parts_manager),
+):
+    """Give the part batch or serial numbers, or take them away.
+
+    From no tracking, `lots` names the lots of the stock at every location
+    that holds some. Back to no tracking, the lots are merged. Between
+    batch and serial numbers, the part must have no stock in lots. The
+    balances of the locations do not change.
+    """
+    return parts_service.change_tracking(db, actor.tenant_id, part_id, data, actor.user_id)
+
+
 @router.post(
     "/{part_id}/barcodes",
     response_model=schemas.PartBarcodeResponse,

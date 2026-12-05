@@ -1,9 +1,11 @@
 """Stock counts (reconciliations) of one part at one location, and their
-review.
+review. For a part with batch or serial numbers a count is of one lot at
+the location.
 
 Registering a count never changes stock. Only an approved review does,
-through a count_adjustment row in the ledger, and only if the location's
-stock has not changed since the count was registered.
+through a count_adjustment row in the ledger, and only if the stock
+counted (of the location, or of the lot there) has not changed since the
+count was registered.
 """
 
 import uuid
@@ -12,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.audit.service import AuditAction, record
-from app.workshop import ledger
+from app.workshop import ledger, lots
 from app.workshop.common import (
     check_quantity,
     commit,
@@ -30,6 +32,7 @@ STOCK_CHANGED_SINCE_COUNT = (
     "Stock has changed since the count was recorded. "
     "Create a new reconciliation."
 )
+LOT_REQUIRED_FOR_COUNT = "Give the batch or serial number counted"
 
 
 class ReconciliationService:
@@ -50,11 +53,30 @@ class ReconciliationService:
             check_quantity(part, data.actual_quantity)
             location = location_for_part(db, tenant_id, part, data.location_id)
 
+            lot = None
+            if lots.is_tracked(part):
+                if data.lot_number is None:
+                    raise lots.unprocessable(LOT_REQUIRED_FOR_COUNT)
+                if part.tracking == "serial" and data.actual_quantity > 1:
+                    raise lots.unprocessable(lots.SERIAL_IS_ONE_UNIT)
+                # A batch found on the shelf that the system did not know
+                # of: its date is on the goods, as at a receipt.
+                lot = lots.get_or_create_lot(
+                    db, tenant_id, part, data.lot_number, data.best_before, user_id,
+                    require_best_before=part.tracks_best_before,
+                )
+                expected = lots.lot_balance(db, tenant_id, part.id, location.id, lot.id)
+            elif data.lot_number is not None or data.best_before is not None:
+                raise lots.unprocessable(lots.NOT_TRACKED)
+            else:
+                expected = ledger.balance(db, tenant_id, part.id, location.id)
+
             reconciliation = ReconciliationDB(
                 tenant_id=tenant_id,
                 part_id=part.id,
                 location_id=location.id,
-                expected_quantity=ledger.balance(db, tenant_id, part.id, location.id),
+                lot_id=lot.id if lot else None,
+                expected_quantity=expected,
                 actual_quantity=data.actual_quantity,
                 status="pending",
                 notes=data.notes,
@@ -110,7 +132,15 @@ class ReconciliationService:
                 # Same lock as withdrawals, so stock cannot change between
                 # the staleness check and the update.
                 part = lock_part(db, tenant_id, reconciliation.part_id)
-                current = ledger.balance(db, tenant_id, part.id, reconciliation.location_id)
+                if (reconciliation.lot_id is not None) != lots.is_tracked(part):
+                    # The part got or lost batch or serial numbers since.
+                    raise conflict(STOCK_CHANGED_SINCE_COUNT)
+                if reconciliation.lot_id is not None:
+                    current = lots.lot_balance(
+                        db, tenant_id, part.id, reconciliation.location_id, reconciliation.lot_id,
+                    )
+                else:
+                    current = ledger.balance(db, tenant_id, part.id, reconciliation.location_id)
 
                 if current != reconciliation.expected_quantity:
                     raise conflict(STOCK_CHANGED_SINCE_COUNT)
@@ -122,6 +152,7 @@ class ReconciliationService:
                         location_id=reconciliation.location_id,
                         kind="count_adjustment", quantity=difference,
                         user_id=reviewer_id, reconciliation_id=reconciliation.id,
+                        lot_id=reconciliation.lot_id,
                     )
                 ledger.clear_count_flag(db, tenant_id, part.id, reconciliation.location_id)
 
@@ -137,6 +168,7 @@ class ReconciliationService:
                 details={
                     "part_id": str(reconciliation.part_id),
                     "location_id": str(reconciliation.location_id),
+                    "lot": reconciliation.lot_number,
                     "expected": quantity_text(reconciliation.expected_quantity),
                     "counted": quantity_text(reconciliation.actual_quantity),
                     "difference": quantity_text(

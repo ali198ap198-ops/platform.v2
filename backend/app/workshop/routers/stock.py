@@ -153,6 +153,7 @@ def get_transfers(
 def get_stock_movements(
     part_id: uuid.UUID | None = None,
     location_id: uuid.UUID | None = None,
+    lot_id: uuid.UUID | None = Query(default=None, description="The history of one batch or serial number"),
     before_sequence: int | None = Query(
         default=None, ge=1,
         description="Only movements older than this sequence (the last row of the previous page)",
@@ -163,5 +164,5 @@ def get_stock_movements(
 ):
     """The stock ledger, newest first."""
     return stock_service.get_movements(
-        db, actor.tenant_id, part_id, location_id, before_sequence, limit,
+        db, actor.tenant_id, part_id, location_id, before_sequence, limit, lot_id=lot_id,
     )

@@ -1,12 +1,13 @@
 
 import uuid
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 
 from sqlalchemy import (
     BigInteger,
     Computed,
+    Date,
     DateTime,
     ForeignKey,
     Boolean,
@@ -46,8 +47,31 @@ LOCATION_KINDS = ("warehouse", "zone", "shelf", "bin", "vehicle")
 # adjustment does either.
 MOVEMENT_KINDS = (
     "opening_balance", "receipt", "withdrawal", "return",
-    "transfer_out", "transfer_in", "count_adjustment",
+    "transfer_out", "transfer_in", "count_adjustment", "tracking_change",
 )
+
+# How a part's stock is traced: not at all, per batch (lot number, e.g.
+# oil or filters from one production run), or per serial number (one unit
+# per number, e.g. a pump under warranty).
+TRACKING_KINDS = ("none", "batch", "serial")
+
+
+def document_lots(movements: list["StockMovementDB"], kind: str) -> list[dict]:
+    """The lots of a stock document, from its ledger rows of `kind`:
+    lot id, number, best-before date and quantity (positive), in ledger
+    order. Empty for a part that is not tracked."""
+    lots: dict[uuid.UUID, dict] = {}
+    for movement in movements:
+        if movement.kind != kind or movement.lot is None:
+            continue
+        entry = lots.setdefault(movement.lot.id, {
+            "lot_id": movement.lot.id,
+            "number": movement.lot.number,
+            "best_before": movement.lot.best_before,
+            "quantity": Decimal("0"),
+        })
+        entry["quantity"] += abs(movement.quantity)
+    return list(lots.values())
 
 
 class WorkOrderDB(Base):
@@ -324,6 +348,20 @@ class PartDB(Base):
             "unit <> '' AND unit = btrim(unit)",
             name="ck_parts_unit_trimmed",
         ),
+        CheckConstraint(
+            "tracking IN ({})".format(", ".join(f"'{kind}'" for kind in TRACKING_KINDS)),
+            name="ck_parts_tracking",
+        ),
+        # One serial number is one unit.
+        CheckConstraint(
+            "tracking <> 'serial' OR whole_units",
+            name="ck_parts_serial_whole_units",
+        ),
+        # A best-before date belongs to a batch or a serial number.
+        CheckConstraint(
+            "NOT tracks_best_before OR tracking <> 'none'",
+            name="ck_parts_best_before_tracked",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -409,6 +447,27 @@ class PartDB(Base):
         nullable=True,
     )
 
+    # One of TRACKING_KINDS. For "batch" and "serial" every movement names
+    # a lot (stock_lots), which the ledger trigger enforces; changed only
+    # through PartsService.change_tracking, which moves the stock into or
+    # out of lots.
+    tracking: Mapped[str] = mapped_column(
+        String(10),
+        nullable=False,
+        default="none",
+        server_default="none",
+    )
+
+    # Every lot of the part has a best-before date, which receipts must
+    # give for a new lot. Withdrawals then take the lot that expires
+    # first (FEFO).
+    tracks_best_before: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="false",
+    )
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
@@ -441,6 +500,29 @@ class PartDB(Base):
         primaryjoin="PartDB.default_location_id == StockLocationDB.id",
         foreign_keys="PartDB.default_location_id",
     )
+
+    # Stock per lot and location, written only by the ledger.
+    lot_balances: Mapped[list["StockLotBalanceDB"]] = relationship(
+        viewonly=True,
+        lazy="selectin",
+        primaryjoin="and_(PartDB.id == StockLotBalanceDB.part_id, "
+                    "PartDB.tenant_id == StockLotBalanceDB.tenant_id)",
+        foreign_keys="[StockLotBalanceDB.part_id, StockLotBalanceDB.tenant_id]",
+    )
+
+    @property
+    def earliest_best_before(self) -> date | None:
+        """The first best-before date among lots that are in stock."""
+        totals: dict[uuid.UUID, Decimal] = {}
+        dates: dict[uuid.UUID, date | None] = {}
+        for balance in self.lot_balances:
+            totals[balance.lot_id] = totals.get(balance.lot_id, Decimal("0")) + balance.quantity
+            dates[balance.lot_id] = balance.lot.best_before
+        in_stock = [
+            dates[lot_id] for lot_id, total in totals.items()
+            if total > 0 and dates[lot_id] is not None
+        ]
+        return min(in_stock, default=None)
 
     @property
     def stock_quantity(self) -> Decimal:
@@ -829,6 +911,19 @@ class PartWithdrawalDB(Base):
         nullable=False,
     )
 
+    # The document's ledger rows: one per lot for a tracked part.
+    movements: Mapped[list["StockMovementDB"]] = relationship(
+        viewonly=True,
+        lazy="selectin",
+        primaryjoin="PartWithdrawalDB.id == StockMovementDB.withdrawal_id",
+        foreign_keys="StockMovementDB.withdrawal_id",
+        order_by="StockMovementDB.sequence",
+    )
+
+    @property
+    def lots(self) -> list[dict]:
+        return document_lots(self.movements, "withdrawal")
+
 
 class PartReturnDB(Base):
     """Unused material returned from a work order to stock.
@@ -901,6 +996,19 @@ class PartReturnDB(Base):
         default=lambda: datetime.now(timezone.utc),
         nullable=False,
     )
+
+    # The document's ledger rows: one per lot for a tracked part.
+    movements: Mapped[list["StockMovementDB"]] = relationship(
+        viewonly=True,
+        lazy="selectin",
+        primaryjoin="PartReturnDB.id == StockMovementDB.return_id",
+        foreign_keys="StockMovementDB.return_id",
+        order_by="StockMovementDB.sequence",
+    )
+
+    @property
+    def lots(self) -> list[dict]:
+        return document_lots(self.movements, "return")
 
 
 class StockReceiptDB(Base):
@@ -1015,6 +1123,19 @@ class StockReceiptDB(Base):
         nullable=False,
     )
 
+    # The document's ledger rows: one per lot for a tracked part.
+    movements: Mapped[list["StockMovementDB"]] = relationship(
+        viewonly=True,
+        lazy="selectin",
+        primaryjoin="StockReceiptDB.id == StockMovementDB.receipt_id",
+        foreign_keys="StockMovementDB.receipt_id",
+        order_by="StockMovementDB.sequence",
+    )
+
+    @property
+    def lots(self) -> list[dict]:
+        return document_lots(self.movements, "receipt")
+
 
 class ReconciliationDB(Base):
     __tablename__ = "reconciliations"
@@ -1037,6 +1158,11 @@ class ReconciliationDB(Base):
             ["location_id", "tenant_id"],
             ["stock_locations.id", "stock_locations.tenant_id"],
             name="fk_reconciliations_location_same_tenant",
+        ),
+        ForeignKeyConstraint(
+            ["lot_id", "tenant_id", "part_id"],
+            ["stock_lots.id", "stock_lots.tenant_id", "stock_lots.part_id"],
+            name="fk_reconciliations_lot_same_part",
         ),
         UniqueConstraint("id", "tenant_id", name="uq_reconciliations_id_tenant"),
     )
@@ -1068,8 +1194,17 @@ class ReconciliationDB(Base):
         nullable=False,
     )
 
-    # The location's recorded stock when the count was registered; below
-    # zero when more was taken than the system knew of.
+    # The counted lot, for a part tracked per batch or serial number:
+    # the count is then of that lot at the location.
+    lot_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        # Enforced by the composite (lot_id, tenant_id, part_id) key.
+        nullable=True,
+    )
+
+    # The recorded stock of the location (of the lot, if any) when the
+    # count was registered; below zero when more was taken than the
+    # system knew of.
     expected_quantity: Mapped[Decimal] = mapped_column(
         QUANTITY,
         nullable=False,
@@ -1118,6 +1253,21 @@ class ReconciliationDB(Base):
         default=lambda: datetime.now(timezone.utc),
         nullable=False,
     )
+
+    lot: Mapped["StockLotDB | None"] = relationship(
+        viewonly=True,
+        lazy="selectin",
+        primaryjoin="ReconciliationDB.lot_id == StockLotDB.id",
+        foreign_keys="ReconciliationDB.lot_id",
+    )
+
+    @property
+    def lot_number(self) -> str | None:
+        return self.lot.number if self.lot else None
+
+    @property
+    def lot_best_before(self) -> date | None:
+        return self.lot.best_before if self.lot else None
 
 
 class StockLocationDB(Base):
@@ -1395,6 +1545,221 @@ class StockTransferDB(Base):
         nullable=False,
     )
 
+    # The document's ledger rows: one per lot for a tracked part.
+    movements: Mapped[list["StockMovementDB"]] = relationship(
+        viewonly=True,
+        lazy="selectin",
+        primaryjoin="StockTransferDB.id == StockMovementDB.transfer_id",
+        foreign_keys="StockMovementDB.transfer_id",
+        order_by="StockMovementDB.sequence",
+    )
+
+    @property
+    def lots(self) -> list[dict]:
+        return document_lots(self.movements, "transfer_out")
+
+
+class StockLotDB(Base):
+    """A batch or a serial number of a part.
+
+    Created when a lot first appears: at a receipt, a count, a change of
+    the part's tracking, or a withdrawal or transfer of a lot the system
+    did not know of. Never deleted; its history is the ledger rows that
+    name it. A serial number is a lot of at most one unit per location
+    (enforced by the ledger trigger).
+    """
+
+    __tablename__ = "stock_lots"
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["part_id", "tenant_id"],
+            ["parts.id", "parts.tenant_id"],
+            name="fk_stock_lots_part_same_tenant",
+        ),
+        # The same rule as article numbers (part_number_rules.py).
+        CheckConstraint(
+            "btrim(number) <> '' AND number = btrim(number)",
+            name="ck_stock_lots_number_trimmed",
+        ),
+        CheckConstraint(
+            f"number !~ '{FORBIDDEN_POSTGRES_CLASS}'",
+            name="ck_stock_lots_allowed_characters",
+        ),
+        UniqueConstraint(
+            "tenant_id", "part_id", "normalized_number",
+            name="uq_stock_lots_part_number",
+        ),
+        # Target for the composite foreign keys that keep a lot on its part.
+        UniqueConstraint("id", "tenant_id", "part_id", name="uq_stock_lots_id_tenant_part"),
+        # Scanning a serial number finds its lot whatever the part.
+        Index("ix_stock_lots_tenant_number", "tenant_id", "normalized_number"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", name="fk_stock_lots_tenant_id_tenants"),
+        nullable=False,
+    )
+
+    part_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+
+    # The batch or serial number as printed on the goods.
+    number: Mapped[str] = mapped_column(String(100), nullable=False)
+
+    # Same normalization as part numbers and barcodes.
+    normalized_number: Mapped[str] = mapped_column(
+        String(100),
+        Computed("upper(btrim(number))", persisted=True),
+    )
+
+    # NULL when not known (a part without best-before dates, or a lot that
+    # first appeared at a withdrawal). Can be corrected afterwards.
+    best_before: Mapped[date | None] = mapped_column(Date, nullable=True)
+
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", name="fk_stock_lots_created_by_users"),
+        nullable=True,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+
+class StockLotBalanceDB(Base):
+    """Stock of one lot of a part at one location.
+
+    Written only by the ledger trigger, like stock_balances; for a tracked
+    part the lots at a location add up to the location's balance. May go
+    below zero, and the location's balance is then flagged for a count.
+    """
+
+    __tablename__ = "stock_lot_balances"
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["lot_id", "tenant_id", "part_id"],
+            ["stock_lots.id", "stock_lots.tenant_id", "stock_lots.part_id"],
+            name="fk_stock_lot_balances_lot_same_part",
+        ),
+        ForeignKeyConstraint(
+            ["location_id", "tenant_id"],
+            ["stock_locations.id", "stock_locations.tenant_id"],
+            name="fk_stock_lot_balances_location_same_tenant",
+        ),
+        Index("ix_stock_lot_balances_lot_id", "lot_id"),
+        Index("ix_stock_lot_balances_location_id", "location_id"),
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", name="fk_stock_lot_balances_tenant_id_tenants"),
+        primary_key=True,
+    )
+
+    part_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+
+    location_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+
+    lot_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+
+    quantity: Mapped[Decimal] = mapped_column(
+        QUANTITY,
+        nullable=False,
+        default=Decimal("0"),
+        server_default="0",
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=text("now()"),
+    )
+
+    lot: Mapped["StockLotDB"] = relationship(
+        viewonly=True,
+        lazy="selectin",
+        primaryjoin="StockLotBalanceDB.lot_id == StockLotDB.id",
+        foreign_keys="StockLotBalanceDB.lot_id",
+    )
+
+    location: Mapped["StockLocationDB"] = relationship(
+        viewonly=True,
+        lazy="selectin",
+        primaryjoin="StockLotBalanceDB.location_id == StockLocationDB.id",
+        foreign_keys="StockLotBalanceDB.location_id",
+    )
+
+    @property
+    def location_code(self) -> str:
+        return self.location.code
+
+
+class PartTrackingChangeDB(Base):
+    """A change of how a part is traced (none, batch or serial).
+
+    The document of the tracking_change rows in the ledger that move the
+    part's stock into lots (or out of them) at every location; the
+    balances of the locations do not change. Never changed or deleted.
+    """
+
+    __tablename__ = "part_tracking_changes"
+
+    __table_args__ = (
+        CheckConstraint(
+            "from_tracking IN ({0}) AND to_tracking IN ({0}) AND from_tracking <> to_tracking".format(
+                ", ".join(f"'{kind}'" for kind in TRACKING_KINDS)
+            ),
+            name="ck_part_tracking_changes_tracking",
+        ),
+        ForeignKeyConstraint(
+            ["part_id", "tenant_id"],
+            ["parts.id", "parts.tenant_id"],
+            name="fk_part_tracking_changes_part_same_tenant",
+        ),
+        UniqueConstraint("id", "tenant_id", name="uq_part_tracking_changes_id_tenant"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", name="fk_part_tracking_changes_tenant_id_tenants"),
+        nullable=False,
+    )
+
+    part_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+
+    from_tracking: Mapped[str] = mapped_column(String(10), nullable=False)
+
+    to_tracking: Mapped[str] = mapped_column(String(10), nullable=False)
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", name="fk_part_tracking_changes_user_id_users"),
+        nullable=False,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
 
 # The document column each movement kind must point at (opening balances
 # point at none).
@@ -1406,6 +1771,7 @@ MOVEMENT_DOCUMENTS = {
     "transfer_out": "transfer_id",
     "transfer_in": "transfer_id",
     "count_adjustment": "reconciliation_id",
+    "tracking_change": "tracking_change_id",
 }
 
 
@@ -1439,7 +1805,7 @@ class StockMovementDB(Base):
         CheckConstraint(
             "(kind IN ('opening_balance', 'receipt', 'return', 'transfer_in') AND quantity > 0)"
             " OR (kind IN ('withdrawal', 'transfer_out') AND quantity < 0)"
-            " OR (kind = 'count_adjustment' AND quantity <> 0)",
+            " OR (kind IN ('count_adjustment', 'tracking_change') AND quantity <> 0)",
             name="ck_stock_movements_quantity_sign",
         ),
         CheckConstraint(
@@ -1485,8 +1851,24 @@ class StockMovementDB(Base):
             ["reconciliations.id", "reconciliations.tenant_id"],
             name="fk_stock_movements_reconciliation_same_tenant",
         ),
+        ForeignKeyConstraint(
+            ["tracking_change_id", "tenant_id"],
+            ["part_tracking_changes.id", "part_tracking_changes.tenant_id"],
+            name="fk_stock_movements_tracking_change_same_tenant",
+        ),
+        # The lot belongs to the movement's part.
+        ForeignKeyConstraint(
+            ["lot_id", "tenant_id", "part_id"],
+            ["stock_lots.id", "stock_lots.tenant_id", "stock_lots.part_id"],
+            name="fk_stock_movements_lot_same_part",
+        ),
         Index("ix_stock_movements_part_sequence", "tenant_id", "part_id", "sequence"),
         Index("ix_stock_movements_location_sequence", "tenant_id", "location_id", "sequence"),
+        # The history of a batch or serial number: where it went.
+        Index(
+            "ix_stock_movements_lot_sequence", "tenant_id", "lot_id", "sequence",
+            postgresql_where=text("lot_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -1537,9 +1919,49 @@ class StockMovementDB(Base):
     return_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     transfer_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     reconciliation_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    tracking_change_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+
+    # The batch or serial number moved. Required for a part tracked per
+    # lot, and absent otherwise, except on tracking_change rows (enforced
+    # by the trigger).
+    lot_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
         nullable=False,
     )
+
+    lot: Mapped["StockLotDB | None"] = relationship(
+        viewonly=True,
+        lazy="selectin",
+        primaryjoin="StockMovementDB.lot_id == StockLotDB.id",
+        foreign_keys="StockMovementDB.lot_id",
+    )
+
+    withdrawal: Mapped["PartWithdrawalDB | None"] = relationship(
+        viewonly=True,
+        lazy="selectin",
+        primaryjoin="StockMovementDB.withdrawal_id == PartWithdrawalDB.id",
+        foreign_keys="StockMovementDB.withdrawal_id",
+    )
+
+    part_return: Mapped["PartReturnDB | None"] = relationship(
+        viewonly=True,
+        lazy="selectin",
+        primaryjoin="StockMovementDB.return_id == PartReturnDB.id",
+        foreign_keys="StockMovementDB.return_id",
+    )
+
+    @property
+    def lot_number(self) -> str | None:
+        return self.lot.number if self.lot else None
+
+    @property
+    def work_order_id(self) -> uuid.UUID | None:
+        """The work order the material went to or came back from."""
+        if self.withdrawal is not None:
+            return self.withdrawal.work_order_id
+        if self.part_return is not None:
+            return self.part_return.work_order_id
+        return None

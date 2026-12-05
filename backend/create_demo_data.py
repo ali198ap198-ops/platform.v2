@@ -2,9 +2,10 @@
 
 Creates the company "Demoverkstad" with an administrator, an office user,
 a warehouse worker, two technicians, customers, machine cards, parts with
-prices and barcodes, a main warehouse with zones and shelves, a service van
-per technician loaded from the warehouse, and a few work orders, so the
-whole flow can be tried at once. All data is made up.
+prices and barcodes, batches with best-before dates (one of them expired)
+and serial numbers, a main warehouse with zones and shelves, a service van
+per technician loaded from the warehouse (first expired first), and a few
+work orders, so the whole flow can be tried at once. All data is made up.
 
 Run after `alembic upgrade head`:
 
@@ -17,6 +18,7 @@ below are public.
 
 import uuid
 
+from datetime import timedelta
 from decimal import Decimal
 
 from sqlalchemy import select
@@ -26,7 +28,7 @@ from app.database import SessionLocal
 from app.security.permissions import UserRole
 from app.security.user_service import user_service
 from app.tenants.db_models import TenantDB
-from app.workshop import ledger
+from app.workshop import ledger, lots
 from app.workshop.locations_service import ensure_default_location
 from app.workshop.models import (
     CustomerDB,
@@ -35,6 +37,7 @@ from app.workshop.models import (
     PartDB,
     PartNumberDB,
     StockLocationDB,
+    StockLotDB,
     StockTransferDB,
     WorkOrderDB,
 )
@@ -79,7 +82,18 @@ PARTS = [
     ("50-1212", "Hydraulslang 1/2 tum", "7350012512125", "310", "150", "11A", "25.5", "m", "10"),
     ("90-0825", "Skruv M8x25", "7350012908256", "4", "1.20", "1A", "200", "st", "100"),
     ("90-0001", "Glödlampa H7", "7350012900014", "65", "28", "1C", "1", "st", "2"),
+    ("60-3100", "Hydraulpump kugghjul", "7350012631000", "8900", "5400", "16C", "2", "st", None),
 ]
+
+# Parts traced per batch (with best-before dates) or serial number, and the
+# lots of their stock: article -> (tracking, best-before dates, [(number,
+# days until best-before, quantity)]). The lots add up to the stock above.
+LOTS = {
+    "20-1001": ("batch", True, [("DOT4-2611", 40, "6"), ("DOT4-2703", 150, "12")]),
+    "40-0520": ("batch", True, [("OL20-2604", -5, "1"), ("OL20-2701", 300, "4")]),
+    "40-0599": ("batch", True, [("OL-2609", 20, "82.5"), ("OL-2702", 400, "100")]),
+    "60-3100": ("serial", False, [("HP-58213", None, "1"), ("HP-58214", None, "1")]),
+}
 
 # Zones of Huvudlager and their shelves.
 ZONES = {
@@ -181,21 +195,38 @@ def main() -> None:
         db.flush()
 
         parts = {}
+        today = lots.today()
         for article, name, barcode, price, purchase, shelf, stock, unit, minimum in PARTS:
+            tracking, best_before, lot_rows = LOTS.get(article, ("none", False, []))
             part = PartDB(
                 tenant_id=tenant.id, article_number=article, name=name,
                 unit=unit, whole_units=unit == "st",
                 unit_price=Decimal(price), purchase_price=Decimal(purchase),
                 min_level=Decimal(minimum) if minimum else None,
                 default_location_id=places[shelf].id,
+                tracking=tracking, tracks_best_before=best_before,
             )
             db.add(part)
             db.flush()
             parts[article] = part
-            ledger.post(
-                db, tenant_id=tenant.id, part_id=part.id, location_id=places[shelf].id,
-                kind="opening_balance", quantity=Decimal(stock), user_id=warehouse_worker,
-            )
+            if not lot_rows:
+                ledger.post(
+                    db, tenant_id=tenant.id, part_id=part.id, location_id=places[shelf].id,
+                    kind="opening_balance", quantity=Decimal(stock), user_id=warehouse_worker,
+                )
+            for number, days, quantity in lot_rows:
+                lot = StockLotDB(
+                    tenant_id=tenant.id, part_id=part.id, number=number,
+                    best_before=today + timedelta(days=days) if days is not None else None,
+                    created_by=warehouse_worker,
+                )
+                db.add(lot)
+                db.flush()
+                ledger.post(
+                    db, tenant_id=tenant.id, part_id=part.id, location_id=places[shelf].id,
+                    kind="opening_balance", quantity=Decimal(quantity), user_id=warehouse_worker,
+                    lot_id=lot.id,
+                )
             db.add(PartNumberDB(tenant_id=tenant.id, part_id=part.id, number=article,
                                 kind="primary", created_by=office))
             db.add(PartBarcodeDB(tenant_id=tenant.id, part_id=part.id, code=barcode,
@@ -215,16 +246,19 @@ def main() -> None:
             )
             db.add(moved)
             db.flush()
-            ledger.post(
-                db, tenant_id=tenant.id, part_id=part.id, location_id=moved.from_location_id,
-                kind="transfer_out", quantity=-moved.quantity, user_id=warehouse_worker,
-                transfer_id=moved.id,
-            )
-            ledger.post(
-                db, tenant_id=tenant.id, part_id=part.id, location_id=moved.to_location_id,
-                kind="transfer_in", quantity=moved.quantity, user_id=warehouse_worker,
-                transfer_id=moved.id,
-            )
+            for lot, lot_quantity in lots.lots_for_taking(
+                db, tenant.id, part, moved.from_location_id, moved.quantity, None, warehouse_worker,
+            ):
+                ledger.post(
+                    db, tenant_id=tenant.id, part_id=part.id, location_id=moved.from_location_id,
+                    kind="transfer_out", quantity=-lot_quantity, user_id=warehouse_worker,
+                    transfer_id=moved.id, lot_id=lot.id if lot else None,
+                )
+                ledger.post(
+                    db, tenant_id=tenant.id, part_id=part.id, location_id=moved.to_location_id,
+                    kind="transfer_in", quantity=lot_quantity, user_id=warehouse_worker,
+                    transfer_id=moved.id, lot_id=lot.id if lot else None,
+                )
 
         for index, (machine, text, technician) in enumerate(ORDERS):
             db.add(WorkOrderDB(

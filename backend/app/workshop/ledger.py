@@ -16,13 +16,19 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.workshop.common import conflict, constraint_name
-from app.workshop.models import StockBalanceDB, StockMovementDB
+from app.workshop.models import StockBalanceDB, StockLotBalanceDB, StockMovementDB
 
 
 LOCATION_ARCHIVED = "The location is archived"
+SERIAL_ALREADY_THERE = "The serial number is already at the location"
 
-# Raised by the trigger when a movement points at an archived location.
-_ARCHIVED_CONSTRAINT = "ck_stock_movements_location_active"
+# Raised by the trigger: a movement at an archived location, and a serial
+# number that would be at one location twice. The services check both
+# first; the trigger is the guarantee.
+_TRIGGER_MESSAGES = {
+    "ck_stock_movements_location_active": LOCATION_ARCHIVED,
+    "ck_stock_lot_balances_serial_single": SERIAL_ALREADY_THERE,
+}
 
 
 def balance(
@@ -56,11 +62,15 @@ def post(
     return_id: uuid.UUID | None = None,
     transfer_id: uuid.UUID | None = None,
     reconciliation_id: uuid.UUID | None = None,
+    tracking_change_id: uuid.UUID | None = None,
+    lot_id: uuid.UUID | None = None,
 ) -> Decimal:
     """Add one movement to the ledger; return the location's new balance.
 
     `quantity` is signed: positive in, negative out. The document the
-    movement belongs to must already be flushed.
+    movement belongs to must already be flushed. `lot_id` is required for
+    a part tracked per batch or serial number and refused otherwise (the
+    trigger checks it); the lot balance is kept by the trigger too.
     """
     statement = (
         insert(StockMovementDB)
@@ -77,6 +87,8 @@ def post(
             return_id=return_id,
             transfer_id=transfer_id,
             reconciliation_id=reconciliation_id,
+            tracking_change_id=tracking_change_id,
+            lot_id=lot_id,
         )
         .returning(StockMovementDB.balance_after)
     )
@@ -84,8 +96,9 @@ def post(
         return db.execute(statement).scalar_one()
     except IntegrityError as error:
         # The caller rolls back; the transaction is aborted either way.
-        if constraint_name(error) == _ARCHIVED_CONSTRAINT:
-            raise conflict(LOCATION_ARCHIVED) from error
+        message = _TRIGGER_MESSAGES.get(constraint_name(error) or "")
+        if message is not None:
+            raise conflict(message) from error
         raise
 
 
@@ -95,7 +108,18 @@ def clear_count_flag(
     part_id: uuid.UUID,
     location_id: uuid.UUID,
 ) -> None:
-    """An approved count: the location's stock is known again."""
+    """An approved count: the location's stock is known again, unless a
+    batch or serial number there is still below zero (its count is still
+    due)."""
+    if db.scalar(
+        select(StockLotBalanceDB.lot_id).where(
+            StockLotBalanceDB.tenant_id == tenant_id,
+            StockLotBalanceDB.part_id == part_id,
+            StockLotBalanceDB.location_id == location_id,
+            StockLotBalanceDB.quantity < 0,
+        ).limit(1)
+    ) is not None:
+        return
     db.execute(
         update(StockBalanceDB)
         .where(

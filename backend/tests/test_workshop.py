@@ -1676,8 +1676,9 @@ def test_customer_admin_can_register_receipt_via_api(client, workshop_tenant):
     assert body["reference"] == "FS-9"
     assert set(body) == {
         "id", "part_id", "user_id", "quantity", "reference", "work_order_id",
-        "location_id", "created_at",
+        "location_id", "lots", "created_at",
     }
+    assert body["lots"] == []
     assert client.get("/workshop/parts").json()[0]["stock_quantity"] == 6
 
     act_as(client, UserRole.VIEWER, tenant_id, users[UserRole.VIEWER])
