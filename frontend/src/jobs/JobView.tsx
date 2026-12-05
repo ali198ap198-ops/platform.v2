@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Check, ChevronLeft, Copy, MapPin, Mic, Minus, Pause, Phone, Play, Plus, RotateCcw } from "lucide-react";
 import { workshopErrorMessage } from "../workshop/messages";
 import type { ApiRequest, WorkshopUser } from "../workshop/types";
@@ -79,19 +79,26 @@ function JobView({
   const canWork = can(currentUser.role, "work_on_jobs");
   const canInvoice = can(currentUser.role, "invoice");
 
-  const load = useCallback(async () => {
+  async function load() {
     const data = (await apiRequest(`/workshop/work-orders/${jobId}`)) as JobDetail;
     setDetail(data);
     return data;
-  }, [apiRequest, jobId]);
+  }
+
+  // The parent's callback, read when it is needed so that the effect below
+  // does not start again each time the parent renders.
+  const notifyChanged = useEffectEvent(() => onChanged());
 
   // Open the job; a technician opening a new job of theirs (or a free one)
-  // starts the clock right away.
+  // starts the clock right away. Runs once per job (the parent also gives
+  // each job its own key).
   useEffect(() => {
     let cancelled = false;
-    load()
+    const path = `/workshop/work-orders/${jobId}`;
+    (apiRequest(path) as Promise<JobDetail>)
       .then(async (data) => {
         if (cancelled) return;
+        setDetail(data);
         setText(data.work_order.work_text ?? "");
         setHoursInput(data.work_order.billed_hours ?? "");
         const job = data.work_order;
@@ -103,19 +110,20 @@ function JobView({
           mineOrFree
         ) {
           startedOnce.current = true;
-          await apiRequest(`/workshop/work-orders/${jobId}/start`, { method: "POST" });
-          if (!cancelled) {
-            await load();
-            onChanged();
-          }
+          await apiRequest(`${path}/start`, { method: "POST" });
+          const started = (await apiRequest(path)) as JobDetail;
+          if (cancelled) return;
+          setDetail(started);
+          notifyChanged();
         }
       })
-      .catch((err) => !cancelled && setError(workshopErrorMessage(err, "Kunde inte hämta arbetsordern.")));
+      .catch((err) => {
+        if (!cancelled) setError(workshopErrorMessage(err, "Kunde inte hämta arbetsordern."));
+      });
     return () => {
       cancelled = true;
     };
-    // Runs once per job.
-  }, [jobId]);
+  }, [apiRequest, jobId, currentUser.id, currentUser.role]);
 
   const running = Boolean(detail?.work_order.timer_started_at);
   useEffect(() => {

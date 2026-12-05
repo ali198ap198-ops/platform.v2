@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ChevronRight, Plus, RefreshCw } from "lucide-react";
 import { workshopErrorMessage } from "../workshop/messages";
 import type { ApiRequest, WorkshopUser } from "../workshop/types";
@@ -14,16 +14,41 @@ type Props = {
 
 type View = "orders" | "new" | "registry";
 
+type OfficeData = {
+  jobs: Job[];
+  machines: Machine[];
+  customers: Customer[];
+  parts: StockPart[];
+  technicians: Person[];
+};
+
+const NO_DATA: OfficeData = { jobs: [], machines: [], customers: [], parts: [], technicians: [] };
+const LOAD_ERROR = "Kunde inte hämta arbetsordrarna.";
+
+async function fetchOfficeData(apiRequest: ApiRequest): Promise<OfficeData> {
+  const [jobs, machines, customers, parts, technicians] = await Promise.all([
+    apiRequest("/workshop/work-orders"),
+    apiRequest("/workshop/machines"),
+    apiRequest("/workshop/customers"),
+    apiRequest("/workshop/parts"),
+    apiRequest("/workshop/technicians"),
+  ]);
+  return {
+    jobs: jobs as Job[],
+    machines: machines as Machine[],
+    customers: customers as Customer[],
+    parts: parts as StockPart[],
+    technicians: technicians as Person[],
+  };
+}
+
 // The office: hand out jobs, invoice finished ones, keep customers and
 // machine cards. Viewers see the lists read-only.
 function OfficePage({ apiRequest, currentUser }: Props) {
   const plansJobs = can(currentUser.role, "manage_work_orders");
   const managesRegistry = can(currentUser.role, "manage_registry");
-  const [jobs, setJobs] = useState<Job[]>([]);
-  const [machines, setMachines] = useState<Machine[]>([]);
-  const [customers, setCustomers] = useState<Customer[]>([]);
-  const [parts, setParts] = useState<StockPart[]>([]);
-  const [technicians, setTechnicians] = useState<Person[]>([]);
+  const [data, setData] = useState<OfficeData>(NO_DATA);
+  const { jobs, machines, customers, parts, technicians } = data;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -33,32 +58,38 @@ function OfficePage({ apiRequest, currentUser }: Props) {
   // The machine picked from a machine card's "Arbetsorder" button.
   const [newJobMachine, setNewJobMachine] = useState("");
 
-  const reload = useCallback(async () => {
+  // After every change below, and the refresh button.
+  async function reload() {
     try {
-      const [j, m, c, p, t] = await Promise.all([
-        apiRequest("/workshop/work-orders"),
-        apiRequest("/workshop/machines"),
-        apiRequest("/workshop/customers"),
-        apiRequest("/workshop/parts"),
-        apiRequest("/workshop/technicians"),
-      ]);
-      setJobs(j as Job[]);
-      setMachines(m as Machine[]);
-      setCustomers(c as Customer[]);
-      setParts(p as StockPart[]);
-      setTechnicians(t as Person[]);
+      setData(await fetchOfficeData(apiRequest));
       setError("");
     } catch (err) {
-      setError(workshopErrorMessage(err, "Kunde inte hämta arbetsordrarna."));
+      setError(workshopErrorMessage(err, LOAD_ERROR));
     } finally {
       setLoading(false);
     }
-  }, [apiRequest]);
+  }
 
-  // Load once; every change below asks for a reload.
+  // The first load. A response that arrives after the page was left is
+  // ignored.
   useEffect(() => {
-    void reload();
-  }, []);
+    let cancelled = false;
+    fetchOfficeData(apiRequest)
+      .then((loaded) => {
+        if (cancelled) return;
+        setData(loaded);
+        setError("");
+      })
+      .catch((err) => {
+        if (!cancelled) setError(workshopErrorMessage(err, LOAD_ERROR));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [apiRequest]);
 
   const machineById = useMemo(() => new Map(machines.map((m) => [m.id, m])), [machines]);
   const customerById = useMemo(() => new Map(customers.map((c) => [c.id, c])), [customers]);

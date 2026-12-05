@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { BrowserMultiFormatReader, type IScannerControls } from "@zxing/browser";
 
@@ -10,27 +10,33 @@ type Props = {
 // Reads a barcode or QR code with the camera. If the camera cannot be used
 // (no camera, permission denied, insecure page), a photo can be taken
 // instead and is read the same way.
+// Browsers offer the camera only on secure pages (https or localhost).
+function cameraAvailable(): boolean {
+  return Boolean(navigator.mediaDevices?.getUserMedia);
+}
+
 function BarcodeScanner({ onCode, onClose }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(() =>
+    cameraAvailable() ? "" : "Kameran kan inte användas här. Ta ett foto av koden i stället."
+  );
   const [reading, setReading] = useState(false);
+  // The latest onCode, without restarting the camera when it changes.
+  const codeRead = useEffectEvent((code: string) => onCode(code));
 
+  // The camera runs while the scanner is open.
   useEffect(() => {
+    if (!cameraAvailable()) return;
     const reader = new BrowserMultiFormatReader();
     let controls: IScannerControls | null = null;
     let done = false;
-
-    if (!navigator.mediaDevices?.getUserMedia) {
-      setError("Kameran kan inte användas här. Ta ett foto av koden i stället.");
-      return;
-    }
 
     reader
       .decodeFromVideoDevice(undefined, videoRef.current ?? undefined, (result, _err, ctl) => {
         if (result && !done) {
           done = true;
           ctl.stop();
-          onCode(result.getText());
+          codeRead(result.getText());
         }
       })
       .then((ctl) => {
@@ -45,7 +51,7 @@ function BarcodeScanner({ onCode, onClose }: Props) {
       done = true;
       controls?.stop();
     };
-  }, [onCode]);
+  }, []);
 
   async function readPhoto(file: File) {
     setReading(true);

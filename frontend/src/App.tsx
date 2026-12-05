@@ -85,6 +85,42 @@ function isNarrowScreen(): boolean {
 // One session for the whole app: the access token and its renewal.
 const session = createSession({ apiUrl: API_URL });
 
+// JSON in and out. A FormData body is sent as multipart (the browser
+// sets the boundary), and an image response is returned as a Blob.
+// Defined outside App so that its identity never changes: pages can load
+// their data in an effect that depends on it.
+async function apiRequest(path: string, options: RequestInit = {}) {
+  let response: Response;
+  const form = options.body instanceof FormData;
+  try {
+    response = await session.fetch(path, {
+      ...options,
+      headers: form
+        ? options.headers
+        : { "Content-Type": "application/json", ...options.headers },
+    });
+  } catch (err) {
+    if (err instanceof SessionExpiredError) throw err;
+    throw new Error(CONNECTION_ERROR_MESSAGE);
+  }
+
+  if (response.ok && (response.headers.get("Content-Type") ?? "").startsWith("image/")) {
+    return response.blob();
+  }
+
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    throw new ApiError(
+      formatApiErrorDetail(data.detail) || "Något gick fel.",
+      response.status,
+      data.detail
+    );
+  }
+
+  return data;
+}
+
 function App() {
   const [token, setToken] = useState<string | null>(session.token());
 
@@ -136,40 +172,6 @@ function App() {
       });
     }
   }, []);
-
-  // JSON in and out. A FormData body is sent as multipart (the browser
-  // sets the boundary), and an image response is returned as a Blob.
-  async function apiRequest(path: string, options: RequestInit = {}) {
-    let response: Response;
-    const form = options.body instanceof FormData;
-    try {
-      response = await session.fetch(path, {
-        ...options,
-        headers: form
-          ? options.headers
-          : { "Content-Type": "application/json", ...options.headers },
-      });
-    } catch (err) {
-      if (err instanceof SessionExpiredError) throw err;
-      throw new Error(CONNECTION_ERROR_MESSAGE);
-    }
-
-    if (response.ok && (response.headers.get("Content-Type") ?? "").startsWith("image/")) {
-      return response.blob();
-    }
-
-    const data = await response.json().catch(() => ({}));
-
-    if (!response.ok) {
-      throw new ApiError(
-        formatApiErrorDetail(data.detail) || "Något gick fel.",
-        response.status,
-        data.detail
-      );
-    }
-
-    return data;
-  }
 
   async function loadDocuments() {
     setDocumentLoading(true);
@@ -232,20 +234,6 @@ function App() {
     } catch (err) {
       setDocumentError(
         err instanceof Error ? err.message : "Omindexeringen misslyckades."
-      );
-    }
-  }
-
-  async function loadCurrentUser() {
-    try {
-      const data: AppUser = await apiRequest("/auth/me");
-      setCurrentUser(data);
-      // Runs once per sign-in (and page load with a stored session), so it
-      // never overrides navigation within a session.
-      setPage(startPageForRole(data.role));
-    } catch (err) {
-      setUsersError(
-        err instanceof Error ? err.message : "Kunde inte hämta användarprofilen."
       );
     }
   }
@@ -375,37 +363,36 @@ function App() {
     }
   }
 
+  // Who is signed in. Runs once per sign-in (and page load with a stored
+  // session), so the start page never overrides navigation within a
+  // session. Signing out clears the user in clearSignedInState.
   useEffect(() => {
-    if (token) {
-      void loadCurrentUser();
-    } else {
-      setCurrentUser(null);
-      setUsers([]);
-    }
+    if (!token) return;
+    let cancelled = false;
+    (apiRequest("/auth/me") as Promise<AppUser>).then(
+      (data) => {
+        if (cancelled) return;
+        setCurrentUser(data);
+        setPage(startPageForRole(data.role));
+      },
+      (err) => {
+        if (cancelled) return;
+        setUsersError(
+          err instanceof Error ? err.message : "Kunde inte hämta användarprofilen."
+        );
+      }
+    );
+    return () => {
+      cancelled = true;
+    };
   }, [token]);
 
-  useEffect(() => {
-    if (token && page === "documents") {
-      loadDocuments();
-    }
-  }, [token, page]);
-
-  useEffect(() => {
-    if (
-      token &&
-      page === "users" &&
-      currentUser &&
-      roleManagesUsers(currentUser.role)
-    ) {
-      void loadUsers();
-    }
-  }, [token, page, currentUser?.id]);
-
-  useEffect(() => {
-    if (currentUser && !roleManagesUsers(currentUser.role)) {
-      setPage((previous) => (previous === "users" ? "chat" : previous));
-    }
-  }, [currentUser]);
+  // The documents and the users are loaded when their page is opened.
+  function openPage(next: Page) {
+    setPage(next);
+    if (next === "documents") void loadDocuments();
+    if (next === "users") void loadUsers();
+  }
 
 
   async function handleLogin(event: FormEvent<HTMLFormElement>) {
@@ -459,29 +446,28 @@ function App() {
     setPage("chat");
   }
 
-  async function loadConversations() {
-    try {
-      const data: Conversation[] = await apiRequest("/conversations");
-      setConversations(data);
-
-      if (data.length > 0) {
-        setActiveConversation(data[0]);
-      } else {
-        setActiveConversation(null);
-      }
-    } catch (err) {
-      setChatError(
-        err instanceof Error ? err.message : "Kunde inte hämta konversationer."
-      );
-    }
-  }
-
   // Viewers may not use the AI assistant; loading would only answer 403.
+  const usesAiAssistant = currentUser !== null && canUseAiAssistant(currentUser.role);
   useEffect(() => {
-    if (token && currentUser && canUseAiAssistant(currentUser.role)) {
-      loadConversations();
-    }
-  }, [token, currentUser?.role]);
+    if (!token || !usesAiAssistant) return;
+    let cancelled = false;
+    (apiRequest("/conversations") as Promise<Conversation[]>).then(
+      (data) => {
+        if (cancelled) return;
+        setConversations(data);
+        setActiveConversation(data[0] ?? null);
+      },
+      (err) => {
+        if (cancelled) return;
+        setChatError(
+          err instanceof Error ? err.message : "Kunde inte hämta konversationer."
+        );
+      }
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [token, usesAiAssistant]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -636,7 +622,7 @@ function App() {
                 key={item.id}
                 className={`nav-item ${page === item.id ? "active" : ""}`}
                 onClick={() => {
-                  setPage(item.id);
+                  openPage(item.id);
                   if (isNarrowScreen()) setSidebarOpen(false);
                 }}
               >
@@ -914,7 +900,7 @@ function App() {
 )}
 
 
-          {page === "users" && (
+          {page === "users" && canManageUsers && (
             <div className="users-page">
               <div className="users-heading">
                 <div>
@@ -1200,7 +1186,7 @@ function App() {
               type="button"
               className={page === item.id ? "active" : ""}
               aria-current={page === item.id ? "page" : undefined}
-              onClick={() => setPage(item.id)}
+              onClick={() => openPage(item.id)}
             >
               <Icon size={22} />
               <span>{item.label}</span>

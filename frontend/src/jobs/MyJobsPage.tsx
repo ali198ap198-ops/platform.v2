@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ChevronRight, RefreshCw } from "lucide-react";
 import { workshopErrorMessage } from "../workshop/messages";
 import type { ApiRequest, WorkshopUser } from "../workshop/types";
@@ -14,42 +14,73 @@ type Props = {
   onOpenJob?: (jobId: string | null) => void;
 };
 
+type JobData = {
+  jobs: Job[];
+  machines: Machine[];
+  customers: Customer[];
+  parts: StockPart[];
+};
+
+const NO_DATA: JobData = { jobs: [], machines: [], customers: [], parts: [] };
+const LOAD_ERROR = "Kunde inte hämta jobben.";
+
+async function fetchJobData(apiRequest: ApiRequest): Promise<JobData> {
+  const [jobs, machines, customers, parts] = await Promise.all([
+    apiRequest("/workshop/work-orders"),
+    apiRequest("/workshop/machines"),
+    apiRequest("/workshop/customers"),
+    apiRequest("/workshop/parts"),
+  ]);
+  return {
+    jobs: jobs as Job[],
+    machines: machines as Machine[],
+    customers: customers as Customer[],
+    parts: parts as StockPart[],
+  };
+}
+
 // "Mina jobb": the technician's start page, made for a phone.
 function MyJobsPage({ apiRequest, currentUser, openJobId = null, onOpenJob }: Props) {
-  const [jobs, setJobs] = useState<Job[]>([]);
-  const [machines, setMachines] = useState<Machine[]>([]);
-  const [customers, setCustomers] = useState<Customer[]>([]);
-  const [parts, setParts] = useState<StockPart[]>([]);
+  const [data, setData] = useState<JobData>(NO_DATA);
+  const { jobs, machines, customers, parts } = data;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [localOpen, setLocalOpen] = useState<string | null>(null);
   const selected = onOpenJob ? openJobId : localOpen;
   const open = onOpenJob ?? setLocalOpen;
 
-  const reload = useCallback(async () => {
+  // After a change in JobView, or the refresh button.
+  async function reload() {
     try {
-      const [j, m, c, p] = await Promise.all([
-        apiRequest("/workshop/work-orders"),
-        apiRequest("/workshop/machines"),
-        apiRequest("/workshop/customers"),
-        apiRequest("/workshop/parts"),
-      ]);
-      setJobs(j as Job[]);
-      setMachines(m as Machine[]);
-      setCustomers(c as Customer[]);
-      setParts(p as StockPart[]);
+      setData(await fetchJobData(apiRequest));
       setError("");
     } catch (err) {
-      setError(workshopErrorMessage(err, "Kunde inte hämta jobben."));
+      setError(workshopErrorMessage(err, LOAD_ERROR));
     } finally {
       setLoading(false);
     }
-  }, [apiRequest]);
+  }
 
+  // The first load. A response that arrives after the page was left is
+  // ignored.
   useEffect(() => {
-    void reload();
-    // Load once; JobView asks for a reload after every change.
-  }, []);
+    let cancelled = false;
+    fetchJobData(apiRequest)
+      .then((loaded) => {
+        if (cancelled) return;
+        setData(loaded);
+        setError("");
+      })
+      .catch((err) => {
+        if (!cancelled) setError(workshopErrorMessage(err, LOAD_ERROR));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [apiRequest]);
 
   const machineById = useMemo(() => new Map(machines.map((m) => [m.id, m])), [machines]);
   const customerById = useMemo(() => new Map(customers.map((c) => [c.id, c])), [customers]);
