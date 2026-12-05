@@ -18,6 +18,10 @@ from app.workshop.models import (
     PartNumberDB,
     PartWithdrawalDB,
     ReconciliationDB,
+    StockReceiptDB,
+    CustomerDB,
+    MachineDB,
+    PartReturnDB,
 )
 
 # this is the Alembic Config object, which provides

@@ -9,6 +9,7 @@ import {
   canChangeRole,
   canManageDocuments,
   canUseAiAssistant,
+  jobsPageLabel,
   roleLabel,
   startPageForRole,
   type UserRole,
@@ -77,10 +78,16 @@ describe("canChangeRole", () => {
 });
 
 describe("startPageForRole", () => {
-  it("starts the workshop roles on the Workshop page", () => {
+  it("starts the workshop roles on the work orders", () => {
     for (const role of ["customer_admin", "technician", "viewer"] as UserRole[]) {
-      assert.equal(startPageForRole(role), "workshop");
+      assert.equal(startPageForRole(role), "jobs");
     }
+  });
+
+  it("calls the page Mina jobb for a technician and Arbetsordrar for the office", () => {
+    assert.equal(jobsPageLabel("technician"), "Mina jobb");
+    assert.equal(jobsPageLabel("customer_admin"), "Arbetsordrar");
+    assert.equal(jobsPageLabel("viewer"), "Arbetsordrar");
   });
 
   it("keeps the AI assistant as start page for a platform admin", () => {

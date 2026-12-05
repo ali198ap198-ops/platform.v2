@@ -8,6 +8,7 @@ from app.database import get_db
 from app.security.dependencies import CurrentUser, require_permission
 from app.security.permissions import Permission, UserRole
 from app.workshop import schemas
+from app.workshop.jobs_service import jobs_service
 from app.workshop.service import workshop_service
 
 
@@ -64,7 +65,7 @@ def create_work_order(
         require_workshop_permission(Permission.MANAGE_WORKSHOP)
     ),
 ):
-    return workshop_service.create_work_order(
+    return jobs_service.create_work_order(
         db=db,
         tenant_id=get_tenant_id(current_user),
         data=data,
@@ -376,3 +377,209 @@ def review_reconciliation(
         reviewer_id=uuid.UUID(current_user.user_id),
         decision=data.decision,
     )
+
+
+# -------------------------
+# The technician's job flow
+# -------------------------
+
+def _role(current_user) -> str:
+    role = current_user.role
+    return role.value if isinstance(role, UserRole) else str(role)
+
+
+@router.get(
+    "/technicians",
+    response_model=list[schemas.WorkshopUserIdentity],
+)
+def get_technicians(
+    db: Session = Depends(get_db),
+    current_user=Depends(require_workshop_permission(Permission.VIEW_DATA)),
+):
+    """Who can be given a job: active technicians and admins of the company."""
+    return jobs_service.get_technicians(db, get_tenant_id(current_user))
+
+
+@router.get("/customers", response_model=list[schemas.CustomerResponse])
+def get_customers(
+    db: Session = Depends(get_db),
+    current_user=Depends(require_workshop_permission(Permission.VIEW_DATA)),
+):
+    return jobs_service.get_customers(db, get_tenant_id(current_user))
+
+
+@router.post(
+    "/customers",
+    response_model=schemas.CustomerResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_customer(
+    data: schemas.CustomerCreate,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_workshop_permission(Permission.MANAGE_WORKSHOP)),
+):
+    return jobs_service.create_customer(db, get_tenant_id(current_user), data)
+
+
+@router.get("/machines", response_model=list[schemas.MachineResponse])
+def get_machines(
+    db: Session = Depends(get_db),
+    current_user=Depends(require_workshop_permission(Permission.VIEW_DATA)),
+):
+    return jobs_service.get_machines(db, get_tenant_id(current_user))
+
+
+@router.post(
+    "/machines",
+    response_model=schemas.MachineResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_machine(
+    data: schemas.MachineCreate,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_workshop_permission(Permission.MANAGE_WORKSHOP)),
+):
+    return jobs_service.create_machine(db, get_tenant_id(current_user), data)
+
+
+@router.get(
+    "/work-orders/{work_order_id}",
+    response_model=schemas.WorkOrderDetail,
+)
+def get_work_order_detail(
+    work_order_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_workshop_permission(Permission.VIEW_DATA)),
+):
+    """Customer, machine card with history, material and invoice basis."""
+    return jobs_service.detail(db, get_tenant_id(current_user), work_order_id)
+
+
+@router.patch(
+    "/work-orders/{work_order_id}",
+    response_model=schemas.WorkOrderResponse,
+)
+def update_work_order(
+    work_order_id: uuid.UUID,
+    data: schemas.WorkOrderUpdate,
+    db: Session = Depends(get_db),
+    current_user=Depends(
+        require_workshop_permission(Permission.REGISTER_WITHDRAWALS)
+    ),
+):
+    """Technicians write the work text; the office also assigns and adjusts hours."""
+    return jobs_service.update_work_order(
+        db, get_tenant_id(current_user), work_order_id,
+        uuid.UUID(current_user.user_id), _role(current_user), data,
+    )
+
+
+@router.post(
+    "/work-orders/{work_order_id}/start",
+    response_model=schemas.WorkOrderResponse,
+)
+def start_work_order(
+    work_order_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user=Depends(
+        require_workshop_permission(Permission.REGISTER_WITHDRAWALS)
+    ),
+):
+    return jobs_service.start(
+        db, get_tenant_id(current_user), work_order_id,
+        uuid.UUID(current_user.user_id), _role(current_user),
+    )
+
+
+@router.post(
+    "/work-orders/{work_order_id}/pause",
+    response_model=schemas.WorkOrderResponse,
+)
+def pause_work_order(
+    work_order_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user=Depends(
+        require_workshop_permission(Permission.REGISTER_WITHDRAWALS)
+    ),
+):
+    return jobs_service.pause(
+        db, get_tenant_id(current_user), work_order_id,
+        uuid.UUID(current_user.user_id), _role(current_user),
+    )
+
+
+@router.post(
+    "/work-orders/{work_order_id}/complete",
+    response_model=schemas.WorkOrderResponse,
+)
+def complete_work_order(
+    work_order_id: uuid.UUID,
+    data: schemas.WorkOrderComplete,
+    db: Session = Depends(get_db),
+    current_user=Depends(
+        require_workshop_permission(Permission.REGISTER_WITHDRAWALS)
+    ),
+):
+    """Stop the clock and send the job to invoicing."""
+    return jobs_service.complete(
+        db, get_tenant_id(current_user), work_order_id,
+        uuid.UUID(current_user.user_id), _role(current_user), data,
+    )
+
+
+@router.post(
+    "/work-orders/{work_order_id}/reopen",
+    response_model=schemas.WorkOrderResponse,
+)
+def reopen_work_order(
+    work_order_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_workshop_permission(Permission.MANAGE_WORKSHOP)),
+):
+    return jobs_service.reopen(db, get_tenant_id(current_user), work_order_id)
+
+
+@router.post(
+    "/work-orders/{work_order_id}/invoiced",
+    response_model=schemas.WorkOrderResponse,
+)
+def mark_work_order_invoiced(
+    work_order_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_workshop_permission(Permission.MANAGE_WORKSHOP)),
+):
+    return jobs_service.mark_invoiced(
+        db, get_tenant_id(current_user), work_order_id, uuid.UUID(current_user.user_id),
+    )
+
+
+@router.post(
+    "/returns",
+    response_model=schemas.PartReturnResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_return(
+    data: schemas.PartReturnCreate,
+    db: Session = Depends(get_db),
+    current_user=Depends(
+        require_workshop_permission(Permission.REGISTER_WITHDRAWALS)
+    ),
+):
+    """Return unused material from a work order to stock."""
+    return jobs_service.create_return(
+        db, get_tenant_id(current_user), uuid.UUID(current_user.user_id), data,
+    )
+
+
+@router.patch(
+    "/parts/{part_id}",
+    response_model=schemas.PartResponse,
+)
+def update_part(
+    part_id: uuid.UUID,
+    data: schemas.PartUpdate,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_workshop_permission(Permission.MANAGE_WORKSHOP)),
+):
+    """Name, description, price and shelf location."""
+    return jobs_service.update_part(db, get_tenant_id(current_user), part_id, data)

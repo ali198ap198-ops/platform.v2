@@ -1,0 +1,85 @@
+// Mirrors the job flow in backend/app/workshop/schemas.py. Decimals arrive
+// as strings in JSON.
+
+export type WorkOrderStatus = "open" | "in_progress" | "paused" | "completed" | "invoiced";
+
+export type Job = {
+  id: string;
+  order_number: string;
+  description: string | null;
+  status: WorkOrderStatus;
+  created_at: string;
+  machine_id: string | null;
+  assigned_to: string | null;
+  work_text: string | null;
+  timer_started_at: string | null;
+  worked_seconds: number;
+  billed_hours: string | null;
+  completed_at: string | null;
+  completed_by: string | null;
+  invoiced_at: string | null;
+  invoiced_by: string | null;
+};
+
+export type Customer = {
+  id: string;
+  name: string;
+  phone: string | null;
+  address: string | null;
+  created_at: string;
+};
+
+export type Machine = {
+  id: string;
+  machine_number: string;
+  model: string;
+  registration_number: string | null;
+  year: number | null;
+  customer_id: string;
+  notes: string | null;
+  created_at: string;
+};
+
+export type JobLine = {
+  part_id: string;
+  article_number: string;
+  name: string;
+  location: string | null;
+  quantity: number;
+  unit_price: string;
+  amount: string;
+};
+
+export type MachineHistoryEntry = {
+  work_order_id: string;
+  order_number: string;
+  completed_at: string | null;
+  text: string | null;
+};
+
+export type JobDetail = {
+  work_order: Job;
+  customer: Customer | null;
+  machine: Machine | null;
+  machine_history: MachineHistoryEntry[];
+  lines: JobLine[];
+  hourly_rate: string;
+  hours: string;
+  labor_amount: string;
+  parts_amount: string;
+  total_amount: string;
+};
+
+// The part fields the job flow uses (GET /workshop/parts).
+export type StockPart = {
+  id: string;
+  article_number: string;
+  name: string;
+  stock_quantity: number;
+  unit_price?: string;
+  location?: string | null;
+  needs_count?: boolean;
+  aliases?: string[];
+};
+
+export type Person = { id: string; email: string };

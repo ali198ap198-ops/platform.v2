@@ -2,13 +2,16 @@
 import uuid
 
 from datetime import datetime, timezone
+from decimal import Decimal
 
 from sqlalchemy import (
     BigInteger,
     Computed,
     DateTime,
     ForeignKey,
+    Boolean,
     Integer,
+    Numeric,
     String,
     Text,
     CheckConstraint,
@@ -39,6 +42,24 @@ class WorkOrderDB(Base):
             "id",
             "tenant_id",
             name="uq_work_orders_id_tenant",
+        ),
+        CheckConstraint(
+            "status IN ('open', 'in_progress', 'paused', 'completed', "
+            "'invoiced')",
+            name="ck_work_orders_status",
+        ),
+        CheckConstraint(
+            "worked_seconds >= 0",
+            name="ck_work_orders_worked_seconds_nonnegative",
+        ),
+        CheckConstraint(
+            "billed_hours IS NULL OR billed_hours >= 0",
+            name="ck_work_orders_billed_hours_nonnegative",
+        ),
+        ForeignKeyConstraint(
+            ["machine_id", "tenant_id"],
+            ["machines.id", "machines.tenant_id"],
+            name="fk_work_orders_machine_same_tenant",
         ),
     )
 
@@ -77,6 +98,173 @@ class WorkOrderDB(Base):
         nullable=False,
     )
 
+    # The machine being serviced; its owner is the work order's customer.
+    # Enforced by the composite (id, tenant_id) foreign key above.
+    machine_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        nullable=True,
+    )
+
+    # The technician the job is assigned to.
+    assigned_to: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", name="fk_work_orders_assigned_to_users"),
+        nullable=True,
+    )
+
+    # What was done, in words for the customer's invoice.
+    work_text: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    # Time tracking. worked_seconds holds finished intervals; while the
+    # clock runs, timer_started_at marks the start of the current one.
+    timer_started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    worked_seconds: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default="0",
+    )
+
+    # Hours to invoice, set when the job is completed (rounded up to a
+    # started quarter) and adjustable by the office before invoicing.
+    billed_hours: Mapped[Decimal | None] = mapped_column(
+        Numeric(6, 2),
+        nullable=True,
+    )
+
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    completed_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", name="fk_work_orders_completed_by_users"),
+        nullable=True,
+    )
+
+    invoiced_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    invoiced_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", name="fk_work_orders_invoiced_by_users"),
+        nullable=True,
+    )
+
+
+class CustomerDB(Base):
+    """A customer of the workshop: who to call, where to go, who to bill."""
+
+    __tablename__ = "customers"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "id",
+            "tenant_id",
+            name="uq_customers_id_tenant",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id"),
+        nullable=False,
+        index=True,
+    )
+
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+
+    phone: Mapped[str | None] = mapped_column(String(50), nullable=True)
+
+    address: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+
+class MachineDB(Base):
+    """A machine card (MK number): one machine, its owner and its history.
+
+    The history is the machine's completed work orders.
+    """
+
+    __tablename__ = "machines"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id",
+            "machine_number",
+            name="uq_machines_tenant_machine_number",
+        ),
+        UniqueConstraint(
+            "id",
+            "tenant_id",
+            name="uq_machines_id_tenant",
+        ),
+        ForeignKeyConstraint(
+            ["customer_id", "tenant_id"],
+            ["customers.id", "customers.tenant_id"],
+            name="fk_machines_customer_same_tenant",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id"),
+        nullable=False,
+        index=True,
+    )
+
+    # The MK number, e.g. "MK-1042".
+    machine_number: Mapped[str] = mapped_column(String(50), nullable=False)
+
+    model: Mapped[str] = mapped_column(String(255), nullable=False)
+
+    registration_number: Mapped[str | None] = mapped_column(
+        String(30), nullable=True,
+    )
+
+    year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    # The owner. Enforced by the composite (id, tenant_id) foreign key above.
+    customer_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        nullable=False,
+    )
+
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
 
 class PartDB(Base):
     __tablename__ = "parts"
@@ -96,6 +284,10 @@ class PartDB(Base):
         CheckConstraint(
             "stock_quantity >= 0",
             name="ck_parts_stock_nonnegative",
+        ),
+        CheckConstraint(
+            "unit_price >= 0",
+            name="ck_parts_unit_price_nonnegative",
         ),
     )
 
@@ -131,6 +323,27 @@ class PartDB(Base):
         Integer,
         nullable=False,
         default=0,
+    )
+
+    # Sales price per unit, excluding VAT, used on the invoice basis.
+    unit_price: Mapped[Decimal] = mapped_column(
+        Numeric(10, 2),
+        nullable=False,
+        default=Decimal("0"),
+        server_default="0",
+    )
+
+    # Storage location (shelf), e.g. "14B".
+    location: Mapped[str | None] = mapped_column(String(30), nullable=True)
+
+    # Set when a withdrawal took more than the recorded stock: the shelf and
+    # the system disagree, so the part should be counted. Cleared by an
+    # approved reconciliation.
+    needs_count: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="false",
     )
 
     created_at: Mapped[datetime] = mapped_column(
@@ -375,6 +588,76 @@ class PartWithdrawalDB(Base):
         nullable=False,
     )
 
+    # How much of `quantity` the recorded stock did not cover. The part was
+    # on the shelf but not in the system; the withdrawal is still registered
+    # so the technician is never blocked, and the part is flagged for count.
+    shortfall: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default="0",
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+
+class PartReturnDB(Base):
+    """Unused material returned from a work order to stock.
+
+    The counterpart of a withdrawal. Never changed or deleted; the net
+    quantity of a part on a work order is withdrawals minus returns.
+    """
+
+    __tablename__ = "part_returns"
+
+    __table_args__ = (
+        CheckConstraint(
+            "quantity > 0",
+            name="ck_part_returns_quantity_positive",
+        ),
+        ForeignKeyConstraint(
+            ["part_id", "tenant_id"],
+            ["parts.id", "parts.tenant_id"],
+            name="fk_part_returns_part_same_tenant",
+        ),
+        ForeignKeyConstraint(
+            ["work_order_id", "tenant_id"],
+            ["work_orders.id", "work_orders.tenant_id"],
+            name="fk_part_returns_work_order_same_tenant",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id"),
+        nullable=False,
+        index=True,
+    )
+
+    part_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+
+    work_order_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False,
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id"),
+        nullable=False,
+    )
+
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
@@ -410,6 +693,11 @@ class StockReceiptDB(Base):
             ["part_id", "tenant_id"],
             ["parts.id", "parts.tenant_id"],
             name="fk_stock_receipts_part_same_tenant",
+        ),
+        ForeignKeyConstraint(
+            ["work_order_id", "tenant_id"],
+            ["work_orders.id", "work_orders.tenant_id"],
+            name="fk_stock_receipts_work_order_same_tenant",
         ),
         UniqueConstraint(
             "tenant_id",
@@ -457,6 +745,13 @@ class StockReceiptDB(Base):
     )
 
     # From the Idempotency-Key request header; unique per tenant.
+    # Goods ordered for a specific repair: received and put straight on
+    # this work order (a withdrawal is registered in the same transaction).
+    work_order_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        nullable=True,
+    )
+
     idempotency_key: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         nullable=False,

@@ -188,23 +188,53 @@ def test_withdrawal_decreases_stock(db_session):
     assert stock_of(part.id) == 3
 
 
-def test_withdrawal_with_insufficient_stock_changes_nothing(db_session):
+def test_withdrawal_beyond_stock_is_registered_and_flags_part_for_count(db_session):
+    """The technician is never blocked when the system shows too little.
+
+    The stock goes to zero, the uncovered quantity is recorded as shortfall
+    on the withdrawal, and the part is flagged for count.
+    """
     tenant = create_tenant(db_session)
     user = create_user(db_session, tenant.id)
     part = create_part(db_session, tenant.id, stock=1)
     work_order = create_work_order(db_session, tenant.id)
 
-    with pytest.raises(HTTPException) as error:
-        workshop_service.create_withdrawal(
-            db=db_session,
-            tenant_id=tenant.id,
-            user_id=user.id,
-            data=withdrawal_data(part, work_order, quantity=2),
-        )
+    withdrawal = workshop_service.create_withdrawal(
+        db=db_session,
+        tenant_id=tenant.id,
+        user_id=user.id,
+        data=withdrawal_data(part, work_order, quantity=3),
+    )
 
-    assert error.value.status_code == 409
-    assert stock_of(part.id) == 1
-    assert db_session.scalars(select(PartWithdrawalDB)).all() == []
+    assert withdrawal.quantity == 3
+    assert withdrawal.shortfall == 2
+    assert stock_of(part.id) == 0
+    with TestingSessionLocal() as db:
+        assert db.get(PartDB, part.id).needs_count is True
+
+
+def test_approved_count_clears_needs_count(db_session):
+    tenant = create_tenant(db_session)
+    user = create_user(db_session, tenant.id)
+    part = create_part(db_session, tenant.id, stock=0)
+    work_order = create_work_order(db_session, tenant.id)
+    workshop_service.create_withdrawal(
+        db=db_session, tenant_id=tenant.id, user_id=user.id,
+        data=withdrawal_data(part, work_order, quantity=1),
+    )
+    reconciliation = workshop_service.create_reconciliation(
+        db=db_session, tenant_id=tenant.id, user_id=user.id,
+        data=schemas.ReconciliationCreate(part_id=part.id, actual_quantity=4),
+    )
+    workshop_service.review_reconciliation(
+        db=db_session, tenant_id=tenant.id, reconciliation_id=reconciliation.id,
+        reviewer_id=user.id, decision="approved",
+    )
+
+    with TestingSessionLocal() as db:
+        refreshed = db.get(PartDB, part.id)
+        assert refreshed.stock_quantity == 4
+        assert refreshed.needs_count is False
 
 
 def test_withdrawal_rejects_part_from_other_tenant(db_session):
@@ -348,11 +378,16 @@ def test_withdrawal_waits_for_row_lock_and_rereads_stock(db_session):
     worker.join(timeout=10)
 
     assert not worker.is_alive()
-    assert outcome["status"] == 409
+    # It read the committed stock (0), not the stale 1: the withdrawal is
+    # registered with the whole quantity as shortfall.
+    assert outcome["status"] == 201
     assert stock_of(part_id) == 0
+    with TestingSessionLocal() as db:
+        withdrawal = db.scalar(select(PartWithdrawalDB))
+        assert withdrawal.shortfall == 1
 
 
-def test_concurrent_withdrawals_never_oversell(db_session):
+def test_concurrent_withdrawals_never_take_stock_below_zero(db_session):
     tenant = create_tenant(db_session)
     user = create_user(db_session, tenant.id)
     part = create_part(db_session, tenant.id, stock=3)
@@ -393,8 +428,13 @@ def test_concurrent_withdrawals_never_oversell(db_session):
     for thread in threads:
         thread.join(timeout=20)
 
-    assert sorted(results) == [201, 201, 201, 409, 409, 409]
+    # Every withdrawal is registered; the stock never goes below zero and
+    # exactly the uncovered quantity is recorded as shortfall.
+    assert results == [201] * workers
     assert stock_of(part_id) == 0
+    with TestingSessionLocal() as db:
+        shortfalls = db.scalars(select(PartWithdrawalDB.shortfall)).all()
+        assert sum(shortfalls) == workers - 3
 
 
 # -------------------------
@@ -1541,7 +1581,8 @@ def test_customer_admin_can_register_receipt_via_api(client, workshop_tenant):
     assert body["quantity"] == 4
     assert body["reference"] == "FS-9"
     assert set(body) == {
-        "id", "part_id", "user_id", "quantity", "reference", "created_at",
+        "id", "part_id", "user_id", "quantity", "reference", "work_order_id",
+        "created_at",
     }
     assert client.get("/workshop/parts").json()[0]["stock_quantity"] == 6
 

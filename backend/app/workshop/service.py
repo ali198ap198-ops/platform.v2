@@ -15,6 +15,7 @@ from app.workshop.models import (
     WorkOrderDB,
     PartDB,
     PartNumberDB,
+    PartReturnDB,
     PartWithdrawalDB,
     ReconciliationDB,
     StockReceiptDB,
@@ -91,6 +92,7 @@ def _replayed_receipt(existing: StockReceiptDB, user_id: uuid.UUID, data):
         existing.part_id == data.part_id
         and existing.quantity == data.quantity
         and existing.reference == data.reference
+        and existing.work_order_id == data.work_order_id
         and existing.user_id == user_id
     ):
         return existing
@@ -102,6 +104,10 @@ def _replayed_receipt(existing: StockReceiptDB, user_id: uuid.UUID, data):
 
 
 ARTICLE_NUMBER_EXISTS = "Article number already exists"
+
+# A completed or invoiced work order accepts no more material.
+CLOSED_STATUSES = ("completed", "invoiced")
+WORK_ORDER_CLOSED = "The work order is completed. Reopen it first."
 
 # Unique constraints that mean "this number is already active in the tenant".
 # The pre-checks give the same message in the common case; these are the
@@ -317,6 +323,8 @@ class WorkshopService:
                 name=data.name,
                 description=data.description,
                 stock_quantity=data.initial_stock,
+                unit_price=data.unit_price,
+                location=data.location or None,
             )
 
             db.add(part)
@@ -628,13 +636,20 @@ class WorkshopService:
                     detail="Work order not found",
                 )
 
-            if part.stock_quantity < data.quantity:
+            if work_order.status in CLOSED_STATUSES:
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
-                    detail="Insufficient stock",
+                    detail=WORK_ORDER_CLOSED,
                 )
 
-            part.stock_quantity -= data.quantity
+            # The technician is never blocked: if the system shows less than
+            # was taken, the part was on the shelf but not in the system.
+            # The stock goes to zero, the difference is recorded on the
+            # withdrawal and the part is flagged for count.
+            shortfall = max(0, data.quantity - part.stock_quantity)
+            part.stock_quantity -= data.quantity - shortfall
+            if shortfall:
+                part.needs_count = True
 
             withdrawal = PartWithdrawalDB(
                 tenant_id=tenant_id,
@@ -642,6 +657,7 @@ class WorkshopService:
                 work_order_id=work_order.id,
                 user_id=user_id,
                 quantity=data.quantity,
+                shortfall=shortfall,
             )
 
             db.add(withdrawal)
@@ -715,7 +731,27 @@ class WorkshopService:
                     detail="Stock would exceed the maximum quantity",
                 )
 
-            part.stock_quantity += data.quantity
+            work_order = None
+            if data.work_order_id is not None:
+                work_order = db.scalar(
+                    select(WorkOrderDB).where(
+                        WorkOrderDB.id == data.work_order_id,
+                        WorkOrderDB.tenant_id == tenant_id,
+                    )
+                )
+                if not work_order:
+                    raise HTTPException(
+                        status_code=status.HTTP_404_NOT_FOUND,
+                        detail="Work order not found",
+                    )
+                if work_order.status in CLOSED_STATUSES:
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail=WORK_ORDER_CLOSED,
+                    )
+
+            if data.location:
+                part.location = data.location
 
             receipt = StockReceiptDB(
                 tenant_id=tenant_id,
@@ -723,9 +759,23 @@ class WorkshopService:
                 user_id=user_id,
                 quantity=data.quantity,
                 reference=data.reference,
+                work_order_id=data.work_order_id,
                 idempotency_key=idempotency_key,
             )
             db.add(receipt)
+
+            if work_order is None:
+                part.stock_quantity += data.quantity
+            else:
+                # Received for a repair: in and straight out to the work
+                # order. Stock is unchanged; both movements are recorded.
+                db.add(PartWithdrawalDB(
+                    tenant_id=tenant_id,
+                    part_id=part.id,
+                    work_order_id=work_order.id,
+                    user_id=user_id,
+                    quantity=data.quantity,
+                ))
 
             try:
                 db.commit()
@@ -866,6 +916,17 @@ class WorkshopService:
                 ReconciliationDB.tenant_id == tenant_id,
                 ReconciliationDB.reviewed_by.is_not(None),
             ),
+            select(PartReturnDB.user_id)
+            .where(PartReturnDB.tenant_id == tenant_id),
+            *(
+                select(column)
+                .where(WorkOrderDB.tenant_id == tenant_id, column.is_not(None))
+                for column in (
+                    WorkOrderDB.assigned_to,
+                    WorkOrderDB.completed_by,
+                    WorkOrderDB.invoiced_by,
+                )
+            ),
         ).subquery()
 
         return db.execute(
@@ -940,6 +1001,7 @@ class WorkshopService:
                 # expected_quantity -> actual_quantity, by reviewed_by
                 # at reviewed_at.
                 part.stock_quantity = reconciliation.actual_quantity
+                part.needs_count = False
 
             reconciliation.status = decision
             reconciliation.reviewed_by = reviewer_id

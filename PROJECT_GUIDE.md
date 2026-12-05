@@ -1,4 +1,4 @@
-# AI Platform - Project Guide
+# Fältkoll (platform.v2) - Project Guide
 
 Working guide for developers and AI coding assistants. Read it before
 changing code. Product direction is in `DEVELOPMENT_ROADMAP.md`.
@@ -84,12 +84,24 @@ logged-in user's tenant, and composite foreign keys `(id, tenant_id)` stop
 records from referring to another tenant's data. The user recorded on a
 record is always taken from the logged-in session, never from the request.
 
-#### Work orders
+#### Work orders and the job flow (`jobs_service.py`)
 
-- Create (order number, optional description) and list. The order number is
-  unique per tenant.
-- Every work order has the status `open`. There is no endpoint to change the
-  status or close a work order.
+- Create and list. The order number is unique per tenant; when it is left
+  out the next free number is used (from 1001).
+- A work order can point at a machine (`machines`, machine number unique per
+  tenant, owned by a `customers` row) and be assigned to a technician or
+  admin of the tenant.
+- Status: `open` -> `in_progress` <-> `paused` -> `completed` -> `invoiced`.
+  `start` assigns the job to the user if it is free; a technician may not
+  work on a job assigned to someone else (403). `complete` stops the clock
+  and sets `billed_hours` to every started quarter (at least 0.25).
+  The office can adjust hours while `completed`, `reopen` it, or mark it
+  `invoiced`. Withdrawals, returns and receipts to a closed order give 409.
+- `GET /workshop/work-orders/{id}` returns customer, machine, the machine's
+  closed jobs (history), priced lines (withdrawals minus returns), hours,
+  labour, parts and total. The hourly rate is `WORKSHOP_HOURLY_RATE`.
+- Unused material goes back with `POST /workshop/returns` (never more than
+  is on the order).
 
 #### Parts and part numbers
 
@@ -136,7 +148,10 @@ record is always taken from the logged-in session, never from the request.
 #### Withdrawals
 
 - Linked to part, work order, user and time. Stock is decreased atomically
-  under a row lock. Insufficient stock returns 409.
+  under a row lock. A withdrawal beyond stock is **not** refused (the
+  technician must never be stopped): stock goes to 0, the missing quantity
+  is stored as `shortfall`, and the part gets `needs_count`. An approved
+  reconciliation clears the flag.
 - Withdrawals are never changed or deleted.
 
 #### Reconciliations and review
@@ -215,11 +230,23 @@ only permissions, not the tenant requirement, so a platform administrator
 still sees "AI-assistent" and "Dokumentation" (and lands on "AI-assistent"
 after login) and gets the error above.
 
+### Job flow frontend (`frontend/src/jobs/`)
+
+- Workshop roles land on the work orders after login: "Mina jobb"
+  (`MyJobsPage`) for a technician, "Arbetsordrar" (`OfficePage`) for an
+  admin or viewer. The stock pages are under "Lager". On phones the pages
+  are a tab bar at the bottom.
+- `JobView` is the work order on site: contact links, machine card with
+  history, the clock (auto-start for a technician on a new job), parts
+  (`PartAdder`: scan with `BarcodeScanner`, loaded on first use, type a
+  code or search), work text with autosave and dictation, "Klar". For the
+  office it adds the assignee, the invoice basis and its actions.
+- Pure helpers in `jobLogic.ts`, tested in `tests/jobs.test.ts`.
+
 ### Workshop frontend (`frontend/src/workshop/`)
 
-- `WorkshopPage` with the tabs Översikt, Materialuttag, Arbetsordrar,
-  Artiklar, Inleverans and Avstämning. Workshop roles land on Översikt
-  after login. Forms are shown only to roles that may use them; the lists
+- `WorkshopPage` ("Lager" in the menu) with the tabs Översikt,
+  Materialuttag, Arbetsordrar, Artiklar, Inleverans and Avstämning. Forms are shown only to roles that may use them; the lists
   are shown to every workshop role.
 - `OverviewTab`: counters and short lists for open work orders, parts with
   low stock (at or below a fixed threshold of 5; there is no reorder level
@@ -245,7 +272,7 @@ after login) and gets the error above.
 
 ## 4. Database and migrations
 
-The chain has a single head, `c8f3a6d2e7b1`:
+The chain has a single head, `e4b7c2a9d1f6`:
 
 ```text
 <base> -> d92cfda30ac9  add tenant foreign key to users
@@ -257,7 +284,8 @@ The chain has a single head, `c8f3a6d2e7b1`:
        -> d81f3a6c5e20  drop redundant single-column workshop foreign keys
        -> a7c3e5f1b2d4  add part_numbers
        -> b5e2d8c4f1a9  add reconciliations.created_by
-       -> c8f3a6d2e7b1  add stock_receipts (head)
+       -> c8f3a6d2e7b1  add stock_receipts
+       -> e4b7c2a9d1f6  add technician job flow (head)
 ```
 
 - The first migration assumes that `tenants` and `users` already exist. No
@@ -277,6 +305,13 @@ The chain has a single head, `c8f3a6d2e7b1`:
   existing tables. Its preflight aborts if the table already exists.
   **Downgrading it permanently deletes every receipt**; the stock they
   added remains but can no longer be traced.
+- `e4b7c2a9d1f6` adds `customers`, `machines` and `part_returns`, new
+  work order columns (machine, assignee, clock, work text, completion and
+  invoicing), part price, shelf and `needs_count`, withdrawal `shortfall`,
+  and an optional work order on receipts. Its preflight aborts if the
+  tables or `work_orders.machine_id` already exist or if a work order has
+  an unknown status. **Downgrading it permanently deletes customers,
+  machines, returns, clocks, work texts and prices.**
 - After `alembic upgrade head`, `alembic check` reports no differences
   between the migrations and the models.
 

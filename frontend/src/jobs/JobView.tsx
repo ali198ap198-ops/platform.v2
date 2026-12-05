@@ -1,0 +1,544 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Check, ChevronLeft, Copy, MapPin, Mic, Minus, Pause, Phone, Play, Plus, RotateCcw } from "lucide-react";
+import { workshopErrorMessage } from "../workshop/messages";
+import type { ApiRequest, WorkshopUser } from "../workshop/types";
+import PartAdder from "./PartAdder";
+import {
+  STATUS_LABELS,
+  billableHours,
+  elapsedSeconds,
+  formatClock,
+  formatHours,
+  formatMoney,
+  invoiceText,
+  isClosed,
+  mapsHref,
+  telHref,
+} from "./jobLogic";
+import type { JobDetail, Person, StockPart } from "./types";
+
+type Props = {
+  apiRequest: ApiRequest;
+  currentUser: WorkshopUser;
+  jobId: string;
+  parts: StockPart[];
+  onBack: () => void;
+  // Text on the back button: where it leads.
+  backLabel?: string;
+  // Who the office can give the job to; leave out to hide the choice.
+  technicians?: Person[];
+  // Stock or the job list changed: the parent reloads them.
+  onChanged: () => void;
+};
+
+type SpeechRecognitionLike = {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  start: () => void;
+  stop: () => void;
+  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> & { length: number }; resultIndex: number }) => void) | null;
+  onend: (() => void) | null;
+  onerror: (() => void) | null;
+};
+
+function speechRecognition(): (new () => SpeechRecognitionLike) | null {
+  const w = window as unknown as Record<string, unknown>;
+  return (w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null) as (new () => SpeechRecognitionLike) | null;
+}
+
+// The work order as the technician sees it on site: who and where, the
+// machine card, the clock, the material and the text for the invoice.
+function JobView({
+  apiRequest,
+  currentUser,
+  jobId,
+  parts,
+  onBack,
+  backLabel = "Mina jobb",
+  technicians,
+  onChanged,
+}: Props) {
+  const [detail, setDetail] = useState<JobDetail | null>(null);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [text, setText] = useState("");
+  const [now, setNow] = useState(() => Date.now());
+  const [listening, setListening] = useState(false);
+  const [hoursInput, setHoursInput] = useState("");
+  const recognition = useRef<SpeechRecognitionLike | null>(null);
+  const saveTimer = useRef<number | undefined>(undefined);
+  const startedOnce = useRef(false);
+
+  const isAdmin = currentUser.role === "customer_admin";
+  const canWork = currentUser.role === "technician" || isAdmin;
+
+  const load = useCallback(async () => {
+    const data = (await apiRequest(`/workshop/work-orders/${jobId}`)) as JobDetail;
+    setDetail(data);
+    return data;
+  }, [apiRequest, jobId]);
+
+  // Open the job; a technician opening a new job of theirs (or a free one)
+  // starts the clock right away.
+  useEffect(() => {
+    let cancelled = false;
+    load()
+      .then(async (data) => {
+        if (cancelled) return;
+        setText(data.work_order.work_text ?? "");
+        setHoursInput(data.work_order.billed_hours ?? "");
+        const job = data.work_order;
+        const mineOrFree = job.assigned_to === null || job.assigned_to === currentUser.id;
+        if (
+          !startedOnce.current &&
+          currentUser.role === "technician" &&
+          job.status === "open" &&
+          mineOrFree
+        ) {
+          startedOnce.current = true;
+          await apiRequest(`/workshop/work-orders/${jobId}/start`, { method: "POST" });
+          if (!cancelled) {
+            await load();
+            onChanged();
+          }
+        }
+      })
+      .catch((err) => !cancelled && setError(workshopErrorMessage(err, "Kunde inte hämta arbetsordern.")));
+    return () => {
+      cancelled = true;
+    };
+    // Runs once per job.
+  }, [jobId]);
+
+  const running = Boolean(detail?.work_order.timer_started_at);
+  useEffect(() => {
+    if (!running) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [running]);
+
+  useEffect(() => () => window.clearTimeout(saveTimer.current), []);
+
+  async function act(run: () => Promise<unknown>, fallback: string, success?: string) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await run();
+      const data = await load();
+      setHoursInput(data.work_order.billed_hours ?? "");
+      onChanged();
+      if (success) setNotice(success);
+    } catch (err) {
+      setError(workshopErrorMessage(err, fallback));
+      await load().catch(() => undefined);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function saveTextSoon(value: string) {
+    setText(value);
+    window.clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(() => {
+      apiRequest(`/workshop/work-orders/${jobId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ work_text: value }),
+      }).catch((err) => setError(workshopErrorMessage(err, "Texten kunde inte sparas.")));
+    }, 800);
+  }
+
+  function toggleDictation() {
+    const Recognition = speechRecognition();
+    if (!Recognition) return;
+    if (listening) {
+      recognition.current?.stop();
+      return;
+    }
+    const r = new Recognition();
+    r.lang = "sv-SE";
+    r.continuous = true;
+    r.interimResults = false;
+    r.onresult = (event) => {
+      let added = "";
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        added += event.results[i][0].transcript;
+      }
+      setText((previous) => {
+        const next = `${previous.trimEnd()}${previous.trim() ? " " : ""}${added.trim()}`;
+        saveTextSoon(next);
+        return next;
+      });
+    };
+    r.onend = () => setListening(false);
+    r.onerror = () => setListening(false);
+    recognition.current = r;
+    r.start();
+    setListening(true);
+  }
+
+  if (error && !detail) {
+    return (
+      <div className="job-page">
+        <button type="button" className="button ghost" onClick={onBack}>
+          <ChevronLeft size={18} /> Tillbaka
+        </button>
+        <p className="job-error">{error}</p>
+      </div>
+    );
+  }
+  if (!detail) return <div className="job-page"><p className="job-note">Hämtar arbetsordern...</p></div>;
+
+  const job = detail.work_order;
+  const closed = isClosed(job.status);
+  const mine = job.assigned_to === null || job.assigned_to === currentUser.id;
+  const mayWork = canWork && (isAdmin || mine) && !closed;
+  const seconds = elapsedSeconds(job, now);
+  const machine = detail.machine;
+  const customer = detail.customer;
+
+  const withdraw = (part: StockPart) =>
+    act(
+      () =>
+        apiRequest("/workshop/withdrawals", {
+          method: "POST",
+          body: JSON.stringify({ part_id: part.id, work_order_id: job.id, quantity: 1 }),
+        }),
+      "Artikeln kunde inte läggas till.",
+      `${part.name} tillagd${part.stock_quantity < 1 ? ". Saldot räckte inte, artikeln är flaggad för inventering." : "."}`,
+    );
+
+  const giveBack = (partId: string, quantity: number) =>
+    act(
+      () =>
+        apiRequest("/workshop/returns", {
+          method: "POST",
+          body: JSON.stringify({ part_id: partId, work_order_id: job.id, quantity }),
+        }),
+      "Artikeln kunde inte tas bort.",
+    );
+
+  return (
+    <div className="job-page">
+      <button type="button" className="button ghost back" onClick={onBack}>
+        <ChevronLeft size={18} /> {backLabel}
+      </button>
+
+      <section className="job-card slip">
+        <div className="job-row spread">
+          <span className="job-muted">Arbetsorder {job.order_number}</span>
+          <span className={`status-pill ${job.status}`}>{STATUS_LABELS[job.status]}</span>
+        </div>
+        <h1 className="job-customer">{customer?.name ?? "Ingen kund angiven"}</h1>
+        {customer?.phone && (
+          <a className="contact-link" href={telHref(customer.phone)}>
+            <Phone size={18} /> {customer.phone}
+          </a>
+        )}
+        {customer?.address && (
+          <a className="contact-link" href={mapsHref(customer.address)} target="_blank" rel="noreferrer">
+            <MapPin size={18} /> {customer.address}
+          </a>
+        )}
+
+        {machine && (
+          <div className="machine-card">
+            <div className="job-row spread">
+              <strong>{machine.machine_number}</strong>
+              <span className="job-muted">
+                {[machine.year, machine.registration_number].filter(Boolean).join(" · ")}
+              </span>
+            </div>
+            <div>{machine.model}</div>
+            <details>
+              <summary>Maskinhistorik ({detail.machine_history.length})</summary>
+              {detail.machine_history.length === 0 ? (
+                <p className="job-note">Inga tidigare jobb.</p>
+              ) : (
+                <ul className="history">
+                  {detail.machine_history.map((entry) => (
+                    <li key={entry.work_order_id}>
+                      <strong>{entry.completed_at ? entry.completed_at.slice(0, 10) : "–"}</strong>{" "}
+                      {entry.text ?? "–"} <span className="job-muted">AO {entry.order_number}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </details>
+          </div>
+        )}
+
+        {job.description && (
+          <p className="job-task">
+            <strong>Uppdrag:</strong> {job.description}
+          </p>
+        )}
+
+        {isAdmin && technicians && !closed && (
+          <label className="job-field">
+            <span>Tekniker</span>
+            <select
+              value={job.assigned_to ?? ""}
+              disabled={busy}
+              onChange={(event) =>
+                act(
+                  () =>
+                    apiRequest(`/workshop/work-orders/${job.id}`, {
+                      method: "PATCH",
+                      body: JSON.stringify({ assigned_to: event.target.value || null }),
+                    }),
+                  "Kunde inte byta tekniker.",
+                  "Teknikern är ändrad.",
+                )
+              }
+            >
+              <option value="">Ej tilldelad (ledigt jobb)</option>
+              {technicians.map((person) => (
+                <option key={person.id} value={person.id}>
+                  {person.email}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+      </section>
+
+      {(error || notice) && (
+        <p className={error ? "job-error" : "job-success"} role="status">
+          {error || notice}
+        </p>
+      )}
+
+      <section className="job-card clock-card">
+        <div>
+          <div className="job-muted">Arbetstid</div>
+          <div className={`clock ${running ? "running" : ""}`}>{formatClock(seconds)}</div>
+          <div className="job-muted">
+            {closed
+              ? `${formatHours(job.billed_hours)} debiteras`
+              : `Debiteras ${formatHours(billableHours(seconds))} (per påbörjad kvart)`}
+          </div>
+        </div>
+        {mayWork &&
+          (running ? (
+            <button
+              type="button"
+              className="button secondary big-round"
+              disabled={busy}
+              onClick={() => act(() => apiRequest(`/workshop/work-orders/${job.id}/pause`, { method: "POST" }), "Kunde inte pausa.")}
+            >
+              <Pause size={22} /> Pausa
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="button primary big-round"
+              disabled={busy}
+              onClick={() => act(() => apiRequest(`/workshop/work-orders/${job.id}/start`, { method: "POST" }), "Kunde inte starta.")}
+            >
+              <Play size={22} /> {job.worked_seconds > 0 ? "Fortsätt" : "Starta"}
+            </button>
+          ))}
+      </section>
+
+      <section className="job-card">
+        <h2>Artiklar</h2>
+        {mayWork && <PartAdder parts={parts} onPick={withdraw} busy={busy} />}
+        {detail.lines.length === 0 ? (
+          <p className="job-note">Inga artiklar på ordern ännu.</p>
+        ) : (
+          <ul className="lines">
+            {detail.lines.map((line) => (
+              <li key={line.part_id}>
+                <div className="line-name">
+                  <strong>{line.name}</strong>
+                  <small>
+                    {line.article_number}
+                    {line.location ? ` · hylla ${line.location}` : ""} · {formatMoney(line.unit_price)}/st
+                  </small>
+                </div>
+                <div className="line-qty">
+                  {mayWork ? (
+                    <>
+                      <button type="button" className="icon-button" aria-label="Ta bort en" disabled={busy}
+                        onClick={() => giveBack(line.part_id, 1)}>
+                        <Minus size={18} />
+                      </button>
+                      <span>{line.quantity}</span>
+                      <button type="button" className="icon-button" aria-label="Lägg till en" disabled={busy}
+                        onClick={() => {
+                          const part = parts.find((p) => p.id === line.part_id);
+                          if (part) void withdraw(part);
+                        }}>
+                        <Plus size={18} />
+                      </button>
+                    </>
+                  ) : (
+                    <span>{line.quantity} st</span>
+                  )}
+                </div>
+                <div className="line-amount">{formatMoney(line.amount)}</div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="job-card">
+        <div className="job-row spread">
+          <h2>Utfört arbete</h2>
+          {mayWork && speechRecognition() && (
+            <button type="button" className={`button ${listening ? "primary" : "secondary"}`} onClick={toggleDictation}>
+              <Mic size={18} /> {listening ? "Sluta diktera" : "Diktera"}
+            </button>
+          )}
+        </div>
+        <textarea
+          className="work-text"
+          rows={5}
+          value={text}
+          readOnly={!mayWork}
+          onChange={(event) => saveTextSoon(event.target.value)}
+          placeholder="T.ex. bytt bromsskivor och belägg fram, fyllt på bromsvätska, provkört."
+        />
+        {mayWork && <p className="job-note">Texten sparas automatiskt och följer med till fakturan.</p>}
+      </section>
+
+      {mayWork && (
+        <button
+          type="button"
+          className="button primary huge"
+          disabled={busy}
+          onClick={() => {
+            window.clearTimeout(saveTimer.current);
+            void act(
+              () =>
+                apiRequest(`/workshop/work-orders/${job.id}/complete`, {
+                  method: "POST",
+                  body: JSON.stringify({ work_text: text }),
+                }),
+              "Kunde inte avsluta arbetsordern.",
+              "Klart! Ordern ligger nu hos kontoret för fakturering.",
+            );
+          }}
+        >
+          Klar – skicka till fakturering
+        </button>
+      )}
+
+      {closed && (
+        <section className="job-card">
+          <h2>{job.status === "invoiced" ? "Fakturerad" : "Underlag för faktura"}</h2>
+          <dl className="sums">
+            <dt>
+              Arbete {formatHours(detail.hours)} à {formatMoney(detail.hourly_rate)}
+            </dt>
+            <dd>{formatMoney(detail.labor_amount)}</dd>
+            <dt>Artiklar</dt>
+            <dd>{formatMoney(detail.parts_amount)}</dd>
+            <dt className="sum-total">Summa exkl. moms</dt>
+            <dd className="sum-total">{formatMoney(detail.total_amount)}</dd>
+          </dl>
+          <p className="job-note">
+            Klockan visade {formatClock(job.worked_seconds)}
+            {job.completed_at ? `, klar ${job.completed_at.slice(0, 10)}` : ""}
+            {job.invoiced_at ? `, fakturerad ${job.invoiced_at.slice(0, 10)}` : ""}.
+          </p>
+
+          {isAdmin && job.status === "completed" && (
+            <>
+              <label className="job-field">
+                <span>Debiterade timmar (ändra vid behov)</span>
+                <span className="job-row">
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="0.25"
+                    value={hoursInput}
+                    onChange={(event) => setHoursInput(event.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="button secondary"
+                    disabled={busy || hoursInput === (job.billed_hours ?? "") || hoursInput === ""}
+                    onClick={() =>
+                      act(
+                        () =>
+                          apiRequest(`/workshop/work-orders/${job.id}`, {
+                            method: "PATCH",
+                            body: JSON.stringify({ billed_hours: hoursInput }),
+                          }),
+                        "Kunde inte ändra timmarna.",
+                        "Timmarna är ändrade.",
+                      )
+                    }
+                  >
+                    Spara
+                  </button>
+                </span>
+              </label>
+              <div className="job-actions">
+                <button
+                  type="button"
+                  className="button secondary"
+                  onClick={() => {
+                    const basis = invoiceText({
+                      orderNumber: job.order_number,
+                      customer: customer?.name ?? "–",
+                      machine: machine ? `${machine.machine_number} ${machine.model}` : "–",
+                      workText: job.work_text,
+                      hours: detail.hours,
+                      rate: detail.hourly_rate,
+                      labor: detail.labor_amount,
+                      lines: detail.lines,
+                      total: detail.total_amount,
+                    });
+                    navigator.clipboard
+                      ?.writeText(basis)
+                      .then(() => setNotice("Underlaget är kopierat. Klistra in det i faktureringen."))
+                      .catch(() => setError("Kunde inte kopiera. Markera texten och kopiera själv."));
+                  }}
+                >
+                  <Copy size={18} /> Kopiera underlag
+                </button>
+                <button
+                  type="button"
+                  className="button primary"
+                  disabled={busy}
+                  onClick={() =>
+                    act(
+                      () => apiRequest(`/workshop/work-orders/${job.id}/invoiced`, { method: "POST" }),
+                      "Kunde inte markera som fakturerad.",
+                      "Markerad som fakturerad.",
+                    )
+                  }
+                >
+                  <Check size={18} /> Markera fakturerad
+                </button>
+                <button
+                  type="button"
+                  className="button ghost"
+                  disabled={busy}
+                  onClick={() =>
+                    act(
+                      () => apiRequest(`/workshop/work-orders/${job.id}/reopen`, { method: "POST" }),
+                      "Kunde inte öppna arbetsordern igen.",
+                      "Arbetsordern är öppen igen.",
+                    )
+                  }
+                >
+                  <RotateCcw size={18} /> Öppna igen
+                </button>
+              </div>
+            </>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}
+
+export default JobView;

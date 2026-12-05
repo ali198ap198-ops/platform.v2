@@ -10,8 +10,27 @@ const BACKEND_MESSAGES: Record<string, string> = {
     "Numret används redan som artikelnummer eller alias för en artikel.",
   "Part not found": "Artikeln hittades inte.",
   "Work order not found": "Arbetsordern hittades inte.",
+  // Older backends block a withdrawal beyond stock; v2 registers it and
+  // flags the part for counting.
   "Insufficient stock":
     "Otillräckligt lagersaldo. Uttaget registrerades inte – kontrollera aktuellt saldo.",
+  "The work order is completed. Reopen it first.":
+    "Arbetsordern är avslutad. Be kontoret öppna den igen först.",
+  "The work order is assigned to another technician":
+    "Jobbet är tilldelat en annan tekniker.",
+  "The assignee must be an active technician in your company":
+    "Välj en aktiv tekniker i ert företag.",
+  "Machine number already exists": "Det finns redan en maskin med det MK-numret.",
+  "Customer not found": "Kunden hittades inte.",
+  "Machine not found": "Maskinen hittades inte.",
+  "The work order is already invoiced": "Arbetsordern är redan fakturerad.",
+  "The work order is already completed": "Arbetsordern är redan klar.",
+  "Hours can be adjusted when the job is completed and not yet invoiced":
+    "Timmarna kan bara ändras när jobbet är klart och inte fakturerat.",
+  "Only a completed, not yet invoiced work order can be reopened":
+    "Bara en klar, ofakturerad arbetsorder kan öppnas igen.",
+  "Only a completed work order can be invoiced":
+    "Bara en klar arbetsorder kan markeras som fakturerad.",
   "Reconciliation not found": "Avstämningen hittades inte.",
   "Idempotency-Key has already been used for a different receipt":
     "Inleveransen kunde inte registreras eftersom den krockade med en tidigare registrering. Kontrollera listan och försök igen.",
@@ -58,7 +77,13 @@ function isForbiddenCharacterError(detail: unknown): boolean {
 }
 
 export function translateBackendMessage(message: string): string {
-  return BACKEND_MESSAGES[message] ?? message;
+  if (message in BACKEND_MESSAGES) return BACKEND_MESSAGES[message];
+  const onOrder = /^Only (\d+) of this part is on the work order$/.exec(message);
+  if (onOrder) return `Det finns bara ${onOrder[1]} st av artikeln på ordern.`;
+  if (message.startsWith("Only the office can change")) {
+    return "Bara kontoret kan ändra tekniker, uppdrag och timmar.";
+  }
+  return message;
 }
 
 export function workshopErrorMessage(error: unknown, fallback: string): string {

@@ -11,6 +11,8 @@ import {
   Send,
   Loader2,
   Wrench,
+  Package,
+  ClipboardList,
 } from "lucide-react";
 import {
   ApiError,
@@ -19,11 +21,15 @@ import {
   loginErrorMessage,
 } from "./api";
 import WorkshopPage from "./workshop/WorkshopPage";
+import MyJobsPage from "./jobs/MyJobsPage";
+import OfficePage from "./jobs/OfficePage";
+import "./jobs/jobs.css";
 import {
   assignableRoles,
   canChangeRole,
   canManageDocuments,
   canUseAiAssistant,
+  jobsPageLabel,
   roleLabel,
   startPageForRole,
   WORKSHOP_ROLES,
@@ -31,7 +37,7 @@ import {
 } from "./roles";
 import "./App.css";
 
-type Page = "chat" | "documents" | "workshop" | "users" | "settings";
+type Page = "jobs" | "chat" | "documents" | "workshop" | "users" | "settings";
 
 type Message = {
   id: string;
@@ -539,14 +545,17 @@ function App() {
 
   // Only pages the role may use: the others would answer 403.
   const navigation = [
+    ...(canAccessWorkshop
+      ? [{ id: "jobs" as Page, label: jobsPageLabel(currentUser.role), icon: ClipboardList }]
+      : []),
+    ...(canAccessWorkshop
+      ? [{ id: "workshop" as Page, label: "Lager", icon: Package }]
+      : []),
     ...(currentUser !== null && canUseAiAssistant(currentUser.role)
       ? [{ id: "chat" as Page, label: "AI-assistent", icon: MessageSquare }]
       : []),
     ...(currentUser !== null && canManageDocuments(currentUser.role)
       ? [{ id: "documents" as Page, label: "Dokumentation", icon: FileText }]
-      : []),
-    ...(canAccessWorkshop
-      ? [{ id: "workshop" as Page, label: "Verkstad", icon: Wrench }]
       : []),
     ...(canManageUsers
       ? [{ id: "users" as Page, label: "Användare", icon: Users }]
@@ -558,9 +567,9 @@ function App() {
     return (
       <div className="login-page">
         <form className="login-card" onSubmit={handleLogin}>
-          <Bot size={42} />
-          <h1>AI Platform</h1>
-          <p>Logga in på kundportalen</p>
+          <Wrench size={42} />
+          <h1>Fältkoll</h1>
+          <p>Logga in för att se dina jobb</p>
 
           <label htmlFor="email">E-postadress</label>
           <input
@@ -596,8 +605,8 @@ function App() {
     <div className="app">
       <aside className={`sidebar ${sidebarOpen ? "" : "closed"}`}>
         <div className="brand">
-          <Bot size={28} />
-          <span>AI Platform</span>
+          <Wrench size={28} />
+          <span>Fältkoll</span>
         </div>
 
         <div className="nav-label">ARBETSYTA</div>
@@ -652,7 +661,9 @@ function App() {
             <Menu size={22} />
           </button>
 
-          <span className="topbar-title">Kundportal</span>
+          <span className="topbar-title">
+            {navigation.find((item) => item.id === page)?.label ?? "Fältkoll"}
+          </span>
           <span className="user-label">
             <span className="user-email">
               {currentUser?.email || email || "Inloggad användare"}
@@ -1154,6 +1165,13 @@ function App() {
             <WorkshopPage apiRequest={apiRequest} currentUser={currentUser} />
           )}
 
+          {page === "jobs" && canAccessWorkshop && currentUser &&
+            (currentUser.role === "technician" ? (
+              <MyJobsPage apiRequest={apiRequest} currentUser={currentUser} />
+            ) : (
+              <OfficePage apiRequest={apiRequest} currentUser={currentUser} />
+            ))}
+
           {page === "settings" && (
             <>
               <h1>Inställningar</h1>
@@ -1162,6 +1180,25 @@ function App() {
           )}
         </section>
       </main>
+
+      {/* Phones: the pages as tabs at the bottom, within thumb's reach. */}
+      <nav className="bottom-nav" aria-label="Sidor">
+        {navigation.map((item) => {
+          const Icon = item.icon;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              className={page === item.id ? "active" : ""}
+              aria-current={page === item.id ? "page" : undefined}
+              onClick={() => setPage(item.id)}
+            >
+              <Icon size={22} />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
     </div>
   );
 }
