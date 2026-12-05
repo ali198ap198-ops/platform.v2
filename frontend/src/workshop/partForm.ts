@@ -3,7 +3,7 @@
 // tests/partForm.test.ts.
 
 import { parseQuantity } from "./quantities.ts";
-import type { Part, PartCreate, PartUpdate } from "./types";
+import type { Part, PartCreate, PartUpdate, Tracking } from "./types";
 
 // Largest price the backend's numeric(10, 2) columns hold.
 const MAX_PRICE = 99_999_999.99;
@@ -22,6 +22,11 @@ export type PartDraft = {
   minLevel: string;
   // The part's location (its shelf); "" for the company's default.
   locationId: string;
+  // Set when the part is created; changed later on the part card
+  // (POST /parts/{id}/tracking), never with the rest of the draft.
+  tracking: Tracking;
+  // Lots carry a best-before date (only with batch or serial numbers).
+  bestBefore: boolean;
 };
 
 export const EMPTY_DRAFT: PartDraft = {
@@ -33,6 +38,8 @@ export const EMPTY_DRAFT: PartDraft = {
   purchasePrice: "",
   minLevel: "",
   locationId: "",
+  tracking: "none",
+  bestBefore: false,
 };
 
 export function draftFromPart(part: Part): PartDraft {
@@ -45,6 +52,8 @@ export function draftFromPart(part: Part): PartDraft {
     purchasePrice: part.purchase_price?.replace(".", ",") ?? "",
     minLevel: part.min_level === null ? "" : String(part.min_level).replace(".", ","),
     locationId: part.default_location_id ?? "",
+    tracking: part.tracking ?? "none",
+    bestBefore: part.tracks_best_before ?? false,
   };
 }
 
@@ -78,6 +87,9 @@ export function draftProblems(draft: PartDraft): string[] {
         : "Miniminivån ska vara ett heltal, eller tom.",
     );
   }
+  if (draft.tracking === "serial" && draft.decimals) {
+    problems.push("En artikel med serienummer räknas i hela enheter.");
+  }
   return problems;
 }
 
@@ -96,6 +108,8 @@ export function partCreate(
   if (!articleNumber.trim() || stock === null || price == null || draftProblems(draft).length > 0) {
     return null;
   }
+  // A tracked part's stock comes in with receipts that name the lots.
+  if (draft.tracking !== "none" && stock !== 0) return null;
   return {
     article_number: articleNumber.trim(),
     name: draft.name.trim(),
@@ -107,6 +121,8 @@ export function partCreate(
     purchase_price: parsePrice(draft.purchasePrice) ?? null,
     min_level: minLevel(draft),
     default_location_id: draft.locationId || null,
+    tracking: draft.tracking,
+    tracks_best_before: draft.tracking !== "none" && draft.bestBefore,
   };
 }
 
@@ -133,6 +149,9 @@ export function partUpdate(part: Part, draft: PartDraft): PartUpdate | null {
   if (level !== part.min_level) update.min_level = level;
   if ((draft.locationId || null) !== part.default_location_id) {
     update.default_location_id = draft.locationId || null;
+  }
+  if ((part.tracking ?? "none") !== "none" && draft.bestBefore !== (part.tracks_best_before ?? false)) {
+    update.tracks_best_before = draft.bestBefore;
   }
 
   return Object.keys(update).length > 0 ? update : null;

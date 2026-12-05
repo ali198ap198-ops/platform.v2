@@ -34,6 +34,7 @@ export const MOVEMENT_LABELS: Record<StockMovement["kind"], string> = {
   transfer_in: "Flytt in",
   transfer_out: "Flytt ut",
   count_adjustment: "Inventering",
+  tracking_change: "Spårning ändrad",
 };
 
 // Limit of the backend's LocationCode.

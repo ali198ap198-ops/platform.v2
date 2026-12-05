@@ -8,6 +8,19 @@ import { formatDateTime, userLabel } from "./utils";
 import { useUserDirectory } from "./userDirectory";
 import LocationSelect from "./LocationSelect";
 import PartPicker from "./PartPicker";
+import LotFields from "./LotFields";
+import { usePartLots } from "./partLots";
+import {
+  EMPTY_LOT_DRAFT,
+  formatLots,
+  lotDraftFromGs1,
+  lotRequest,
+  todayIso,
+  trackingOf,
+  type LotDraft,
+} from "./lots";
+import type { DocumentLot } from "./types";
+import type { Gs1 } from "./gs1";
 
 type Props = {
   locations: StockLocation[];
@@ -17,10 +30,10 @@ type Props = {
   currentUser: WorkshopUser;
   canMove: boolean;
   // idempotencyKey is the same for retries of one transfer.
-  onCreate: (data: StockTransferCreate, idempotencyKey: string) => Promise<void>;
+  onCreate: (data: StockTransferCreate, idempotencyKey: string) => Promise<StockTransfer>;
 };
 
-type Confirmation = { partId: string; quantity: number; fromId: string; toId: string };
+type Confirmation = { partId: string; quantity: number; fromId: string; toId: string; lots: DocumentLot[] };
 
 // "Flytt": move stock between locations, e.g. load a van from the
 // warehouse or put material back on the shelf.
@@ -35,6 +48,7 @@ function TransfersTab({ locations, parts, partsById, transfers, currentUser, can
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+  const [lotDraft, setLotDraft] = useState<LotDraft>(EMPTY_LOT_DRAFT);
   const quantityRef = useRef<HTMLInputElement>(null);
   // As for receipts: kept while a failed transfer is retried unchanged.
   const idempotencyKeyRef = useRef<string | null>(null);
@@ -45,12 +59,21 @@ function TransfersTab({ locations, parts, partsById, transfers, currentUser, can
 
   const locationsById = useMemo(() => new Map(locations.map((location) => [location.id, location])), [locations]);
   const selectedPart = partId ? partsById.get(partId) ?? null : null;
-  const quantityValue = parseQuantity(quantity, selectedPart);
+  const { lots: knownLots } = usePartLots(selectedPart);
+  const serial = trackingOf(selectedPart) === "serial";
+  const typedQuantity = parseQuantity(quantity, selectedPart);
+  const lotReq = selectedPart
+    ? lotRequest(selectedPart, "take", lotDraft, typedQuantity, knownLots)
+    : { lots: null, quantity: null, problem: null };
+  // Serial numbers: one unit each, so the quantity is their count.
+  const quantityValue = serial ? lotReq.quantity : typedQuantity;
+  const today = todayIso();
   const from = locationsById.get(fromId);
   const to = locationsById.get(toId);
   const ready =
     selectedPart !== null &&
     quantityValue !== null &&
+    !lotReq.problem &&
     from !== undefined &&
     to !== undefined &&
     from.id !== to.id &&
@@ -64,11 +87,18 @@ function TransfersTab({ locations, parts, partsById, transfers, currentUser, can
 
   function selectPart(part: Part | null) {
     changed();
+    setLotDraft(EMPTY_LOT_DRAFT);
     setPartId(part?.id ?? null);
     if (part && !fromId) {
       const home = locationForPart(locations, part);
       if (home && home.id !== toId) setFromId(home.id);
     }
+  }
+
+  // A GS1 code scanned into the picker names the batch or serial number.
+  function scannedGs1(part: Part, gs1: Gs1, perScan: number) {
+    setLotDraft(lotDraftFromGs1(gs1, trackingOf(part), "take"));
+    if (trackingOf(part) !== "serial") setQuantity(String(gs1.count ?? perScan).replace(".", ","));
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -79,15 +109,22 @@ function TransfersTab({ locations, parts, partsById, transfers, currentUser, can
     setConfirmation(null);
     idempotencyKeyRef.current ??= newIdempotencyKey();
     try {
-      await onCreate(
-        { part_id: selectedPart.id, from_location_id: fromId, to_location_id: toId, quantity: quantityValue },
+      const transfer = await onCreate(
+        {
+          part_id: selectedPart.id,
+          from_location_id: fromId,
+          to_location_id: toId,
+          quantity: quantityValue,
+          lots: lotReq.lots,
+        },
         idempotencyKeyRef.current,
       );
       idempotencyKeyRef.current = null;
-      setConfirmation({ partId: selectedPart.id, quantity: quantityValue, fromId, toId });
+      setConfirmation({ partId: selectedPart.id, quantity: quantityValue, fromId, toId, lots: transfer.lots ?? [] });
       // The locations stay: several parts are usually moved the same way.
       setPartId(null);
       setQuantity("");
+      setLotDraft(EMPTY_LOT_DRAFT);
     } catch (err) {
       setError(workshopErrorMessage(err, "Kunde inte registrera flytten."));
     } finally {
@@ -115,7 +152,13 @@ function TransfersTab({ locations, parts, partsById, transfers, currentUser, can
           <div className="user-form-grid">
             <div className="workshop-field">
               <span>Artikel</span>
-              <PartPicker parts={parts} selectedPart={selectedPart} onSelect={selectPart} disabled={saving} />
+              <PartPicker
+                parts={parts}
+                selectedPart={selectedPart}
+                onSelect={selectPart}
+                onGs1={scannedGs1}
+                disabled={saving}
+              />
             </div>
             <label>
               Från
@@ -145,27 +188,48 @@ function TransfersTab({ locations, parts, partsById, transfers, currentUser, can
                 }}
               />
             </label>
-            <label>
-              Antal{selectedPart ? ` (${selectedPart.unit})` : ""}
-              <input
-                ref={quantityRef}
-                className="user-role-select workshop-quantity"
-                type="number"
-                min={0}
-                step={quantityStep(selectedPart)}
-                value={quantity}
-                onChange={(event) => {
+            {!serial && (
+              <label>
+                Antal{selectedPart ? ` (${selectedPart.unit})` : ""}
+                <input
+                  ref={quantityRef}
+                  className="user-role-select workshop-quantity"
+                  type="number"
+                  min={0}
+                  step={quantityStep(selectedPart)}
+                  value={quantity}
+                  onChange={(event) => {
+                    changed();
+                    setQuantity(event.target.value);
+                  }}
+                  disabled={saving || !selectedPart}
+                  required
+                />
+              </label>
+            )}
+            {selectedPart && trackingOf(selectedPart) !== "none" && (
+              <LotFields
+                part={selectedPart}
+                mode="take"
+                lots={knownLots}
+                locationId={fromId}
+                draft={lotDraft}
+                onChange={(next) => {
                   changed();
-                  setQuantity(event.target.value);
+                  setLotDraft(next);
                 }}
-                disabled={saving || !selectedPart}
-                required
+                quantity={typedQuantity}
+                today={today}
+                disabled={saving}
               />
-            </label>
+            )}
           </div>
 
-          {selectedPart && quantityProblem(quantity, selectedPart) && (
+          {selectedPart && !serial && quantityProblem(quantity, selectedPart) && (
             <div className="workshop-warning workshop-form-message">{quantityProblem(quantity, selectedPart)}</div>
+          )}
+          {selectedPart && lotReq.problem && (!serial || lotDraft.serialText.trim() !== "" || lotDraft.serials.length > 0) && (
+            <div className="workshop-warning workshop-form-message">{lotReq.problem}</div>
           )}
           {selectedPart && quantityValue !== null && from && to && (
             <p className="part-picker-hint">
@@ -185,7 +249,8 @@ function TransfersTab({ locations, parts, partsById, transfers, currentUser, can
           {confirmation && (
             <div className="workshop-success workshop-form-message">
               Flyttat: {formatQuantity(confirmation.quantity, confirmedPart?.unit)}{" "}
-              {confirmedPart ? `${confirmedPart.article_number} ${confirmedPart.name}` : "artikel"} från{" "}
+              {confirmedPart ? `${confirmedPart.article_number} ${confirmedPart.name}` : "artikel"}
+              {confirmation.lots.length > 0 && ` (${formatLots(confirmation.lots, trackingOf(confirmedPart))})`} från{" "}
               {name(confirmation.fromId)} till {name(confirmation.toId)}.
             </div>
           )}
@@ -229,7 +294,12 @@ function TransfersTab({ locations, parts, partsById, transfers, currentUser, can
                       </td>
                       <td>{name(item.from_location_id)}</td>
                       <td>{name(item.to_location_id)}</td>
-                      <td className="num">{formatQuantity(item.quantity, part?.unit)}</td>
+                      <td className="num">
+                        {formatQuantity(item.quantity, part?.unit)}
+                        {item.lots && item.lots.length > 0 && (
+                          <small className="part-row-description">{formatLots(item.lots, trackingOf(part))}</small>
+                        )}
+                      </td>
                       <td>{userLabel(item.user_id, currentUser, userDirectory)}</td>
                     </tr>
                   );

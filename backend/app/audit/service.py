@@ -28,6 +28,8 @@ class AuditAction(str, Enum):
     USER_PASSWORD_CHANGED = "user.password_changed"
     SESSION_REUSE_DETECTED = "session.reuse_detected"
     PART_PRICE_CHANGED = "part.price_changed"
+    PART_TRACKING_CHANGED = "part.tracking_changed"
+    STOCK_LOT_CHANGED = "stock_lot.changed"
     WORK_ORDER_HOURS_ADJUSTED = "work_order.hours_adjusted"
     WORK_ORDER_REOPENED = "work_order.reopened"
     WORK_ORDER_INVOICED = "work_order.invoiced"

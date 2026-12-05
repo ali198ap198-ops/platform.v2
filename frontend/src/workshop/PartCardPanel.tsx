@@ -14,6 +14,8 @@ import { formatMoney } from "../jobs/jobLogic";
 import LocationSelect from "./LocationSelect";
 import StockHistory, { type LoadMovements } from "./StockHistory";
 import { KIND_LABELS, defaultLocation, locationLabel } from "./locations";
+import PartLotsSection, { type LotActions } from "./PartLotsSection";
+import { TRACKING_LABELS, trackingOf } from "./lots";
 
 // The camera reader is large: loaded the first time someone scans here.
 const BarcodeScanner = lazy(() => import("../jobs/BarcodeScanner"));
@@ -25,6 +27,7 @@ export type PartCardActions = {
   setImage: (partId: string, file: File) => Promise<void>;
   removeImage: (partId: string) => Promise<void>;
   loadImage: (partId: string, imageFile: string) => Promise<Blob>;
+  lots: LotActions;
 };
 
 type Props = {
@@ -57,6 +60,14 @@ function PartCardPanel({
   onClose,
 }: Props) {
   const [draft, setDraft] = useState<PartDraft>(() => draftFromPart(part));
+  // A tracking change (the lots section) can turn best-before dates on or
+  // off; the form follows it, so saving other details never undoes it.
+  const tracingNow = `${trackingOf(part)}/${part.tracks_best_before ?? false}`;
+  const [tracing, setTracing] = useState(tracingNow);
+  if (tracing !== tracingNow) {
+    setTracing(tracingNow);
+    setDraft({ ...draft, tracking: trackingOf(part), bestBefore: part.tracks_best_before ?? false });
+  }
   const [code, setCode] = useState("");
   const [symbology, setSymbology] = useState<BarcodeSymbology>("ean13");
   const [packageName, setPackageName] = useState("");
@@ -261,6 +272,11 @@ function PartCardPanel({
               </ul>
             )}
           </dd>
+          <dt>Spårning</dt>
+          <dd>
+            {TRACKING_LABELS[trackingOf(part)]}
+            {part.tracks_best_before ? ", med bäst före-datum" : ""}
+          </dd>
           <dt>Miniminivå</dt>
           <dd>{part.min_level === null ? "Ingen" : formatQuantity(part.min_level, part.unit)}</dd>
           <dt>Försäljningspris</dt>
@@ -269,6 +285,8 @@ function PartCardPanel({
           <dd>{part.purchase_price === null ? "Inte angivet" : `${formatMoney(part.purchase_price)} per ${part.unit}`}</dd>
         </dl>
       </div>
+
+      <PartLotsSection part={part} locationsById={locationsById} canManage={canManage} actions={actions.lots} />
 
       {canManage && (
         <form className="part-card-form" onSubmit={saveDetails}>
@@ -309,6 +327,16 @@ function PartCardPanel({
               />
               Säljs i delar av enheten (t.ex. 2,5 l)
             </label>
+            {trackingOf(part) !== "none" && (
+              <label className="checkbox-label">
+                <input
+                  type="checkbox"
+                  checked={draft.bestBefore}
+                  onChange={(event) => setDraft({ ...draft, bestBefore: event.target.checked })}
+                />
+                Bäst före-datum krävs vid inleverans
+              </label>
+            )}
             <label>
               Försäljningspris (kr, exkl. moms)
               <input

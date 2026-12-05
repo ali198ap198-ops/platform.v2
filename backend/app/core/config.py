@@ -7,8 +7,9 @@ secrets and origins are set explicitly: see Settings.check_production.
 
 from pathlib import Path
 from typing import Annotated, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
@@ -72,6 +73,19 @@ class Settings(BaseSettings):
 
     # Labour rate per hour, excluding VAT, on the invoice basis.
     WORKSHOP_HOURLY_RATE: float = Field(default=895.0, ge=0)
+
+    # The workshop's time zone (IANA name). Decides which day it is, e.g.
+    # whether a batch is past its best-before date.
+    WORKSHOP_TIMEZONE: str = "Europe/Stockholm"
+
+    @field_validator("WORKSHOP_TIMEZONE")
+    @classmethod
+    def check_timezone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError) as error:
+            raise ValueError(f"WORKSHOP_TIMEZONE is not a known time zone: {value}") from error
+        return value
 
     @model_validator(mode="before")
     @classmethod

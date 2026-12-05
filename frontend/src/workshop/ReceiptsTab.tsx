@@ -13,12 +13,26 @@ import PartPicker from "./PartPicker";
 import LocationSelect from "./LocationSelect";
 import { balanceAt, locationForPart, locationLabel } from "./locations";
 import { formatQuantity, parseQuantity, quantityProblem, quantityStep } from "./quantities";
+import LotFields from "./LotFields";
+import { usePartLots } from "./partLots";
+import {
+  EMPTY_LOT_DRAFT,
+  formatLots,
+  lotDraftFromGs1,
+  lotRequest,
+  todayIso,
+  trackingOf,
+  type LotDraft,
+} from "./lots";
+import type { LotLine } from "./types";
+import type { Gs1 } from "./gs1";
 
 type Confirmation = {
   partId: string;
   quantity: number;
   locationId: string;
   orderNumber: string | null;
+  lots: LotLine[] | null;
 };
 
 type ReceiptsTabProps = {
@@ -57,6 +71,7 @@ function ReceiptsTab({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+  const [lotDraft, setLotDraft] = useState<LotDraft>(EMPTY_LOT_DRAFT);
 
   const quantityRef = useRef<HTMLInputElement>(null);
   // Idempotency-Key of the receipt being entered. Kept when a submit fails
@@ -72,7 +87,17 @@ function ReceiptsTab({
   }, [partId]);
 
   const selectedPart = partId ? partsById.get(partId) ?? null : null;
-  const quantityValue = parseQuantity(quantity, selectedPart);
+  const { lots: knownLots } = usePartLots(selectedPart);
+  const serial = trackingOf(selectedPart) === "serial";
+  const typedQuantity = parseQuantity(quantity, selectedPart);
+  const lotReq = selectedPart
+    ? lotRequest(selectedPart, "receive", lotDraft, typedQuantity, knownLots)
+    : { lots: null, quantity: null, problem: null };
+  // Serial numbers: one unit each, so the quantity is their count.
+  const quantityValue = serial ? lotReq.quantity : typedQuantity;
+  const lotTouched =
+    lotDraft.number.trim() !== "" || lotDraft.serialText.trim() !== "" || lotDraft.bestBefore !== "";
+  const today = todayIso();
   const target = locationsById.get(locationId);
   const openOrders = workOrders.filter((order) => order.status === "open");
   const order = openOrders.find((item) => item.id === workOrderId);
@@ -81,12 +106,20 @@ function ReceiptsTab({
     idempotencyKeyRef.current = null;
     setPartId(part?.id ?? null);
     setLocationId(part ? locationForPart(locations, part)?.id ?? "" : "");
+    setLotDraft(EMPTY_LOT_DRAFT);
     setError("");
+  }
+
+  // A GS1 code scanned into the picker names the batch or serial number,
+  // the date and how many units the package holds.
+  function scannedGs1(part: Part, gs1: Gs1, perScan: number) {
+    setLotDraft(lotDraftFromGs1(gs1, trackingOf(part), "receive"));
+    if (trackingOf(part) !== "serial") setQuantity(String(gs1.count ?? perScan).replace(".", ","));
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selectedPart || quantityValue === null || !locationId || saving) return;
+    if (!selectedPart || quantityValue === null || !locationId || lotReq.problem || saving) return;
 
     setSaving(true);
     setError("");
@@ -102,6 +135,7 @@ function ReceiptsTab({
           reference: normalizeReceiptReference(reference),
           location_id: locationId,
           work_order_id: workOrderId || null,
+          lots: lotReq.lots,
         },
         idempotencyKeyRef.current,
       );
@@ -111,12 +145,14 @@ function ReceiptsTab({
         quantity: quantityValue,
         locationId,
         orderNumber: order?.order_number ?? null,
+        lots: lotReq.lots,
       });
       setPartId(null);
       setLocationId("");
       setWorkOrderId("");
       setQuantity("");
       setReference("");
+      setLotDraft(EMPTY_LOT_DRAFT);
     } catch (err) {
       setError(workshopErrorMessage(err, "Kunde inte registrera inleveransen."));
     } finally {
@@ -149,10 +185,29 @@ function ReceiptsTab({
                 parts={parts}
                 selectedPart={selectedPart}
                 onSelect={selectPart}
+                onGs1={scannedGs1}
                 disabled={saving}
               />
             </div>
 
+            {selectedPart && trackingOf(selectedPart) !== "none" && (
+              <LotFields
+                part={selectedPart}
+                mode="receive"
+                lots={knownLots}
+                locationId={locationId}
+                draft={lotDraft}
+                onChange={(next) => {
+                  idempotencyKeyRef.current = null;
+                  setLotDraft(next);
+                }}
+                quantity={quantityValue}
+                today={today}
+                disabled={saving}
+              />
+            )}
+
+            {!serial && (
             <label>
               Antal{selectedPart ? ` (${selectedPart.unit})` : ""}
               <input
@@ -170,6 +225,7 @@ function ReceiptsTab({
                 required
               />
             </label>
+            )}
 
             <label>
               Till plats
@@ -222,10 +278,13 @@ function ReceiptsTab({
             </label>
           </div>
 
-          {selectedPart && quantity.trim() !== "" && quantityValue === null && (
+          {selectedPart && !serial && quantity.trim() !== "" && typedQuantity === null && (
             <div className="workshop-warning workshop-form-message">
               {quantityProblem(quantity, selectedPart)}
             </div>
+          )}
+          {selectedPart && lotReq.problem && (lotTouched || typedQuantity !== null) && (
+            <div className="workshop-warning workshop-form-message">{lotReq.problem}</div>
           )}
           {selectedPart && quantityValue !== null && target && (
             <p className="part-picker-hint">
@@ -241,6 +300,7 @@ function ReceiptsTab({
               {confirmedPart
                 ? `${confirmedPart.article_number} ${confirmedPart.name}`
                 : "artikel"}
+              {confirmation.lots && ` (${formatLots(confirmation.lots, trackingOf(confirmedPart))})`}
               {confirmation.orderNumber
                 ? ` direkt till arbetsorder ${confirmation.orderNumber}.`
                 : ` till ${placeName(confirmation.locationId)}.`}
@@ -253,7 +313,7 @@ function ReceiptsTab({
           <button
             className="user-primary-button"
             type="submit"
-            disabled={saving || !selectedPart || quantityValue === null || !locationId}
+            disabled={saving || !selectedPart || quantityValue === null || !locationId || Boolean(lotReq.problem)}
           >
             {saving ? "Registrerar..." : "Registrera inleverans"}
           </button>
@@ -294,7 +354,12 @@ function ReceiptsTab({
                           "Okänd artikel"
                         )}
                       </td>
-                      <td>{formatQuantity(item.quantity, part?.unit)}</td>
+                      <td>
+                        {formatQuantity(item.quantity, part?.unit)}
+                        {item.lots && item.lots.length > 0 && (
+                          <small className="part-row-description">{formatLots(item.lots, trackingOf(part))}</small>
+                        )}
+                      </td>
                       <td>{placeName(item.location_id)}</td>
                       <td>{item.reference || "–"}</td>
                       <td>{userLabel(item.user_id, currentUser, userDirectory)}</td>

@@ -3,7 +3,8 @@ and transfers between locations.
 
 Every document locks the part row (common.lock_part), so stock changes of
 one part are serialized with each other and with count approvals, and
-records its change of stock as rows in the ledger (app/workshop/ledger.py).
+records its change of stock as rows in the ledger (app/workshop/ledger.py):
+one row per lot for a part with batch or serial numbers (app/workshop/lots.py).
 """
 
 import uuid
@@ -14,7 +15,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.workshop import ledger
+from app.workshop import ledger, lots
 from app.workshop.common import (
     CONFLICTS_WITH_EXISTING,
     check_quantity,
@@ -36,6 +37,7 @@ from app.workshop.models import (
     PartDB,
     PartReturnDB,
     PartWithdrawalDB,
+    StockLotDB,
     StockMovementDB,
     StockReceiptDB,
     StockTransferDB,
@@ -52,6 +54,29 @@ TRANSFER_KEY_REUSED = (
     "Idempotency-Key has already been used for a different transfer"
 )
 STOCK_LIMIT = "Stock would exceed the maximum quantity"
+RETURN_LOTS_REQUIRED = (
+    "Give the batches or serial numbers returned: the work order holds "
+    "the part from more than one"
+)
+
+
+def lot_not_on_order(number: str, on_order: Decimal) -> str:
+    return f"Only {quantity_text(on_order)} of {number} is on the work order"
+
+
+def _same_lots(db: Session, tenant_id: uuid.UUID, part_id: uuid.UUID,
+               recorded: list[dict], lines) -> bool:
+    """Whether a repeated request names the lots the document recorded.
+    Numbers are compared as the database normalizes them."""
+    if not lines:
+        return not recorded
+    wanted: dict[uuid.UUID, Decimal] = {}
+    for line in lines:
+        lot = lots.find_lot(db, tenant_id, part_id, line.number)
+        if lot is None:
+            return False
+        wanted[lot.id] = wanted.get(lot.id, Decimal("0")) + line.quantity
+    return wanted == {entry["lot_id"]: entry["quantity"] for entry in recorded}
 
 
 def _receipt_by_key(
@@ -67,12 +92,12 @@ def _receipt_by_key(
     )
 
 
-def _replayed_receipt(existing: StockReceiptDB, user_id: uuid.UUID, data):
+def _replayed_receipt(db: Session, existing: StockReceiptDB, user_id: uuid.UUID, data):
     """Return `existing` if the request repeats it exactly, else refuse.
 
     A key identifies one logical receipt: reusing it for other content
-    (another part, quantity, reference or user) is a client error and must
-    not be silently ignored.
+    (another part, quantity, reference, lots or user) is a client error
+    and must not be silently ignored.
     """
     if (
         existing.part_id == data.part_id
@@ -81,6 +106,7 @@ def _replayed_receipt(existing: StockReceiptDB, user_id: uuid.UUID, data):
         and existing.work_order_id == data.work_order_id
         and (data.location_id is None or existing.location_id == data.location_id)
         and existing.user_id == user_id
+        and _same_lots(db, existing.tenant_id, existing.part_id, existing.lots, data.lots)
     ):
         return existing
 
@@ -121,6 +147,93 @@ def net_quantities(
     return net
 
 
+def net_lot_quantities(
+    db: Session,
+    tenant_id: uuid.UUID,
+    work_order_id: uuid.UUID,
+) -> dict[tuple[uuid.UUID, uuid.UUID], Decimal]:
+    """(part id, lot id) -> withdrawn minus returned on the work order."""
+    net: dict[tuple[uuid.UUID, uuid.UUID], Decimal] = {}
+    for document, column in (
+        (PartWithdrawalDB, StockMovementDB.withdrawal_id),
+        (PartReturnDB, StockMovementDB.return_id),
+    ):
+        for part_id, lot_id, quantity in db.execute(
+            select(StockMovementDB.part_id, StockMovementDB.lot_id, func.sum(StockMovementDB.quantity))
+            .join(document, document.id == column)
+            .where(
+                StockMovementDB.tenant_id == tenant_id,
+                document.tenant_id == tenant_id,
+                document.work_order_id == work_order_id,
+                StockMovementDB.lot_id.is_not(None),
+            )
+            .group_by(StockMovementDB.part_id, StockMovementDB.lot_id)
+        ):
+            # What leaves stock goes onto the order: a withdrawal's rows
+            # are negative and add to it, a return's positive and take
+            # from it.
+            key = (part_id, lot_id)
+            net[key] = net.get(key, Decimal("0")) - quantity
+    return net
+
+
+def _lots_returned(
+    db: Session,
+    tenant_id: uuid.UUID,
+    user_id: uuid.UUID,
+    part: PartDB,
+    work_order_id: uuid.UUID,
+    on_order: Decimal,
+    data,
+) -> list[tuple[StockLotDB | None, Decimal]]:
+    """The lots a return puts back: of those the order holds.
+
+    Material taken before the part got batch or serial numbers is on the
+    order without a lot; it may come back under the lot printed on it.
+    """
+    if not lots.is_tracked(part):
+        if data.lots:
+            raise lots.unprocessable(lots.NOT_TRACKED)
+        return [(None, data.quantity)]
+
+    held = {
+        lot_id: quantity
+        for (part_id, lot_id), quantity in net_lot_quantities(db, tenant_id, work_order_id).items()
+        if part_id == part.id and quantity > 0
+    }
+    without_lot = max(Decimal("0"), on_order - sum(held.values(), Decimal("0")))
+
+    if not data.lots:
+        if len(held) == 1 and not without_lot:
+            (lot_id, quantity), = held.items()
+            if data.quantity <= quantity:
+                return [(db.get(StockLotDB, lot_id), data.quantity)]
+        raise lots.unprocessable(RETURN_LOTS_REQUIRED)
+
+    returned: list[tuple[StockLotDB | None, Decimal]] = []
+    seen: set[uuid.UUID] = set()
+    for line in data.lots:
+        if part.tracking == "serial" and line.quantity != 1:
+            raise lots.unprocessable(lots.SERIAL_IS_ONE_UNIT)
+        check_quantity(part, line.quantity)
+        lot = lots.find_lot(db, tenant_id, part.id, line.number)
+        from_lot = held.get(lot.id, Decimal("0")) if lot is not None else Decimal("0")
+        beyond = max(Decimal("0"), line.quantity - from_lot)
+        if beyond > without_lot:
+            raise conflict(lot_not_on_order(lot.number if lot else line.number, from_lot))
+        without_lot -= beyond
+        if lot is None:
+            lot = lots.get_or_create_lot(
+                db, tenant_id, part, line.number, line.best_before, user_id,
+                require_best_before=False,
+            )
+        if lot.id in seen:
+            raise lots.unprocessable(lots.lot_listed_twice(lot.number))
+        seen.add(lot.id)
+        returned.append((lot, line.quantity))
+    return returned
+
+
 class StockService:
 
     @staticmethod
@@ -143,6 +256,9 @@ class StockService:
             # a count; the uncovered part is kept on the withdrawal.
             available = max(Decimal("0"), ledger.balance(db, tenant_id, part.id, location.id))
             shortfall = max(Decimal("0"), data.quantity - available)
+            taken = lots.lots_for_taking(
+                db, tenant_id, part, location.id, data.quantity, data.lots, user_id,
+            )
 
             withdrawal = PartWithdrawalDB(
                 tenant_id=tenant_id,
@@ -155,11 +271,12 @@ class StockService:
             )
             db.add(withdrawal)
             db.flush()
-            ledger.post(
-                db, tenant_id=tenant_id, part_id=part.id, location_id=location.id,
-                kind="withdrawal", quantity=-data.quantity, user_id=user_id,
-                withdrawal_id=withdrawal.id,
-            )
+            for lot, quantity in taken:
+                ledger.post(
+                    db, tenant_id=tenant_id, part_id=part.id, location_id=location.id,
+                    kind="withdrawal", quantity=-quantity, user_id=user_id,
+                    withdrawal_id=withdrawal.id, lot_id=lot.id if lot else None,
+                )
 
             commit(db)
             db.refresh(withdrawal)
@@ -206,8 +323,9 @@ class StockService:
 
             existing = _receipt_by_key(db, tenant_id, idempotency_key)
             if existing is not None:
+                replayed = _replayed_receipt(db, existing, user_id, data)
                 db.rollback()  # release the part lock; nothing was changed
-                return _replayed_receipt(existing, user_id, data), False
+                return replayed, False
 
             check_quantity(part, data.quantity)
 
@@ -217,6 +335,7 @@ class StockService:
 
             location = location_for_part(db, tenant_id, part, data.location_id)
             _check_room(ledger.balance(db, tenant_id, part.id, location.id), data.quantity)
+            received = lots.lots_for_receiving(db, tenant_id, part, data.quantity, data.lots, user_id)
 
             # The key is unique per tenant: a concurrent request with the
             # same key (for another part, so not serialized by the lock
@@ -235,11 +354,12 @@ class StockService:
                 )
                 db.add(receipt)
                 db.flush()
-                ledger.post(
-                    db, tenant_id=tenant_id, part_id=part.id, location_id=location.id,
-                    kind="receipt", quantity=data.quantity, user_id=user_id,
-                    receipt_id=receipt.id,
-                )
+                for lot, quantity in received:
+                    ledger.post(
+                        db, tenant_id=tenant_id, part_id=part.id, location_id=location.id,
+                        kind="receipt", quantity=quantity, user_id=user_id,
+                        receipt_id=receipt.id, lot_id=lot.id if lot else None,
+                    )
 
                 if work_order is not None:
                     # Received for a repair: in and straight out to the work
@@ -255,11 +375,12 @@ class StockService:
                     )
                     db.add(withdrawal)
                     db.flush()
-                    ledger.post(
-                        db, tenant_id=tenant_id, part_id=part.id, location_id=location.id,
-                        kind="withdrawal", quantity=-data.quantity, user_id=user_id,
-                        withdrawal_id=withdrawal.id,
-                    )
+                    for lot, quantity in received:
+                        ledger.post(
+                            db, tenant_id=tenant_id, part_id=part.id, location_id=location.id,
+                            kind="withdrawal", quantity=-quantity, user_id=user_id,
+                            withdrawal_id=withdrawal.id, lot_id=lot.id if lot else None,
+                        )
                 db.commit()
             except IntegrityError as error:
                 db.rollback()
@@ -270,7 +391,7 @@ class StockService:
                 existing = _receipt_by_key(db, tenant_id, idempotency_key)
                 if existing is None:
                     raise conflict(CONFLICTS_WITH_EXISTING) from error
-                return _replayed_receipt(existing, user_id, data), False
+                return _replayed_receipt(db, existing, user_id, data), False
 
             db.refresh(receipt)
 
@@ -309,6 +430,7 @@ class StockService:
 
             location = location_for_taking(db, tenant_id, user_id, part, data.location_id)
             _check_room(ledger.balance(db, tenant_id, part.id, location.id), data.quantity)
+            put_back = _lots_returned(db, tenant_id, user_id, part, work_order.id, on_order, data)
 
             returned = PartReturnDB(
                 tenant_id=tenant_id,
@@ -320,11 +442,12 @@ class StockService:
             )
             db.add(returned)
             db.flush()
-            ledger.post(
-                db, tenant_id=tenant_id, part_id=part.id, location_id=location.id,
-                kind="return", quantity=data.quantity, user_id=user_id,
-                return_id=returned.id,
-            )
+            for lot, quantity in put_back:
+                ledger.post(
+                    db, tenant_id=tenant_id, part_id=part.id, location_id=location.id,
+                    kind="return", quantity=quantity, user_id=user_id,
+                    return_id=returned.id, lot_id=lot.id if lot else None,
+                )
             commit(db)
             db.refresh(returned)
             return returned
@@ -352,13 +475,17 @@ class StockService:
 
             existing = _transfer_by_key(db, tenant_id, idempotency_key)
             if existing is not None:
+                replayed = _replayed_transfer(db, existing, user_id, data)
                 db.rollback()
-                return _replayed_transfer(existing, user_id, data), False
+                return replayed, False
 
             check_quantity(part, data.quantity)
             source = active_location(db, tenant_id, data.from_location_id)
             target = active_location(db, tenant_id, data.to_location_id)
             _check_room(ledger.balance(db, tenant_id, part.id, target.id), data.quantity)
+            moved = lots.lots_for_taking(
+                db, tenant_id, part, source.id, data.quantity, data.lots, user_id,
+            )
 
             # As for receipts: a concurrent request with the same key
             # fails at the insert or at the commit.
@@ -374,16 +501,17 @@ class StockService:
                 )
                 db.add(transfer)
                 db.flush()
-                ledger.post(
-                    db, tenant_id=tenant_id, part_id=part.id, location_id=source.id,
-                    kind="transfer_out", quantity=-data.quantity, user_id=user_id,
-                    transfer_id=transfer.id,
-                )
-                ledger.post(
-                    db, tenant_id=tenant_id, part_id=part.id, location_id=target.id,
-                    kind="transfer_in", quantity=data.quantity, user_id=user_id,
-                    transfer_id=transfer.id,
-                )
+                for lot, quantity in moved:
+                    ledger.post(
+                        db, tenant_id=tenant_id, part_id=part.id, location_id=source.id,
+                        kind="transfer_out", quantity=-quantity, user_id=user_id,
+                        transfer_id=transfer.id, lot_id=lot.id if lot else None,
+                    )
+                    ledger.post(
+                        db, tenant_id=tenant_id, part_id=part.id, location_id=target.id,
+                        kind="transfer_in", quantity=quantity, user_id=user_id,
+                        transfer_id=transfer.id, lot_id=lot.id if lot else None,
+                    )
                 db.commit()
             except IntegrityError as error:
                 db.rollback()
@@ -392,7 +520,7 @@ class StockService:
                 existing = _transfer_by_key(db, tenant_id, idempotency_key)
                 if existing is None:
                     raise conflict(CONFLICTS_WITH_EXISTING) from error
-                return _replayed_transfer(existing, user_id, data), False
+                return _replayed_transfer(db, existing, user_id, data), False
 
             db.refresh(transfer)
             return transfer, True
@@ -418,9 +546,10 @@ class StockService:
         location_id: uuid.UUID | None,
         before_sequence: int | None,
         limit: int,
+        lot_id: uuid.UUID | None = None,
     ):
-        """The ledger, newest first, for a part and/or a location. The next
-        page starts below the last row's sequence."""
+        """The ledger, newest first, for a part, a location and/or a lot.
+        The next page starts below the last row's sequence."""
         query = select(StockMovementDB).where(StockMovementDB.tenant_id == tenant_id)
         if part_id is not None:
             if db.scalar(select(PartDB.id).where(PartDB.id == part_id, PartDB.tenant_id == tenant_id)) is None:
@@ -430,6 +559,12 @@ class StockService:
             # Archived locations too: their history stays readable.
             get_location(db, tenant_id, location_id)
             query = query.where(StockMovementDB.location_id == location_id)
+        if lot_id is not None:
+            if db.scalar(select(StockLotDB.id).where(
+                StockLotDB.id == lot_id, StockLotDB.tenant_id == tenant_id,
+            )) is None:
+                raise not_found("Lot")
+            query = query.where(StockMovementDB.lot_id == lot_id)
         if before_sequence is not None:
             query = query.where(StockMovementDB.sequence < before_sequence)
         return db.scalars(
@@ -446,13 +581,20 @@ def _transfer_by_key(db: Session, tenant_id: uuid.UUID, key: uuid.UUID) -> Stock
     )
 
 
-def _replayed_transfer(existing: StockTransferDB, user_id: uuid.UUID, data) -> StockTransferDB:
+def _replayed_transfer(db: Session, existing: StockTransferDB, user_id: uuid.UUID,
+                       data) -> StockTransferDB:
+    """As _replayed_receipt. Lots picked first-expired-first-out are not
+    named by the request, so a repeat without lots matches them."""
     if (
         existing.part_id == data.part_id
         and existing.from_location_id == data.from_location_id
         and existing.to_location_id == data.to_location_id
         and existing.quantity == data.quantity
         and existing.user_id == user_id
+        and (
+            data.lots is None
+            or _same_lots(db, existing.tenant_id, existing.part_id, existing.lots, data.lots)
+        )
     ):
         return existing
     raise conflict(TRANSFER_KEY_REUSED)

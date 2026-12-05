@@ -41,11 +41,24 @@ from app.workshop.common import (
     lock_part,
     not_found,
     now,
+    quantity_text,
     sqlstate,
 )
-from app.workshop import ledger
+from app.workshop import ledger, lots
 from app.workshop.locations_service import active_location, ensure_default_location
-from app.workshop.models import PartBarcodeDB, PartDB, PartNumberDB
+from app.workshop.models import (
+    PartBarcodeDB,
+    PartDB,
+    PartNumberDB,
+    PartTrackingChangeDB,
+    StockBalanceDB,
+    StockLocationDB,
+    StockLotBalanceDB,
+)
+from app.workshop.schemas import (
+    BEST_BEFORE_NEEDS_TRACKING,
+    SERIAL_NEEDS_WHOLE_UNITS,
+)
 
 
 ARTICLE_NUMBER_EXISTS = "Article number already exists"
@@ -56,6 +69,20 @@ HAS_DECIMALS = (
     "The part has a quantity with decimals (stock at a location, minimum "
     "level or a barcode factor). Change it first."
 )
+TRACKING_UNCHANGED = "The part already has this tracking"
+COUNT_FIRST = (
+    "Count the part first: its stock at a location is below zero or "
+    "flagged for a count"
+)
+SWAP_NEEDS_EMPTY_LOTS = (
+    "Batch and serial numbers can only be swapped while the part has no "
+    "stock in lots"
+)
+NO_STOCK_AT_LOCATION = "The part has no stock at a location in the list"
+
+
+def lots_do_not_match_stock(code: str, quantity: Decimal) -> str:
+    return f"The lots at {code} must add up to its stock of {quantity_text(quantity)}"
 
 # Unique constraints that mean "this number is already active in the tenant".
 # The pre-checks give the same message in the common case; these are the
@@ -174,6 +201,100 @@ def _with_details(db: Session, tenant_id: uuid.UUID, part_id: uuid.UUID) -> Part
     ).one()
 
 
+def _lot_balances(db: Session, tenant_id: uuid.UUID, part_id: uuid.UUID) -> list[StockLotBalanceDB]:
+    """The part's lot balances that are not zero."""
+    return db.scalars(
+        select(StockLotBalanceDB).where(
+            StockLotBalanceDB.tenant_id == tenant_id,
+            StockLotBalanceDB.part_id == part_id,
+            StockLotBalanceDB.quantity != 0,
+        )
+    ).all()
+
+
+def _into_lots(db: Session, tenant_id: uuid.UUID, part: PartDB, change: PartTrackingChangeDB,
+               lines, user_id: uuid.UUID) -> list[dict]:
+    """Put the stock at every location into the lots named for it."""
+    balances = db.scalars(
+        select(StockBalanceDB).where(
+            StockBalanceDB.tenant_id == tenant_id,
+            StockBalanceDB.part_id == part.id,
+        )
+    ).all()
+    if any(balance.quantity < 0 or balance.needs_count for balance in balances):
+        raise conflict(COUNT_FIRST)
+    stock = {balance.location_id: balance.quantity for balance in balances if balance.quantity > 0}
+
+    by_location: dict[uuid.UUID, list] = {}
+    for line in lines:
+        if line.location_id not in stock:
+            raise lots.unprocessable(NO_STOCK_AT_LOCATION)
+        by_location.setdefault(line.location_id, []).append(line)
+    codes = dict(db.execute(
+        select(StockLocationDB.id, StockLocationDB.code).where(
+            StockLocationDB.tenant_id == tenant_id,
+            StockLocationDB.id.in_(list(stock)),
+        )
+    ).all()) if stock else {}
+
+    moved = []
+    serials: set[uuid.UUID] = set()
+    for location_id, quantity in stock.items():
+        location_lines = by_location.get(location_id, [])
+        if sum((line.quantity for line in location_lines), Decimal("0")) != quantity:
+            raise lots.unprocessable(lots_do_not_match_stock(codes[location_id], quantity))
+        resolved = lots.resolve_lines(
+            db, tenant_id, part, location_lines, user_id, require_best_before=True,
+        )
+        ledger.post(
+            db, tenant_id=tenant_id, part_id=part.id, location_id=location_id,
+            kind="tracking_change", quantity=-quantity, user_id=user_id,
+            tracking_change_id=change.id,
+        )
+        for lot, lot_quantity in resolved:
+            if part.tracking == "serial":
+                if lot.id in serials:
+                    raise lots.unprocessable(lots.lot_listed_twice(lot.number))
+                serials.add(lot.id)
+            ledger.post(
+                db, tenant_id=tenant_id, part_id=part.id, location_id=location_id,
+                kind="tracking_change", quantity=lot_quantity, user_id=user_id,
+                tracking_change_id=change.id, lot_id=lot.id,
+            )
+            moved.append({"location": codes[location_id], "lot": lot.number,
+                          "quantity": quantity_text(lot_quantity)})
+    return moved
+
+
+def _out_of_lots(db: Session, tenant_id: uuid.UUID, part: PartDB, change: PartTrackingChangeDB,
+                 user_id: uuid.UUID) -> list[dict]:
+    """Merge the lots at every location into stock without lots."""
+    by_location: dict[uuid.UUID, list[StockLotBalanceDB]] = {}
+    for balance in _lot_balances(db, tenant_id, part.id):
+        by_location.setdefault(balance.location_id, []).append(balance)
+
+    moved = []
+    for location_id, balances in by_location.items():
+        total = sum((balance.quantity for balance in balances), Decimal("0"))
+        # In first, then out (lots below zero first), so the location's
+        # balance never dips on the way.
+        if total:
+            ledger.post(
+                db, tenant_id=tenant_id, part_id=part.id, location_id=location_id,
+                kind="tracking_change", quantity=total, user_id=user_id,
+                tracking_change_id=change.id,
+            )
+        for balance in sorted(balances, key=lambda b: b.quantity):
+            ledger.post(
+                db, tenant_id=tenant_id, part_id=part.id, location_id=location_id,
+                kind="tracking_change", quantity=-balance.quantity, user_id=user_id,
+                tracking_change_id=change.id, lot_id=balance.lot_id,
+            )
+            moved.append({"location": balance.location_code, "lot": balance.lot.number,
+                          "quantity": quantity_text(balance.quantity)})
+    return moved
+
+
 class PartsService:
 
     @staticmethod
@@ -215,6 +336,8 @@ class PartsService:
                 purchase_price=data.purchase_price,
                 min_level=data.min_level,
                 default_location_id=data.default_location_id,
+                tracking=data.tracking,
+                tracks_best_before=data.tracks_best_before,
             )
             if part.whole_units and not (
                 _is_whole(data.initial_stock) and _is_whole(data.min_level)
@@ -278,7 +401,13 @@ class PartsService:
             if "min_level" in fields:
                 part.min_level = data.min_level
             if "whole_units" in fields and data.whole_units is not None:
+                if part.tracking == "serial" and not data.whole_units:
+                    raise lots.unprocessable(SERIAL_NEEDS_WHOLE_UNITS)
                 part.whole_units = data.whole_units
+            if "tracks_best_before" in fields and data.tracks_best_before is not None:
+                if part.tracking == "none" and data.tracks_best_before:
+                    raise lots.unprocessable(BEST_BEFORE_NEEDS_TRACKING)
+                part.tracks_best_before = data.tracks_best_before
             if part.whole_units and (
                 any(not _is_whole(balance.quantity) for balance in part.balances)
                 or not _is_whole(part.min_level)
@@ -300,6 +429,53 @@ class PartsService:
                 if data.default_location_id is not None:
                     active_location(db, tenant_id, data.default_location_id)
                 part.default_location_id = data.default_location_id
+            commit(db)
+            return _with_details(db, tenant_id, part.id)
+        except Exception:
+            db.rollback()
+            raise
+
+    @staticmethod
+    def change_tracking(db: Session, tenant_id: uuid.UUID, part_id: uuid.UUID, data,
+                        user_id: uuid.UUID) -> PartDB:
+        """Give the part batch or serial numbers, or take them away.
+
+        The stock stays where it is: tracking_change rows in the ledger
+        move it into the lots named (from no tracking) or out of its lots
+        (back to no tracking), so every location's balance is unchanged.
+        Recorded in the audit log.
+        """
+        try:
+            part = lock_part(db, tenant_id, part_id)
+            old, new = part.tracking, data.tracking
+            if new == old:
+                raise conflict(TRACKING_UNCHANGED)
+            if new == "serial" and not part.whole_units:
+                raise lots.unprocessable(SERIAL_NEEDS_WHOLE_UNITS)
+
+            change = PartTrackingChangeDB(
+                tenant_id=tenant_id, part_id=part.id,
+                from_tracking=old, to_tracking=new, user_id=user_id,
+            )
+            db.add(change)
+            # The ledger trigger reads the part's new tracking.
+            part.tracking = new
+            part.tracks_best_before = data.tracks_best_before
+            db.flush()
+
+            if old == "none":
+                moved = _into_lots(db, tenant_id, part, change, data.lots, user_id)
+            elif new == "none":
+                moved = _out_of_lots(db, tenant_id, part, change, user_id)
+            else:
+                if _lot_balances(db, tenant_id, part.id):
+                    raise conflict(SWAP_NEEDS_EMPTY_LOTS)
+                moved = []
+
+            record(db, AuditAction.PART_TRACKING_CHANGED, tenant_id=tenant_id,
+                   actor_id=user_id, entity_type="part", entity_id=part.id,
+                   details={"article_number": part.article_number, "from": old, "to": new,
+                            "tracks_best_before": part.tracks_best_before, "lots": moved})
             commit(db)
             return _with_details(db, tenant_id, part.id)
         except Exception:

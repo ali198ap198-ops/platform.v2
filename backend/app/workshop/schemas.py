@@ -1,7 +1,7 @@
 
 import uuid
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
@@ -70,6 +70,60 @@ ArticleNumber = Annotated[
     StringConstraints(strip_whitespace=True, min_length=1, max_length=100),
     AfterValidator(_reject_forbidden_characters),
 ]
+
+
+def _reject_forbidden_characters_in_lot(value: str) -> str:
+    char = find_forbidden_character(value)
+    if char is not None:
+        raise ValueError(
+            "Batch or serial number must not contain tabs, line breaks, "
+            f"invisible characters or special spaces (found U+{ord(char):04X})"
+        )
+    return value
+
+
+# A batch or serial number as printed on the goods: the same rule as an
+# article number. Compared case-insensitively (stock_lots.normalized_number).
+LotNumber = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=100),
+    AfterValidator(_reject_forbidden_characters_in_lot),
+]
+
+Tracking = Literal["none", "batch", "serial"]
+
+
+class LotLine(BaseModel):
+    """A batch or serial number and how much of it a document moves."""
+
+    number: LotNumber
+    # Always 1 for a serial number.
+    quantity: Quantity = Decimal("1")
+    # As printed on the goods. Required for a new lot of a part that
+    # tracks best-before dates, when it is received or counted.
+    best_before: date | None = None
+
+
+# At most this many lots in one request.
+MAX_LOT_LINES = 500
+
+LotLines = Annotated[list[LotLine], Field(min_length=1, max_length=MAX_LOT_LINES)]
+
+LOTS_DO_NOT_ADD_UP = "The quantities of the batches or serial numbers must add up to the quantity"
+
+
+def check_lots_add_up(lots: list[LotLine] | None, quantity: Decimal) -> None:
+    if lots is not None and sum((line.quantity for line in lots), Decimal("0")) != quantity:
+        raise ValueError(LOTS_DO_NOT_ADD_UP)
+
+
+class DocumentLot(BaseModel):
+    """A lot moved by a document, and how much of it (positive)."""
+
+    lot_id: uuid.UUID
+    number: str
+    best_before: date | None
+    quantity: QuantityOut
 
 
 # -------------------------
@@ -177,6 +231,8 @@ class WorkOrderLine(BaseModel):
     quantity: QuantityOut
     unit_price: Decimal
     amount: Decimal
+    # Batches and serial numbers on the order, net of returns.
+    lots: list[DocumentLot] = []
 
 
 class MachineHistoryEntry(BaseModel):
@@ -210,6 +266,14 @@ class PartReturnCreate(BaseModel):
     # Where the material is put back. Default: the user's vehicle, else
     # the part's default location, else the company's.
     location_id: uuid.UUID | None = None
+    # The batches or serial numbers returned, of those on the work order.
+    # May be left out when the order holds the part from one lot only.
+    lots: LotLines | None = None
+
+    @model_validator(mode="after")
+    def check_lots(self):
+        check_lots_add_up(self.lots, self.quantity)
+        return self
 
 
 class PartReturnResponse(BaseModel):
@@ -221,6 +285,7 @@ class PartReturnResponse(BaseModel):
     user_id: uuid.UUID
     quantity: QuantityOut
     location_id: uuid.UUID
+    lots: list[DocumentLot] = []
     created_at: datetime
 
 
@@ -246,6 +311,32 @@ class PartCreate(BaseModel):
     # Where the part is kept and the initial stock is put. Default: the
     # company's default location.
     default_location_id: uuid.UUID | None = None
+    # Batch or serial numbers on every movement. The stock of a tracked
+    # part is entered with receipts (which name the lots), not here.
+    tracking: Tracking = "none"
+    tracks_best_before: bool = False
+
+    @model_validator(mode="after")
+    def check_tracking(self):
+        check_tracking_rules(self.tracking, self.tracks_best_before, self.whole_units)
+        if self.tracking != "none" and self.initial_stock:
+            raise ValueError(TRACKED_INITIAL_STOCK)
+        return self
+
+
+TRACKED_INITIAL_STOCK = (
+    "The stock of a part with batch or serial numbers is entered with a "
+    "receipt that names them"
+)
+BEST_BEFORE_NEEDS_TRACKING = "Best-before dates need batch or serial numbers"
+SERIAL_NEEDS_WHOLE_UNITS = "A part with serial numbers is counted in whole units"
+
+
+def check_tracking_rules(tracking: str, tracks_best_before: bool, whole_units: bool) -> None:
+    if tracks_best_before and tracking == "none":
+        raise ValueError(BEST_BEFORE_NEEDS_TRACKING)
+    if tracking == "serial" and not whole_units:
+        raise ValueError(SERIAL_NEEDS_WHOLE_UNITS)
 
 
 class PartUpdate(BaseModel):
@@ -260,6 +351,37 @@ class PartUpdate(BaseModel):
     purchase_price: Price | None = None
     min_level: QuantityOrZero | None = None
     default_location_id: uuid.UUID | None = None
+    # Only for a part with batch or serial numbers.
+    tracks_best_before: bool | None = None
+
+
+class LocatedLotLine(LotLine):
+    """A lot at a location, when a part's stock is put into lots."""
+
+    location_id: uuid.UUID
+
+
+class PartTrackingChange(BaseModel):
+    """Change how a part is traced.
+
+    From no tracking to batch or serial numbers, `lots` names the lots of
+    the stock at every location that holds some: at each location they
+    must add up to its balance. Back to no tracking, the lots are merged
+    and `lots` is left out. Between batch and serial numbers, the part
+    must have no stock in lots.
+    """
+
+    tracking: Tracking
+    tracks_best_before: bool = False
+    lots: Annotated[list[LocatedLotLine], Field(max_length=5000)] = []
+
+    @model_validator(mode="after")
+    def check_rules(self):
+        if self.tracks_best_before and self.tracking == "none":
+            raise ValueError(BEST_BEFORE_NEEDS_TRACKING)
+        if self.tracking == "none" and self.lots:
+            raise ValueError("Lots are only given when the part gets batch or serial numbers")
+        return self
 
 
 # A barcode as scanned or typed: trimmed, the same characters as an
@@ -358,6 +480,10 @@ class PartResponse(BaseModel):
     # that are active on this part again.
     aliases: list[str] = []
     retired_numbers: list[RetiredPartNumber] = []
+    tracking: Tracking = "none"
+    tracks_best_before: bool = False
+    # The first best-before date among the part's lots in stock.
+    earliest_best_before: date | None = None
 
 
 class PartNumberResponse(BaseModel):
@@ -400,6 +526,14 @@ class PartWithdrawalCreate(BaseModel):
     # Where the material is taken from. Default: the user's vehicle, else
     # the part's default location, else the company's.
     location_id: uuid.UUID | None = None
+    # Batches or serial numbers taken. Serial numbers must be given; for
+    # batches, left out, the lots that expire first are taken (FEFO).
+    lots: LotLines | None = None
+
+    @model_validator(mode="after")
+    def check_lots(self):
+        check_lots_add_up(self.lots, self.quantity)
+        return self
 
 
 class PartWithdrawalResponse(BaseModel):
@@ -414,6 +548,7 @@ class PartWithdrawalResponse(BaseModel):
     # Part of `quantity` not covered by the location's recorded stock (the
     # location is flagged for a count).
     shortfall: QuantityOut = Decimal("0")
+    lots: list[DocumentLot] = []
     created_at: datetime
 
 
@@ -443,6 +578,14 @@ class StockReceiptCreate(BaseModel):
     # Where the goods are put. Default: the part's default location, else
     # the company's.
     location_id: uuid.UUID | None = None
+    # Required for a part with batch or serial numbers: every lot
+    # received, with its best-before date if the part tracks them.
+    lots: LotLines | None = None
+
+    @model_validator(mode="after")
+    def check_lots(self):
+        check_lots_add_up(self.lots, self.quantity)
+        return self
 
 
 class StockReceiptResponse(BaseModel):
@@ -455,6 +598,7 @@ class StockReceiptResponse(BaseModel):
     reference: str | None
     work_order_id: uuid.UUID | None = None
     location_id: uuid.UUID
+    lots: list[DocumentLot] = []
     created_at: datetime
 
 
@@ -478,6 +622,11 @@ class ReconciliationCreate(BaseModel):
     # The counted location. Default: the part's default location, else
     # the company's.
     location_id: uuid.UUID | None = None
+    # For a part with batch or serial numbers, the counted lot (required):
+    # the count is then of that lot at the location. A lot the system does
+    # not know is created; best_before is its date.
+    lot_number: LotNumber | None = None
+    best_before: date | None = None
 
 
 class ReconciliationReview(BaseModel):
@@ -490,6 +639,9 @@ class ReconciliationResponse(BaseModel):
     id: uuid.UUID
     part_id: uuid.UUID
     location_id: uuid.UUID
+    lot_id: uuid.UUID | None = None
+    lot_number: str | None = None
+    lot_best_before: date | None = None
     expected_quantity: QuantityOut
     actual_quantity: QuantityOut
     status: str
@@ -591,11 +743,14 @@ class StockTransferCreate(BaseModel):
     from_location_id: uuid.UUID
     to_location_id: uuid.UUID
     quantity: Quantity
+    # Batches or serial numbers moved, as for a withdrawal.
+    lots: LotLines | None = None
 
     @model_validator(mode="after")
     def check_locations(self):
         if self.from_location_id == self.to_location_id:
             raise ValueError("Choose two different locations")
+        check_lots_add_up(self.lots, self.quantity)
         return self
 
 
@@ -608,6 +763,7 @@ class StockTransferResponse(BaseModel):
     to_location_id: uuid.UUID
     quantity: QuantityOut
     user_id: uuid.UUID
+    lots: list[DocumentLot] = []
     created_at: datetime
 
 
@@ -630,4 +786,41 @@ class StockMovementResponse(BaseModel):
     return_id: uuid.UUID | None
     transfer_id: uuid.UUID | None
     reconciliation_id: uuid.UUID | None
+    tracking_change_id: uuid.UUID | None = None
+    lot_id: uuid.UUID | None = None
+    lot_number: str | None = None
+    # The work order of a withdrawal or a return.
+    work_order_id: uuid.UUID | None = None
     created_at: datetime
+
+
+# -------------------------
+# Batches and serial numbers
+# -------------------------
+
+class LotLocationBalance(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    location_id: uuid.UUID
+    location_code: str
+    quantity: QuantityOut
+
+
+class StockLotResponse(BaseModel):
+    id: uuid.UUID
+    part_id: uuid.UUID
+    article_number: str
+    part_name: str
+    number: str
+    best_before: date | None
+    created_at: datetime
+    # Over all locations.
+    quantity: QuantityOut
+    # Locations where the lot's stock is not zero.
+    balances: list[LotLocationBalance]
+
+
+class StockLotUpdate(BaseModel):
+    """Correct a lot's best-before date (null: not known)."""
+
+    best_before: date | None

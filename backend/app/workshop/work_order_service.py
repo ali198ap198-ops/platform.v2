@@ -29,8 +29,8 @@ from app.workshop.common import (
     not_found,
     now,
 )
-from app.workshop.models import CustomerDB, MachineDB, PartDB, WorkOrderDB
-from app.workshop.stock_service import net_quantities
+from app.workshop.models import CustomerDB, MachineDB, PartDB, StockLotDB, WorkOrderDB
+from app.workshop.stock_service import net_lot_quantities, net_quantities
 
 
 WORK_ORDER_EXISTS = "Work order already exists"
@@ -350,6 +350,17 @@ class WorkOrderService:
                 select(PartDB).where(PartDB.tenant_id == tenant_id, PartDB.id.in_(list(net)))
             )
         } if net else {}
+        lot_net = {key: quantity for key, quantity in net_lot_quantities(db, tenant_id, work_order.id).items()
+                   if quantity > 0}
+        lots_by_id = {
+            lot.id: lot
+            for lot in db.scalars(
+                select(StockLotDB).where(
+                    StockLotDB.tenant_id == tenant_id,
+                    StockLotDB.id.in_([lot_id for _, lot_id in lot_net]),
+                )
+            )
+        } if lot_net else {}
         lines = []
         for part_id, quantity in net.items():
             part = parts.get(part_id)
@@ -367,6 +378,19 @@ class WorkOrderService:
                 # Litres and metres have three decimals; amounts are
                 # rounded to whole öre, halves up, as on an invoice.
                 "amount": (price * quantity).quantize(Decimal("0.01"), ROUND_HALF_UP),
+                "lots": sorted(
+                    (
+                        {
+                            "lot_id": lot_id,
+                            "number": lots_by_id[lot_id].number,
+                            "best_before": lots_by_id[lot_id].best_before,
+                            "quantity": lot_quantity,
+                        }
+                        for (line_part, lot_id), lot_quantity in lot_net.items()
+                        if line_part == part.id
+                    ),
+                    key=lambda lot: lot["number"],
+                ),
             })
         lines.sort(key=lambda line: line["name"].lower())
 

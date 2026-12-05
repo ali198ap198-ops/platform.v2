@@ -3,6 +3,7 @@ import type { Part } from "./types";
 import { buildPartSearchIndex, partForEnter, searchParts } from "./partSearch";
 import { formatDateTime } from "./utils";
 import { formatQuantity } from "./quantities";
+import { parseGs1, partForGs1, type Gs1 } from "./gs1";
 
 const MAX_RESULTS = 8;
 
@@ -12,6 +13,9 @@ type PartPickerProps = {
   onSelect: (part: Part | null) => void;
   inputRef?: Ref<HTMLInputElement>;
   disabled?: boolean;
+  // A scanned GS1 code (GTIN with batch, serial number or date): called
+  // after onSelect with what the code says, and the units one scan means.
+  onGs1?: (part: Part, gs1: Gs1, quantity: number) => void;
 };
 
 // Search by article number, active alias or name; Enter selects the part
@@ -25,6 +29,7 @@ function PartPicker({
   onSelect,
   inputRef,
   disabled = false,
+  onGs1,
 }: PartPickerProps) {
   const [query, setQuery] = useState("");
 
@@ -82,6 +87,13 @@ function PartPicker({
         onKeyDown={(event) => {
           if (event.key === "Enter") {
             event.preventDefault();
+            const gs1 = onGs1 ? parseGs1(query) : null;
+            const scanned = gs1 ? partForGs1(parts, gs1) : null;
+            if (gs1 && scanned) {
+              choose(scanned.part);
+              onGs1?.(scanned.part, gs1, scanned.quantity);
+              return;
+            }
             const match = partForEnter(result);
             if (match) choose(match.part);
           }

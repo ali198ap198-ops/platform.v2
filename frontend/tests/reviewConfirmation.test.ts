@@ -50,6 +50,21 @@ describe("isStaleReconciliation", () => {
   it("is not stale when the part is unknown (the backend still decides)", () => {
     assert.equal(isStaleReconciliation(pending, undefined), false);
   });
+
+  it("leaves a count of one batch to the backend", () => {
+    assert.equal(isStaleReconciliation({ ...pending, lot_id: "lot-1" }, stock(8)), false);
+  });
+});
+
+describe("a count of one batch or serial number", () => {
+  it("names the lot in the confirmation", () => {
+    const item = { ...pending, lot_number: "DOT4-2611" };
+    assert.match(reviewConfirmationText(item, stock(10), "approved"), /^Godkänn avstämningen för A-1 batch DOT4-2611\?/);
+    assert.match(
+      reviewConfirmationText(item, { ...stock(10), tracking: "serial" as const }, "rejected"),
+      /^Avslå avstämningen för A-1 serienummer DOT4-2611\?/,
+    );
+  });
 });
 
 describe("canApproveReconciliation", () => {

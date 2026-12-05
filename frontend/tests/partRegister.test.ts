@@ -168,8 +168,24 @@ describe("the part form", () => {
       purchase_price: null,
       min_level: 50,
       default_location_id: null,
+      tracking: "none",
+      tracks_best_before: false,
     });
     assert.equal(partCreate({ ...draft, locationId: "loc-14b" }, "40-0599", "1")?.default_location_id, "loc-14b");
+  });
+
+  it("creates a part with batch or serial numbers without stock", () => {
+    const draft = { ...EMPTY_DRAFT, name: "Bromsvätska", tracking: "batch" as const, bestBefore: true };
+    const request = partCreate(draft, "20-1001", "0");
+    assert.equal(request?.tracking, "batch");
+    assert.equal(request?.tracks_best_before, true);
+    assert.equal(partCreate(draft, "20-1001", "5"), null);
+    // Best-before dates only with lots.
+    assert.equal(partCreate({ ...draft, tracking: "none" }, "20-1001", "0")?.tracks_best_before, false);
+    // Serial numbers are whole units.
+    const serial = { ...draft, tracking: "serial" as const, decimals: true };
+    assert.equal(partCreate(serial, "60-3100", "0"), null);
+    assert.ok(draftProblems(serial).includes("En artikel med serienummer räknas i hela enheter."));
   });
 
   it("refuses decimals for parts counted in whole units", () => {
@@ -205,6 +221,15 @@ describe("the part form", () => {
     assert.deepEqual(partUpdate(current, { ...draftFromPart(current), locationId: "" }), {
       default_location_id: null,
     });
+  });
+
+  it("changes best-before dates only for a part with lots", () => {
+    const untracked = part();
+    assert.equal(partUpdate(untracked, { ...draftFromPart(untracked), bestBefore: true }), null);
+    const batch = part({ tracking: "batch", tracks_best_before: false });
+    assert.deepEqual(partUpdate(batch, { ...draftFromPart(batch), bestBefore: true }), { tracks_best_before: true });
+    // The tracking itself is changed on its own (POST /parts/{id}/tracking).
+    assert.equal(partUpdate(batch, { ...draftFromPart(batch), tracking: "serial" }), null);
   });
 });
 

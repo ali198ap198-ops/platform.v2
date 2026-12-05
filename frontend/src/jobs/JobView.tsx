@@ -1,7 +1,11 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Check, ChevronLeft, Copy, MapPin, Mic, Minus, Pause, Phone, Play, Plus, RotateCcw } from "lucide-react";
 import { workshopErrorMessage } from "../workshop/messages";
-import type { ApiRequest, PartWithdrawal, StockLocation, WorkshopUser } from "../workshop/types";
+import type { ApiRequest, LotLine, PartWithdrawal, StockLocation, WorkshopUser } from "../workshop/types";
+import { ApiError } from "../api";
+import { formatLots, lotsToReturn, trackingOf } from "../workshop/lots";
+import type { Gs1 } from "../workshop/gs1";
+import LotPrompt, { type LotQuestion } from "./LotPrompt";
 import { KIND_LABELS, balanceAt, locationForTaking, locationLabel, vehicleOf } from "../workshop/locations";
 import { can, worksInTheField } from "../roles";
 import PartAdder from "./PartAdder";
@@ -74,6 +78,8 @@ function JobView({
   const [now, setNow] = useState(() => Date.now());
   const [listening, setListening] = useState(false);
   const [hoursInput, setHoursInput] = useState("");
+  // Which serial numbers (or which batch) the technician takes.
+  const [lotQuestion, setLotQuestion] = useState<LotQuestion | null>(null);
   const recognition = useRef<SpeechRecognitionLike | null>(null);
   const saveTimer = useRef<number | undefined>(undefined);
   const startedOnce = useRef(false);
@@ -236,24 +242,62 @@ function JobView({
   };
   const van = vehicleOf(locations, currentUser.id);
 
-  // No location is sent: the backend takes it from the van or the shelf.
-  const withdraw = (part: StockPart, quantity = 1) =>
+  // No location is sent: the backend takes it from the van or the shelf,
+  // and batches first expired first. Serial numbers are asked for (unless
+  // a GS1 code named one); a batch only when none can be picked there.
+  const takeLots = (part: StockPart, quantity: number, lots: LotLine[] | null) =>
     act(
-      () =>
-        apiRequest("/workshop/withdrawals", {
-          method: "POST",
-          body: JSON.stringify({ part_id: part.id, work_order_id: job.id, quantity }),
-        }),
+      async () => {
+        try {
+          return await apiRequest("/workshop/withdrawals", {
+            method: "POST",
+            body: JSON.stringify({ part_id: part.id, work_order_id: job.id, quantity, lots }),
+          });
+        } catch (err) {
+          // No batch within its best-before date where it is taken from.
+          const batchNeeded =
+            err instanceof ApiError &&
+            typeof err.detail === "string" &&
+            err.detail.startsWith("Give the batch number:");
+          if (batchNeeded && lots === null) {
+            setLotQuestion({
+              part,
+              quantity,
+              kind: "batch",
+              locationId: locationForTaking(locations, part, currentUser.id)?.id ?? null,
+            });
+          }
+          throw err;
+        }
+      },
       "Artikeln kunde inte läggas till.",
       (result) => {
         const taken = result as PartWithdrawal;
         const short = (taken.shortfall ?? 0) > 0;
+        const named = taken.lots && taken.lots.length > 0 ? ` (${formatLots(taken.lots, trackingOf(part))})` : "";
+        setLotQuestion(null);
         return (
-          `${formatQuantity(quantity, part.unit)} ${part.name} tillagd från ${placeName(taken.location_id)}` +
+          `${formatQuantity(quantity, part.unit)} ${part.name}${named} tillagd från ${placeName(taken.location_id)}` +
           (short ? ". Saldot där räckte inte, platsen är flaggad för inventering." : ".")
         );
       },
     );
+
+  const withdraw = (part: StockPart, quantity = 1, gs1?: Gs1) => {
+    const tracking = trackingOf(part);
+    if (tracking === "serial") {
+      if (gs1?.serial) return takeLots(part, 1, [{ number: gs1.serial, quantity: 1 }]);
+      setLotQuestion({
+        part,
+        quantity,
+        kind: "serial",
+        locationId: locationForTaking(locations, part, currentUser.id)?.id ?? null,
+      });
+      return Promise.resolve();
+    }
+    const lots = tracking === "batch" && gs1?.batch ? [{ number: gs1.batch, quantity }] : null;
+    return takeLots(part, quantity, lots);
+  };
 
   const wholeUnits = (line: JobLine) =>
     parts.find((part) => part.id === line.part_id)?.whole_units ?? true;
@@ -263,16 +307,22 @@ function JobView({
     const difference = roundQuantity(total - line.quantity);
     const part = parts.find((p) => p.id === line.part_id);
     if (difference > 0 && part) return withdraw(part, difference);
-    if (difference < 0) return giveBack(line.part_id, -difference);
+    if (difference < 0) return giveBack(line, -difference);
     return Promise.resolve();
   };
 
-  const giveBack = (partId: string, quantity: number) =>
+  // Batches and serial numbers go back as they came onto the order.
+  const giveBack = (line: JobLine, quantity: number) =>
     act(
       () =>
         apiRequest("/workshop/returns", {
           method: "POST",
-          body: JSON.stringify({ part_id: partId, work_order_id: job.id, quantity }),
+          body: JSON.stringify({
+            part_id: line.part_id,
+            work_order_id: job.id,
+            quantity,
+            lots: line.lots && line.lots.length > 0 ? lotsToReturn(line.lots, quantity) : null,
+          }),
         }),
       "Artikeln kunde inte tas bort.",
     );
@@ -408,6 +458,16 @@ function JobView({
               {van ? `Material tas från ${van.name}.` : "Material tas från artikelns hylla i lagret."}
             </p>
             <PartAdder parts={parts} onPick={withdraw} busy={busy} where={takenFrom} />
+            {lotQuestion && (
+              <LotPrompt
+                key={`${lotQuestion.part.id}-${lotQuestion.kind}`}
+                question={lotQuestion}
+                apiRequest={apiRequest}
+                busy={busy}
+                onTake={(lots, quantity) => void takeLots(lotQuestion.part, quantity, lots)}
+                onCancel={() => setLotQuestion(null)}
+              />
+            )}
           </>
         )}
         {detail.lines.length === 0 ? (
@@ -422,6 +482,14 @@ function JobView({
                     {line.article_number}
                     {line.location ? ` · hylla ${line.location}` : ""} · {formatMoney(line.unit_price)}/{line.unit}
                   </small>
+                  {line.lots && line.lots.length > 0 && (
+                    <small className="line-lots">
+                      {formatLots(
+                        line.lots,
+                        trackingOf(parts.find((part) => part.id === line.part_id)),
+                      )}
+                    </small>
+                  )}
                 </div>
                 <div className="line-qty">
                   {mayWork && !wholeUnits(line) ? (
@@ -429,7 +497,7 @@ function JobView({
                   ) : mayWork ? (
                     <>
                       <button type="button" className="icon-button" aria-label="Ta bort en" disabled={busy}
-                        onClick={() => giveBack(line.part_id, 1)}>
+                        onClick={() => giveBack(line, 1)}>
                         <Minus size={18} />
                       </button>
                       <span>{line.quantity}</span>

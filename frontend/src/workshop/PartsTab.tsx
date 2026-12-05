@@ -11,6 +11,8 @@ import { formatMoney } from "../jobs/jobLogic";
 import LocationSelect from "./LocationSelect";
 import type { LoadMovements } from "./StockHistory";
 import { defaultLocation, locationLabel } from "./locations";
+import { TRACKING_LABELS, bestBeforeText, expiryState, todayIso } from "./lots";
+import type { Tracking } from "./types";
 
 // Rendering tens of thousands of table rows would be slow; only the first
 // matches are shown and the user is asked to narrow the search.
@@ -57,11 +59,13 @@ function PartsTab({
   const [success, setSuccess] = useState("");
 
   const unitInfo = { unit: draft.unit.trim() || "st", whole_units: !draft.decimals };
-  const request = partCreate(draft, articleNumber, initialStock);
+  const tracked = draft.tracking !== "none";
+  const request = partCreate(draft, articleNumber, tracked ? "0" : initialStock);
   const problems = [
     ...(draft.name || articleNumber ? draftProblems(draft) : []),
-    quantityProblem(initialStock, unitInfo, true),
+    tracked ? "" : quantityProblem(initialStock, unitInfo, true),
   ].filter(Boolean);
+  const today = todayIso();
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -77,8 +81,11 @@ function PartsTab({
         ? locationsById.get(request.default_location_id)
         : defaultLocation(locations);
       setSuccess(
-        `Artikel ${request.article_number} skapades med saldo ${formatQuantity(request.initial_stock, request.unit)}` +
-          (place ? ` på ${locationLabel(place)}.` : "."),
+        request.tracking !== "none"
+          ? `Artikel ${request.article_number} skapades. Saldot läggs in med en inleverans som anger ` +
+              (request.tracking === "serial" ? "serienumren." : "batchnumret.")
+          : `Artikel ${request.article_number} skapades med saldo ${formatQuantity(request.initial_stock, request.unit)}` +
+              (place ? ` på ${locationLabel(place)}.` : "."),
       );
       setArticleNumber("");
       setDraft(EMPTY_DRAFT);
@@ -173,14 +180,50 @@ function PartsTab({
             </label>
 
             <label>
-              Startsaldo ({unitInfo.unit})
-              <input
+              Spårning
+              <select
                 className="user-role-select"
-                inputMode="decimal"
-                value={initialStock}
-                onChange={(event) => setInitialStock(event.target.value)}
-              />
+                value={draft.tracking}
+                onChange={(event) => {
+                  const tracking = event.target.value as Tracking;
+                  setDraft({ ...draft, tracking, bestBefore: tracking === "none" ? false : draft.bestBefore });
+                }}
+              >
+                {(Object.keys(TRACKING_LABELS) as Tracking[]).map((tracking) => (
+                  <option key={tracking} value={tracking}>
+                    {TRACKING_LABELS[tracking]}
+                  </option>
+                ))}
+              </select>
             </label>
+
+            {tracked && (
+              <label className="checkbox-label">
+                <input
+                  type="checkbox"
+                  checked={draft.bestBefore}
+                  onChange={(event) => setDraft({ ...draft, bestBefore: event.target.checked })}
+                />
+                Bäst före-datum krävs vid inleverans
+              </label>
+            )}
+
+            {tracked ? (
+              <p className="part-picker-hint">
+                Startsaldo anges inte: saldot läggs in med en inleverans som anger{" "}
+                {draft.tracking === "serial" ? "serienumren" : "batchnumret"}.
+              </p>
+            ) : (
+              <label>
+                Startsaldo ({unitInfo.unit})
+                <input
+                  className="user-role-select"
+                  inputMode="decimal"
+                  value={initialStock}
+                  onChange={(event) => setInitialStock(event.target.value)}
+                />
+              </label>
+            )}
 
             <label>
               Försäljningspris (kr, exkl. moms)
@@ -386,6 +429,21 @@ function PartsTab({
                         </span>
                       )}
                       {part.needs_count && <span className="part-number-badge warn">Behöver räknas</span>}
+                      {(part.tracking ?? "none") !== "none" && (
+                        <span className="part-number-badge">{TRACKING_LABELS[part.tracking ?? "none"]}</span>
+                      )}
+                      {part.earliest_best_before &&
+                        expiryState(part.earliest_best_before, today) !== "ok" && (
+                          <span
+                            className={`part-number-badge ${
+                              expiryState(part.earliest_best_before, today) === "expired" ? "danger" : "warn"
+                            }`}
+                          >
+                            {expiryState(part.earliest_best_before, today) === "expired"
+                              ? `Utgången batch (${part.earliest_best_before})`
+                              : `Snart ${bestBeforeText(part.earliest_best_before, today)}`}
+                          </span>
+                        )}
                     </td>
                     <td>
                       {formatMoney(part.unit_price)}/{part.unit}

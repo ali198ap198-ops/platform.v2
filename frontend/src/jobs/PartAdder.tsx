@@ -4,6 +4,7 @@ import { ScanBarcode } from "lucide-react";
 const BarcodeScanner = lazy(() => import("./BarcodeScanner"));
 import { findParts, formatMoney, partForCode, type CodeMatch } from "./jobLogic";
 import { formatQuantity, parseQuantity, quantityProblem } from "../workshop/quantities";
+import { parseGs1, partForGs1, type Gs1 } from "../workshop/gs1";
 import type { StockPart } from "./types";
 
 // A package barcode (or any code with a factor other than one) means a
@@ -26,7 +27,8 @@ function stockText(part: StockPart, source: { label: string; quantity: number } 
 
 type Props = {
   parts: StockPart[];
-  onPick: (part: StockPart, quantity: number) => void;
+  // `gs1`: a scanned GS1 code, which can name the batch or serial number.
+  onPick: (part: StockPart, quantity: number, gs1?: Gs1) => void;
   placeholder?: string;
   busy?: boolean;
   // Where the part would be taken from and the stock there, shown in the
@@ -45,25 +47,44 @@ function PartAdder({ parts, onPick, placeholder, busy, where }: Props) {
   // A part sold in decimals, waiting for its amount.
   const [measuring, setMeasuring] = useState<StockPart | null>(null);
   const [amount, setAmount] = useState("");
+  // The GS1 code that found the part being measured, if any.
+  const [measuringGs1, setMeasuringGs1] = useState<Gs1 | undefined>(undefined);
   const hits = findParts(parts, query);
 
   const choose = useCallback(
-    (part: StockPart, quantity?: number) => {
+    (part: StockPart, quantity?: number, gs1?: Gs1) => {
       setQuery("");
       setNotice("");
       if (quantity === undefined && !part.whole_units) {
         setMeasuring(part);
+        setMeasuringGs1(gs1);
         setAmount("");
         return;
       }
-      onPick(part, quantity ?? 1);
+      onPick(part, quantity ?? 1, gs1);
     },
     [onPick],
+  );
+
+  // A GS1 code (GTIN with batch, serial number or date, as on medicine,
+  // fluids and spare parts): the part by its GTIN, the amount from the
+  // code's count or the package. True when it was one.
+  const chooseGs1 = useCallback(
+    (code: string) => {
+      const gs1 = parseGs1(code);
+      const match = gs1 ? partForGs1(parts, gs1) : null;
+      if (!gs1 || !match) return false;
+      const quantity = gs1.serial ? 1 : (gs1.count ?? (match.quantity !== 1 ? match.quantity : undefined));
+      choose(match.part, quantity, gs1);
+      return true;
+    },
+    [parts, choose],
   );
 
   const handleCode = useCallback(
     (code: string) => {
       setScanning(false);
+      if (chooseGs1(code)) return;
       const match = partForCode(parts, code);
       if (match) {
         choose(match.part, fixedQuantity(match));
@@ -72,7 +93,7 @@ function PartAdder({ parts, onPick, placeholder, busy, where }: Props) {
         setNotice(`Koden ${code} finns inte bland artiklarna.`);
       }
     },
-    [parts, choose],
+    [parts, choose, chooseGs1],
   );
   const closeScanner = useCallback(() => setScanning(false), []);
 
@@ -90,6 +111,7 @@ function PartAdder({ parts, onPick, placeholder, busy, where }: Props) {
           onKeyDown={(event) => {
             if (event.key !== "Enter") return;
             event.preventDefault();
+            if (chooseGs1(query)) return;
             const match = partForCode(parts, query);
             if (match) choose(match.part, fixedQuantity(match));
             else if (hits.length === 1) choose(hits[0]);
@@ -117,7 +139,7 @@ function PartAdder({ parts, onPick, placeholder, busy, where }: Props) {
             event.preventDefault();
             if (amountValue === null) return;
             setMeasuring(null);
-            onPick(measuring, amountValue);
+            onPick(measuring, amountValue, measuringGs1);
           }}
         >
           <label>

@@ -742,3 +742,53 @@
   padding: 0 10px;
   font-size: 14px;
 }
+
+/* Which serial numbers or batch the technician takes */
+
+.lot-prompt > strong {
+  font-size: 17px;
+}
+
+.lot-prompt input {
+  padding: 8px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 18px;
+}
+
+.lot-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lot-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: white;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.lot-choice small {
+  color: var(--job-muted);
+}
+
+.lot-choice.picked {
+  border-color: var(--job-accent);
+  background: #dbeafe;
+}
+
+.lot-choice.expired small {
+  color: #b91c1c;
+}
+
+.line-name .line-lots {
+  color: #334155;
+}
