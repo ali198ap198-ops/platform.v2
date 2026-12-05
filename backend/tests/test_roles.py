@@ -1,0 +1,233 @@
+"""Which tenant role may call which workshop endpoint.
+
+Each case is called once per role. An allowed role must get past the
+permission check (any status but 403); every other role must get 403.
+"""
+
+import uuid
+
+import pytest
+
+from conftest import TestingSessionLocal
+
+from app.security.permissions import (
+    ROLE_PERMISSIONS,
+    TENANT_MANAGED_ROLES,
+    Permission,
+    UserRole,
+    has_permission,
+)
+
+from test_workshop import act_as, create_tenant, create_user
+
+
+ADMIN = UserRole.CUSTOMER_ADMIN
+OFFICE = UserRole.OFFICE
+WAREHOUSE = UserRole.WAREHOUSE
+TECH = UserRole.TECHNICIAN
+VIEWER = UserRole.VIEWER
+TENANT_ROLES = [ADMIN, OFFICE, WAREHOUSE, TECH, VIEWER]
+
+
+@pytest.fixture
+def shop(client):
+    with TestingSessionLocal() as db:
+        tenant_id = create_tenant(db).id
+        users = {role: create_user(db, tenant_id, role=role.value).id for role in TENANT_ROLES}
+
+    def as_(role):
+        act_as(client, role, tenant_id, users[role])
+        return client
+
+    customer = as_(ADMIN).post("/workshop/customers", json={"name": "Kund AB"}).json()
+    machine = as_(ADMIN).post("/workshop/machines", json={
+        "machine_number": "MK-1", "model": "Volvo", "customer_id": customer["id"],
+    }).json()
+    part = as_(ADMIN).post("/workshop/parts", json={
+        "article_number": "P-1", "name": "Filter", "initial_stock": 50,
+    }).json()
+    count = as_(ADMIN).post("/workshop/reconciliations", json={
+        "part_id": part["id"], "actual_quantity": 50,
+    }).json()
+
+    def new_order():
+        return as_(ADMIN).post("/workshop/work-orders", json={
+            "description": "Service", "machine_id": machine["id"],
+        }).json()
+
+    return {
+        "as_": as_, "users": users, "customer": customer, "machine": machine,
+        "part": part, "count": count, "new_order": new_order,
+    }
+
+
+def _call(shop, role, method, path, body=None, headers=None):
+    client = shop["as_"](role)
+    if method == "get":
+        return client.get(path, headers=headers)
+    return getattr(client, method)(path, json=body, headers=headers)
+
+
+CASES = {
+    "create work order": (
+        {ADMIN, OFFICE},
+        lambda s: ("post", "/workshop/work-orders", {"description": "Nytt jobb"}),
+    ),
+    "assign work order": (
+        {ADMIN, OFFICE},
+        lambda s: ("patch", f"/workshop/work-orders/{s['new_order']()['id']}",
+                   {"assigned_to": str(s["users"][TECH])}),
+    ),
+    "write work text": (
+        {ADMIN, OFFICE, WAREHOUSE, TECH},
+        lambda s: ("patch", f"/workshop/work-orders/{s['new_order']()['id']}",
+                   {"work_text": "Bytt filter"}),
+    ),
+    "start the clock": (
+        {ADMIN, WAREHOUSE, TECH},
+        lambda s: ("post", f"/workshop/work-orders/{s['new_order']()['id']}/start", None),
+    ),
+    "withdraw material": (
+        {ADMIN, WAREHOUSE, TECH},
+        lambda s: ("post", "/workshop/withdrawals",
+                   {"part_id": s["part"]["id"], "work_order_id": s["new_order"]()["id"],
+                    "quantity": 1}),
+    ),
+    "mark invoiced": (
+        {ADMIN, OFFICE},
+        lambda s: ("post", f"/workshop/work-orders/{s['new_order']()['id']}/invoiced", None),
+    ),
+    "reopen": (
+        {ADMIN, OFFICE},
+        lambda s: ("post", f"/workshop/work-orders/{s['new_order']()['id']}/reopen", None),
+    ),
+    "create customer": (
+        {ADMIN, OFFICE},
+        lambda s: ("post", "/workshop/customers", {"name": f"Kund {uuid.uuid4().hex[:6]}"}),
+    ),
+    "create part": (
+        {ADMIN, WAREHOUSE},
+        lambda s: ("post", "/workshop/parts",
+                   {"article_number": uuid.uuid4().hex[:10], "name": "Del"}),
+    ),
+    "change part price": (
+        {ADMIN, WAREHOUSE},
+        lambda s: ("patch", f"/workshop/parts/{s['part']['id']}", {"unit_price": "99.00"}),
+    ),
+    "receive goods": (
+        {ADMIN, OFFICE, WAREHOUSE},
+        lambda s: ("post", "/workshop/receipts",
+                   {"part_id": s["part"]["id"], "quantity": 1},
+                   {"Idempotency-Key": str(uuid.uuid4())}),
+    ),
+    "register a count": (
+        {ADMIN, WAREHOUSE},
+        lambda s: ("post", "/workshop/reconciliations",
+                   {"part_id": s["part"]["id"], "actual_quantity": 3}),
+    ),
+    "review a count": (
+        {ADMIN},
+        lambda s: ("post", f"/workshop/reconciliations/{s['count']['id']}/review",
+                   {"decision": "rejected"}),
+    ),
+    "read work orders": (
+        set(TENANT_ROLES),
+        lambda s: ("get", "/workshop/work-orders", None),
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(CASES))
+@pytest.mark.parametrize("role", TENANT_ROLES, ids=lambda role: role.value)
+def test_role_may_or_may_not_call_endpoint(shop, case, role):
+    allowed, request = CASES[case]
+    method, path, body, *rest = request(shop)
+    headers = rest[0] if rest else None
+
+    response = _call(shop, role, method, path, body, headers)
+
+    if role in allowed:
+        assert response.status_code != 403, (case, role, response.text)
+    else:
+        assert response.status_code == 403, (case, role, response.status_code)
+
+
+def test_office_may_not_start_a_technicians_clock_but_may_reassign(shop):
+    order = shop["new_order"]()
+    as_ = shop["as_"]
+
+    assert as_(OFFICE).post(f"/workshop/work-orders/{order['id']}/start").status_code == 403
+    assigned = as_(OFFICE).patch(
+        f"/workshop/work-orders/{order['id']}",
+        json={"assigned_to": str(shop["users"][WAREHOUSE])},
+    )
+    assert assigned.status_code == 200
+
+
+def test_warehouse_worker_can_be_assigned_a_job(shop):
+    technicians = shop["as_"](OFFICE).get("/workshop/technicians").json()
+
+    assert {t["id"] for t in technicians} == {
+        str(shop["users"][role]) for role in (ADMIN, WAREHOUSE, TECH)
+    }
+
+
+def test_viewer_cannot_change_a_work_order_even_with_no_fields(shop):
+    order = shop["new_order"]()
+
+    response = shop["as_"](VIEWER).patch(f"/workshop/work-orders/{order['id']}", json={})
+
+    assert response.status_code == 403
+
+
+def test_customer_admin_holds_every_workshop_permission():
+    workshop = {
+        Permission.VIEW_DATA, Permission.WORK_ON_JOBS, Permission.MANAGE_WORK_ORDERS,
+        Permission.INVOICE, Permission.MANAGE_REGISTRY, Permission.MANAGE_PARTS,
+        Permission.RECEIVE_GOODS, Permission.COUNT_STOCK, Permission.APPROVE_COUNTS,
+    }
+    assert workshop <= ROLE_PERMISSIONS[ADMIN]
+
+
+def test_only_administrators_approve_stock_counts():
+    """Warehouse workers count; an administrator approves (segregation of duties)."""
+    holders = {role for role in UserRole if has_permission(role, Permission.APPROVE_COUNTS)}
+
+    assert holders == {UserRole.PLATFORM_ADMIN, ADMIN}
+
+
+def test_only_admins_manage_users():
+    holders = {role for role in UserRole if has_permission(role, Permission.MANAGE_USERS)}
+
+    assert holders == {UserRole.PLATFORM_ADMIN, ADMIN}
+
+
+def test_unknown_role_has_no_permissions():
+    assert not has_permission("superuser", Permission.VIEW_DATA)
+
+
+def test_customer_admin_can_create_the_new_roles_but_not_another_admin(client):
+    from app.security.dependencies import CurrentUser, get_current_user
+    from app.tenants.db_models import TenantDB
+
+    with TestingSessionLocal() as db:
+        tenant = TenantDB(id=uuid.uuid4(), name="Firma", slug=f"f-{uuid.uuid4().hex[:6]}")
+        db.add(tenant)
+        db.commit()
+        tenant_id = tenant.id
+
+    client.app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+        user_id=str(uuid.uuid4()), role=ADMIN, tenant_id=str(tenant_id),
+    )
+
+    for role in TENANT_MANAGED_ROLES:
+        created = client.post("/users", json={
+            "email": f"{role.value}@firma.se", "password": "Starkt-Lösen-2026", "role": role.value,
+        })
+        assert created.status_code == 200, created.text
+        assert created.json()["tenant_id"] == str(tenant_id)
+
+    refused = client.post("/users", json={
+        "email": "admin2@firma.se", "password": "Starkt-Lösen-2026", "role": ADMIN.value,
+    })
+    assert refused.status_code == 403

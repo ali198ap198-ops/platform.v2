@@ -1,7 +1,9 @@
 """User administration.
 
 Platform administrators manage every user. A customer administrator
-manages technicians and viewers in their own tenant only.
+manages office, warehouse, technician and viewer users in their own
+tenant only. Deactivating a user or setting a new password signs the
+user out everywhere.
 """
 
 from uuid import UUID
@@ -12,21 +14,22 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.security.dependencies import CurrentUser, get_current_user
 from app.security.models import UserDB
-from app.security.permissions import UserRole
+from app.security.permissions import TENANT_MANAGED_ROLES, UserRole
 from app.security.schemas import (
+    PasswordResetRequest,
+    password_problem,
     UserCreateRequest,
     UserResponse,
     UserRoleUpdateRequest,
     UserStatusUpdateRequest,
 )
+from app.security.session_service import session_service
 from app.security.user_service import user_service
 from app.tenants.db_models import TenantDB
 
 
 router = APIRouter(prefix="/users", tags=["Users"])
 
-# Roles a customer administrator may create and manage.
-CUSTOMER_MANAGED_ROLES = {UserRole.TECHNICIAN, UserRole.VIEWER}
 ADMIN_ROLES = {UserRole.PLATFORM_ADMIN, UserRole.CUSTOMER_ADMIN}
 
 
@@ -43,6 +46,14 @@ def _own_tenant(user: CurrentUser) -> UUID:
     if user.tenant_id is None:
         raise _forbidden("Du saknar en kopplad kundmiljö.")
     return UUID(user.tenant_id)
+
+
+def _require_managed(user: CurrentUser, target: UserDB) -> None:
+    """A customer administrator only manages the tenant roles below them."""
+    if user.role == UserRole.CUSTOMER_ADMIN and target.role not in {
+        role.value for role in TENANT_MANAGED_ROLES
+    }:
+        raise _forbidden("Du får inte ändra denna användare.")
 
 
 def _require_existing_tenant(db: Session, tenant_id: UUID) -> None:
@@ -87,7 +98,7 @@ def create_user(
             tenant_id = data.tenant_id
 
     elif user.role == UserRole.CUSTOMER_ADMIN:
-        if data.role not in CUSTOMER_MANAGED_ROLES:
+        if data.role not in TENANT_MANAGED_ROLES:
             raise _forbidden("Du får inte skapa denna användarroll.")
         # Always the admin's own tenant, whatever the request says.
         tenant_id = _own_tenant(user)
@@ -135,8 +146,9 @@ def update_user_role(
         raise _forbidden("Du får inte ändra din egen roll.")
 
     target = _target_user(db, user, user_id)
+    _require_managed(user, target)
 
-    if user.role == UserRole.CUSTOMER_ADMIN and data.role not in CUSTOMER_MANAGED_ROLES:
+    if user.role == UserRole.CUSTOMER_ADMIN and data.role not in TENANT_MANAGED_ROLES:
         raise _forbidden("Du får inte tilldela denna roll.")
 
     if user.role == UserRole.PLATFORM_ADMIN:
@@ -151,6 +163,7 @@ def update_user_role(
                 detail="Användaren måste tillhöra en kundmiljö.",
             )
 
+    # The role is read on every request, so it takes effect at once.
     return user_service.update_user_role(db=db, user=target, role=data.role)
 
 
@@ -168,9 +181,33 @@ def update_user_status(
 
     target = _target_user(db, user, user_id)
 
-    if user.role == UserRole.CUSTOMER_ADMIN and target.role not in {
-        role.value for role in CUSTOMER_MANAGED_ROLES
-    }:
-        raise _forbidden("Du får inte ändra status för denna användare.")
+    _require_managed(user, target)
 
+    if not data.is_active:
+        session_service.revoke_all(db, target.id)
     return user_service.update_user_status(db=db, user=target, is_active=data.is_active)
+
+
+@router.post("/{user_id}/password", status_code=204)
+def reset_user_password(
+    user_id: UUID,
+    data: PasswordResetRequest,
+    db: Session = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+):
+    """Set a new password for someone who has forgotten theirs. They are
+    signed out everywhere and sign in with the new password."""
+    _require_admin(user)
+
+    if str(user.user_id) == str(user_id):
+        raise _forbidden("Byt ditt eget lösenord under Mitt konto.")
+
+    target = _target_user(db, user, user_id)
+    _require_managed(user, target)
+
+    problem = password_problem(data.new_password, target.email)
+    if problem:
+        raise HTTPException(status_code=422, detail=problem)
+
+    session_service.revoke_all(db, target.id)
+    user_service.set_password(db=db, user=target, password=data.new_password)

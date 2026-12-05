@@ -1,15 +1,16 @@
 """Fill a development database with a demo workshop.
 
-Creates the company "Demoverkstad" with an office user, two technicians,
-customers, machine cards, parts with prices, shelves and barcodes, and a few
+Creates the company "Demoverkstad" with an administrator, an office user,
+a warehouse worker, two technicians, customers, machine cards, parts with prices, shelves and barcodes, and a few
 work orders, so the whole flow can be tried at once. All data is made up.
 
 Run after `alembic upgrade head`:
 
     python create_demo_data.py
 
-It refuses to run if the demo company already exists. For development and
-demos only: the passwords below are public.
+It refuses to run if the demo company already exists, and outside
+development (ENVIRONMENT must be development, the default): the passwords
+below are public.
 """
 
 from decimal import Decimal
@@ -34,7 +35,9 @@ SLUG = "demoverkstad"
 PASSWORD = "Demo1234!"
 
 USERS = [
-    ("kontor@demo.se", UserRole.CUSTOMER_ADMIN),
+    ("admin@demo.se", UserRole.CUSTOMER_ADMIN),
+    ("kontor@demo.se", UserRole.OFFICE),
+    ("lager@demo.se", UserRole.WAREHOUSE),
     ("patrik@demo.se", UserRole.TECHNICIAN),
     ("sara@demo.se", UserRole.TECHNICIAN),
 ]
@@ -77,6 +80,11 @@ ORDERS = [
 
 
 def main() -> None:
+    if settings.ENVIRONMENT != "development":
+        raise SystemExit(
+            f"Demodata skapas bara i utveckling (ENVIRONMENT=development), inte i {settings.ENVIRONMENT}."
+        )
+
     db = SessionLocal()
     try:
         if db.scalar(select(TenantDB).where(TenantDB.slug == SLUG)):

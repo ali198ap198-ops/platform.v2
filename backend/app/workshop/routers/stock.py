@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.workshop import schemas
-from app.workshop.dependencies import WorkshopActor, manager, viewer, worker
+from app.workshop.dependencies import WorkshopActor, goods_receiver, job_worker, viewer
 from app.workshop.stock_service import stock_service
 
 
@@ -20,7 +20,7 @@ router = APIRouter()
 def create_withdrawal(
     data: schemas.PartWithdrawalCreate,
     db: Session = Depends(get_db),
-    actor: WorkshopActor = Depends(worker),
+    actor: WorkshopActor = Depends(job_worker),
 ):
     return stock_service.create_withdrawal(
         db=db, tenant_id=actor.tenant_id, user_id=actor.user_id, data=data,
@@ -52,7 +52,7 @@ def create_receipt(
         ),
     ),
     db: Session = Depends(get_db),
-    actor: WorkshopActor = Depends(manager),
+    actor: WorkshopActor = Depends(goods_receiver),
 ):
     """Register a goods receipt, at most once per Idempotency-Key.
 
@@ -92,7 +92,7 @@ def get_receipts(
 def create_return(
     data: schemas.PartReturnCreate,
     db: Session = Depends(get_db),
-    actor: WorkshopActor = Depends(worker),
+    actor: WorkshopActor = Depends(job_worker),
 ):
     """Return unused material from a work order to stock."""
     return stock_service.create_return(db, actor.tenant_id, actor.user_id, data)

@@ -99,6 +99,10 @@ class UserService:
         db.refresh(user)
         return user
 
+    def set_password(self, db: Session, user: UserDB, password: str) -> None:
+        user.hashed_password = hash_password(password)
+        db.commit()
+
     def list_users(self, db: Session) -> list[UserDB]:
         return list(db.scalars(select(UserDB).order_by(UserDB.email)).all())
 

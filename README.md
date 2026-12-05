@@ -34,21 +34,24 @@ Utvecklarguide och regler finns i [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md), och pl
 - **Materialuttag** som alltid knyts till artikel, arbetsorder, användare och tidpunkt. Saldot minskas atomiskt och kan inte bli negativt. Det som saknades sparas som `shortfall` och artikeln flaggas för inventering. Material som inte gick åt lämnas tillbaka som en retur.
 - **Lageravstämning:**
   - det räknade antalet registreras tillsammans med det förväntade saldot och vem som räknade;
-  - en kundadministratör godkänner eller avslår efter en bekräftelse som visar nytt saldo och differens;
+  - en administratör godkänner eller avslår efter en bekräftelse som visar nytt saldo och differens;
   - ett godkännande justerar saldot spårbart, och granskare och tidpunkt sparas;
   - godkännande spärras om saldot har ändrats sedan räkningen.
 - **Spårbarhet:** varje inleverans, uttag, nummerändring, räkning och granskning visar vem som gjorde den och när. Alla roller ser e-postadressen, och den inloggade användaren visas som "Du".
-- **Behörigheter per roll:**
+- **Behörigheter per roll** (kontrolleras i backend för varje anrop, menyn visar bara det rollen får använda):
   - läsare (viewer) ser allt men ändrar inget;
   - tekniker (technician) tar jobb, kör klockan, registrerar uttag och returer och skriver arbetstext;
-  - kundadministratör (customer admin) hanterar arbetsordrar, artiklar och nummer, inleveranser, uttag, avstämningar och granskning, samt tekniker och läsare i den egna kundmiljön;
-  - plattformsadministratör (platform admin) har ingen åtkomst till verkstadsdata.
+  - lagermedarbetare (warehouse) tar emot gods, sköter artiklar och nummer, räknar lagret och kan ta uttag till en arbetsorder, men godkänner inte räkningar;
+  - kontor (office) skapar och planerar arbetsordrar, sköter kunder och maskinkort, tar emot gods, justerar och fakturerar;
+  - administratör (customer admin) kan allt ovan, godkänner räkningar och hanterar användarna i den egna kundmiljön;
+  - plattformsadministratör (platform admin) skapar kundmiljöer och har ingen åtkomst till verkstadsdata.
 
 En guide för att demonstrera och testa Workshop finns i [`docs/demo-guide.md`](docs/demo-guide.md). Förslag på nästa utvecklingsområden finns i [`docs/next-areas-proposal.md`](docs/next-areas-proposal.md).
 
 ### 1.3 Plattform och AI
 
-- Inloggning med JWT, användare, roller och behörigheter.
+- Inloggning med kortlivad åtkomsttoken (15 minuter) och en roterande förnyelsetoken i en httpOnly-cookie, så att man förblir inloggad i 30 dagar utan att token ligger i webbläsarens lagring. Upprepade felaktiga inloggningar pausas per e-postadress och per IP-adress. Lösenord är minst 12 tecken. Byte av eget lösenord, ett nytt lösenord från administratören och en avaktivering loggar ut användaren överallt.
+- Hälsokontroller (`/health` och `/health/ready`), strukturerad loggning med request-id och säkerhetshuvuden på alla svar. I produktion vägrar servern starta om hemligheter, cookie-inställningar eller CORS inte är satta.
 - Strikt separering av data mellan företag (multi-tenancy).
 - AI-assistent och dokumentsökning (RAG) över uppladdade PDF-dokument, med lokal AI-bearbetning via Ollama.
 - Kunskapsbas: PDF-dokument kan laddas upp, listas och indexeras om, inom den egna tenanten. Det kräver behörigheten att hantera kunskapsbasen.
@@ -113,7 +116,7 @@ pip install -r requirements.txt
    - `TEST_DATABASE_URL` pekar på `ai_platform_test` på localhost;
    - `JWT_SECRET_KEY` är en nyckel som bara är avsedd för utveckling.
 
-   Skapa `backend/.env` om du behöver andra värden. Filen committas aldrig. **Standardvärdena är inte lämpliga för produktion.** Där måste minst `JWT_SECRET_KEY` och databasanslutningen sättas till egna värden.
+   Skapa `backend/.env` om du behöver andra värden. Filen committas aldrig. **Standardvärdena är inte lämpliga för produktion.** Med `ENVIRONMENT=production` vägrar servern starta tills `JWT_SECRET_KEY`, `DATABASE_URL`, `COOKIE_SECURE=true`, `CORS_ORIGINS` (https) och `API_DOCS=false` är satta. Alla inställningar beskrivs i `PROJECT_GUIDE.md`, avsnitt 2.
 2. Skapa separata databaser för utveckling och test, till exempel `ai_platform` och `ai_platform_test`.
 3. Ny, tom databas. Kontrollera först `DATABASE_URL`:
 
@@ -150,9 +153,11 @@ python create_demo_data.py
 Det skapar företaget "Demoverkstad" med påhittade kunder, maskiner, artiklar (med streckkoder och hyllplatser) och fyra arbetsordrar. Lösenord för alla: `Demo1234!`
 
 - `patrik@demo.se` och `sara@demo.se`: tekniker. Öppna sidan i mobilen (eller smalt fönster) för teknikervyn.
-- `kontor@demo.se`: kontoret (kundadministratör).
+- `kontor@demo.se`: kontoret.
+- `lager@demo.se`: lagermedarbetare.
+- `admin@demo.se`: administratör för Demoverkstad.
 
-Skriptet vägrar köra om Demoverkstad redan finns.
+Skriptet vägrar köra om Demoverkstad redan finns, och bara med `ENVIRONMENT=development` (standard).
 
 ### Kontroller
 

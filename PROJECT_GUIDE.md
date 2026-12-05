@@ -25,7 +25,7 @@ work order** (the Workshop module):
 
 | Part | Technology |
 |---|---|
-| Backend | Python, FastAPI, SQLAlchemy 2, Pydantic 2, JWT (HS256, 30 min) |
+| Backend | Python, FastAPI, SQLAlchemy 2, Pydantic 2; access token JWT (HS256, 15 min) plus rotating refresh token in an httpOnly cookie |
 | Database | PostgreSQL 17, migrations with Alembic |
 | Frontend | React 19, TypeScript, Vite; lint with oxlint; tests with `node --test` |
 | AI | Local Ollama: `llama3.1:8b` (chat), `nomic-embed-text` (embeddings), RAG over uploaded PDFs |
@@ -38,18 +38,25 @@ backend/
   app/
     main.py              create_app(): middleware and one router per domain
     all_models.py        every ORM model; `metadata` for Alembic and tests
-    core/config.py       settings (pydantic-settings, reads backend/.env)
-    core/system_router.py  GET / and GET /health
+    core/config.py       settings (pydantic-settings, reads backend/.env);
+                         refuses to start in production with unsafe values
+    core/logging.py      text or JSON log lines with the request id
+    core/middleware.py   request id, security headers, access log, 500 handler
+    core/client_ip.py    client IP behind TRUSTED_PROXY_HOPS reverse proxies
+    core/system_router.py  GET /, GET /health and GET /health/ready
     database.py          engine, SessionLocal, Base, get_db
-    security/            JWT, passwords, roles and permissions;
-                         auth_router.py (/auth), users_router.py (/users)
+    security/            tokens, passwords, roles and permissions;
+                         session_service.py (login, refresh, logout,
+                         throttling), auth_router.py (/auth),
+                         users_router.py (/users)
     tenants/             tenant model and router (/tenants)
     conversations/       conversations, messages and router (/ai/chat, /conversations)
     services/            Ollama client, AI router, knowledge base (documents,
                          chunks, RAG) with router (/knowledge/documents)
     workshop/            Workshop module, see "Workshop backend" below
       common.py            transactions, 409 translation, part and work order locks
-      dependencies.py      WorkshopActor: tenant, user and role of the caller
+      dependencies.py      WorkshopActor: tenant, user and role of the caller;
+                           one dependency per workshop permission
       work_order_service.py  work orders, clock, completion, invoice basis
       parts_service.py     parts, primary numbers and aliases
       stock_service.py     withdrawals, receipts, returns
@@ -72,18 +79,81 @@ Settings are read from `backend/.env` through pydantic-settings.
 Environment variables take precedence over `.env`. `.env` is never
 committed.
 
-| Variable | Purpose |
-|---|---|
-| `DATABASE_URL` | Application database |
-| `TEST_DATABASE_URL` | Test database; all its tables are dropped by the tests |
-| `JWT_SECRET_KEY` | JWT signing key; the default is for development only |
-| `OLLAMA_BASE_URL`, `OLLAMA_MODEL` | Local Ollama server and chat model |
+| Variable | Default | Purpose |
+|---|---|---|
+| `ENVIRONMENT` | `development` | `development`, `test` or `production` |
+| `DATABASE_URL` | local `ai_platform` | Application database |
+| `TEST_DATABASE_URL` | local `ai_platform_test` | Test database; all its tables are dropped by the tests |
+| `JWT_SECRET_KEY` | development key | Signing key for access tokens, at least 32 characters in production |
+| `ACCESS_TOKEN_MINUTES` | `15` | Lifetime of an access token (1 to 60) |
+| `REFRESH_TOKEN_DAYS` | `30` | Lifetime of a refresh token (1 to 90); each refresh replaces it |
+| `COOKIE_SECURE` | `false` | Send the refresh cookie over HTTPS only; must be `true` in production |
+| `API_ROOT_PATH` | empty | Path prefix the reverse proxy serves the API under, for example `/api`; also the refresh cookie's path |
+| `CORS_ORIGINS` | `http://localhost:5173` | Comma-separated browser origins allowed to call the API; only `https://` origins in production |
+| `LOGIN_MAX_FAILURES_PER_EMAIL` | `5` | Failed logins per e-mail address before a pause |
+| `LOGIN_MAX_FAILURES_PER_IP` | `20` | Failed logins per IP address before a pause |
+| `LOGIN_WINDOW_MINUTES` | `15` | Window for both limits above |
+| `TRUSTED_PROXY_HOPS` | `0` | Reverse proxies whose `X-Forwarded-For` is trusted for the client IP |
+| `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING` or `ERROR` |
+| `LOG_FORMAT` | `text` | `text`, or `json` for one JSON object per line |
+| `API_DOCS` | `true` | Interactive API docs at `/docs`; must be `false` in production |
+| `OLLAMA_BASE_URL`, `OLLAMA_MODEL` | local | Local Ollama server and chat model |
+| `WORKSHOP_HOURLY_RATE` | `895` | Labour rate per hour excluding VAT on the invoice basis |
+
+With `ENVIRONMENT=production` the backend refuses to start, and names every
+problem, if `JWT_SECRET_KEY` is the development key or shorter than 32
+characters, `DATABASE_URL` is the default, `COOKIE_SECURE` is false,
+`CORS_ORIGINS` is empty or holds `*` or a non-https origin, or `API_DOCS` is
+true.
 
 ## 3. Implemented functionality
 
 ### Platform
 
-- JWT login, user management, roles and permissions.
+- Sessions (`security/session_service.py`, `security/auth_router.py`):
+  - `POST /auth/login` returns a short-lived access token for the
+    `Authorization` header and sets a refresh token in the httpOnly,
+    `SameSite=Strict` cookie `faltkoll_refresh`, limited to the `/auth`
+    path. Only the SHA-256 hash of a refresh token is stored
+    (`refresh_tokens`).
+  - `POST /auth/refresh` replaces the refresh token with a new one and
+    returns a new access token. A refresh token that was already replaced
+    is treated as stolen: every session of that user ends. The exception
+    is a token replaced less than 30 seconds earlier whose replacement is
+    still valid: two tabs refreshing at once, or a request retried after
+    its answer was lost. It gets a new pair of its own.
+  - Expired refresh tokens are deleted at the next login or refresh.
+  - `POST /auth/logout` revokes the refresh token and deletes the cookie.
+  - Failed logins are recorded in `login_attempts`. After
+    `LOGIN_MAX_FAILURES_PER_EMAIL` failures for an address, or
+    `LOGIN_MAX_FAILURES_PER_IP` from one IP, within
+    `LOGIN_WINDOW_MINUTES`, login answers 429 with `Retry-After`. A
+    successful login resets the count for the address. Rows older than one
+    day are deleted. An unknown address takes as long as a wrong password.
+  - A deactivated user or tenant is rejected on every request, and their
+    refresh tokens stop working.
+  - Passwords are 12 to 128 characters, have at least 4 different
+    characters and do not contain the local part of the e-mail address.
+  - `POST /auth/password` changes your own password and ends every other
+    session. `POST /users/{id}/password` lets an administrator set a new
+    password; it and deactivation end all of that user's sessions.
+  - The frontend (`frontend/src/session.ts`) keeps the access token in
+    memory and in the tab's `sessionStorage` (never `localStorage`), so a
+    reload keeps the tab signed in. A new tab gets its token from the
+    refresh cookie. On a 401 it refreshes once and retries the request,
+    and signs out with a message when the refresh fails.
+- Operations (`core/`):
+  - `GET /health` answers 200 while the process runs (liveness).
+    `GET /health/ready` answers 200 only when the database answers and is
+    migrated to the head revision, otherwise 503 with the reason.
+  - Every response carries `X-Request-ID` (a valid incoming one is kept)
+    and the headers `X-Content-Type-Options`, `X-Frame-Options`,
+    `Referrer-Policy`, `Cross-Origin-Opener-Policy` and
+    `Permissions-Policy`.
+  - One access log line per request with method, path, status and
+    duration. An unhandled error is logged with its stack trace and
+    answers 500 with the request id, never with the error text.
+- User management, roles and permissions (see Roles below).
 - Multi-tenancy with tenant isolation for conversations and documents.
 - AI chat via Ollama with conversation history.
 - PDF upload, text extraction, indexing, RAG search, document list and
@@ -207,24 +277,42 @@ requires.
 
 | Method | Path | Permission |
 |---|---|---|
-| GET | `/workshop/work-orders`, `/workshop/parts`, `/workshop/parts/{id}/numbers`, `/workshop/withdrawals`, `/workshop/receipts`, `/workshop/reconciliations`, `/workshop/users` | `VIEW_DATA` |
-| POST | `/workshop/withdrawals` | `REGISTER_WITHDRAWALS` |
-| POST | `/workshop/work-orders`, `/workshop/parts` | `MANAGE_WORKSHOP` |
-| POST | `/workshop/parts/{id}/aliases`, `/workshop/parts/{id}/primary-number`, `/workshop/parts/{id}/numbers/{number_id}/retire` | `MANAGE_WORKSHOP` |
-| POST | `/workshop/receipts` (requires `Idempotency-Key`) | `MANAGE_WORKSHOP` |
-| POST | `/workshop/reconciliations`, `/workshop/reconciliations/{id}/review` | `MANAGE_WORKSHOP` |
+| GET | every `/workshop/...` list and detail | `VIEW_DATA` |
+| PATCH | `/workshop/work-orders/{id}` | `VIEW_DATA`, then checked in the service: description, assignee and billed hours need `MANAGE_WORK_ORDERS`; the work text needs `MANAGE_WORK_ORDERS` or `WORK_ON_JOBS`, and without `MANAGE_WORK_ORDERS` only on your own or an unassigned job |
+| POST | `/workshop/work-orders/{id}/start`, `/pause`, `/complete` | `WORK_ON_JOBS` |
+| POST | `/workshop/withdrawals`, `/workshop/returns` | `WORK_ON_JOBS` |
+| POST | `/workshop/work-orders`, `/workshop/work-orders/{id}/reopen` | `MANAGE_WORK_ORDERS` |
+| POST | `/workshop/work-orders/{id}/invoiced` | `INVOICE` |
+| POST | `/workshop/customers`, `/workshop/machines` | `MANAGE_REGISTRY` |
+| POST, PATCH | `/workshop/parts`, `/workshop/parts/{id}`, `/aliases`, `/primary-number`, `/numbers/{number_id}/retire` | `MANAGE_PARTS` |
+| POST | `/workshop/receipts` (requires `Idempotency-Key`) | `RECEIVE_GOODS` |
+| POST | `/workshop/reconciliations` | `COUNT_STOCK` |
+| POST | `/workshop/reconciliations/{id}/review` | `APPROVE_COUNTS` |
+
+`tests/test_roles.py` calls every protected endpoint with every role and
+checks that exactly the roles with the permission get past the check.
 
 All workshop endpoints also deny platform administrators and users without
 a tenant (403).
 
 #### Roles
 
-| Role | Workshop | AI assistant (`USE_AI`) | Documents (`MANAGE_KNOWLEDGE`) | Users (`MANAGE_USERS`) |
+The roles and their permissions are listed once, in `ROLE_PERMISSIONS` in
+`backend/app/security/permissions.py`. `frontend/src/roles.ts` mirrors it,
+and a frontend test fails if the two differ.
+
+| Role (label) | Workshop | AI assistant (`USE_AI`) | Documents (`MANAGE_KNOWLEDGE`) | Users (`MANAGE_USERS`) |
 |---|---|---|---|---|
-| `viewer` | Read everything | No | No | No |
-| `technician` | Read, register withdrawals | Yes | No | No |
-| `customer_admin` | Everything: work orders, parts and numbers, receipts, withdrawals, counts and review | Yes | Yes | Own tenant; may create and assign technicians and viewers |
+| `viewer` (Läsare) | Read everything | No | No | No |
+| `technician` (Tekniker) | Read; take jobs, run the clock, work text, withdrawals and returns | Yes | No | No |
+| `warehouse` (Lagermedarbetare) | Read; parts and numbers, receipts, counts (not their approval), withdrawals and returns | Yes | No | No |
+| `office` (Kontor) | Read; create, plan, reopen and invoice work orders, customers and machines, receipts, integrations | Yes | No | No |
+| `customer_admin` (Administratör) | Everything above, and approving counts | Yes | Yes | Own tenant; creates office, warehouse, technician and viewer users, changes their role, deactivates them and sets new passwords |
 | `platform_admin` | Denied | No, see below | No, see below | All tenants |
+
+Only technicians, warehouse workers and administrators can be assigned to a
+work order. A role change takes effect on the user's next request, since
+the role is read from the database every time.
 
 **Platform administrators cannot currently use the AI assistant or
 Documents.** The role has `USE_AI` and `MANAGE_KNOWLEDGE`, but the
@@ -285,7 +373,7 @@ after login) and gets the error above.
 ## 4. Database and migrations
 
 The schema is built by migrations only. The chain has a single head,
-`1c6e0b7d4a52`:
+`2d7a9c41e8b3`:
 
 ```text
 <base> -> 0f1501a3b94c  create tenants and users
@@ -300,7 +388,8 @@ The schema is built by migrations only. The chain has a single head,
        -> b5e2d8c4f1a9  add reconciliations.created_by
        -> c8f3a6d2e7b1  add stock_receipts
        -> e4b7c2a9d1f6  add technician job flow
-       -> 1c6e0b7d4a52  drop duplicate users tenant foreign key (head)
+       -> 1c6e0b7d4a52  drop duplicate users tenant foreign key
+       -> 2d7a9c41e8b3  add refresh tokens and login attempts (head)
 ```
 
 - `0f1501a3b94c` creates `tenants` and `users`, which the removed
@@ -338,6 +427,11 @@ The schema is built by migrations only. The chain has a single head,
   tables or `work_orders.machine_id` already exist or if a work order has
   an unknown status. **Downgrading it permanently deletes customers,
   machines, returns, clocks, work texts and prices.**
+- `2d7a9c41e8b3` adds `refresh_tokens` (with `replaced_by_id`, the token
+  that replaced it) and `login_attempts`, and does not change existing
+  tables. Its preflight aborts if either table already
+  exists. **Downgrading it signs every user out** and deletes the login
+  history used for throttling.
 - After `alembic upgrade head`, `alembic check` reports no differences
   between the migrations and the models.
 
@@ -419,12 +513,14 @@ Frontend:
 cd frontend && npm run lint && npm test && npm run build
 ```
 
-Baseline on 2026-12-01 (`main` at `c386aaf`):
+Baseline on 2026-12-05 (branch `feat/sakerhet`):
 
-- Backend: 256 tests pass with `-m "not ollama"`.
-- Frontend: lint passes with 9 warnings in `App.tsx`. All 82 tests pass
-  (logic tests for part search, roles, user labels, the overview, receipts
-  and review confirmation). The build passes.
+- Backend: ruff passes; 423 tests pass with `-m "not ollama"`.
+- Frontend: type check and build pass. Lint passes with 14 warnings about
+  effects in `App.tsx` and `src/jobs/` (the frontend split will remove
+  them). All 106 tests pass (logic tests for sessions, roles and the
+  permission table, part search, user labels, the overview, receipts,
+  review confirmation and the job flow).
 
 ### 5.5 CI
 
@@ -458,10 +554,9 @@ whoever merges:
      which does not scale to tens of thousands of parts.
    - The withdrawal, receipt, reconciliation and work order lists also use
      this full list (`partsById`) to show part numbers and names.
-2. **No migration creates `tenants` and `users`** (see 4), and there is no
-   user interface or script for creating a tenant or the first platform
-   administrator. See `docs/demo-guide.md` for how to prepare a demo
-   environment.
+2. **There is no user interface or script for creating a tenant or the
+   first platform administrator.** See `docs/demo-guide.md` for how to
+   prepare a demo environment.
 3. **No component tests** for the React views, only logic tests for the
    helper modules.
 4. **Uppercasing differs between JavaScript and PostgreSQL** for about 100

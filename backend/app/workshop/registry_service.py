@@ -10,7 +10,7 @@ from sqlalchemy import func, select, union
 from sqlalchemy.orm import Session
 
 from app.security.models import UserDB
-from app.security.permissions import UserRole
+from app.security.permissions import ASSIGNABLE_ROLES
 from app.workshop.common import commit, conflict, not_found
 from app.workshop.models import (
     CustomerDB,
@@ -26,8 +26,7 @@ from app.workshop.models import (
 
 MACHINE_EXISTS = "Machine number already exists"
 
-# Roles that can be given a job.
-ASSIGNABLE_ROLES = (UserRole.TECHNICIAN.value, UserRole.CUSTOMER_ADMIN.value)
+_ASSIGNABLE = [role.value for role in ASSIGNABLE_ROLES]
 
 
 def _clean(value: str | None) -> str | None:
@@ -110,7 +109,7 @@ class RegistryService:
             .where(
                 UserDB.tenant_id == tenant_id,
                 UserDB.is_active.is_(True),
-                UserDB.role.in_(ASSIGNABLE_ROLES),
+                UserDB.role.in_(_ASSIGNABLE),
             )
             .order_by(UserDB.email)
         ).all()

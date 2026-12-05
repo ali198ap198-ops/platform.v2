@@ -4,7 +4,9 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.conversations.router import router as conversations_router
+from app.core import middleware
 from app.core.config import settings
+from app.core.logging import configure_logging
 from app.core.system_router import router as system_router
 from app.security.auth_router import router as auth_router
 from app.security.users_router import router as users_router
@@ -14,19 +16,29 @@ from app.workshop.routers import router as workshop_router
 
 
 def create_app() -> FastAPI:
+    configure_logging()
+
+    docs = settings.API_DOCS
     app = FastAPI(
         title=settings.APP_NAME,
         description="Fältkoll: work orders, stock and field service for workshops",
         version=settings.APP_VERSION,
+        root_path=settings.API_ROOT_PATH,
+        docs_url="/docs" if docs else None,
+        redoc_url=None,
+        openapi_url="/openapi.json" if docs else None,
     )
 
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["http://localhost:5173"],
+        allow_origins=settings.CORS_ORIGINS,
         allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE"],
+        allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Request-ID"],
+        expose_headers=["X-Request-ID", "Idempotent-Replayed", "Retry-After"],
     )
+    # Added after CORS, so it runs outside it and also covers CORS replies.
+    middleware.install(app)
 
     for router in (
         system_router,

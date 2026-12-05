@@ -28,13 +28,17 @@ import {
   assignableRoles,
   canChangeRole,
   canManageDocuments,
+  canManageUsers as roleManagesUsers,
   canUseAiAssistant,
   jobsPageLabel,
   roleLabel,
   startPageForRole,
+  TENANT_MANAGED_ROLES,
   WORKSHOP_ROLES,
+  worksInTheField,
   type UserRole,
 } from "./roles";
+import { API_URL, SessionExpiredError, createSession } from "./session";
 import "./App.css";
 
 type Page = "jobs" | "chat" | "documents" | "workshop" | "users" | "settings";
@@ -76,14 +80,11 @@ function isNarrowScreen(): boolean {
   return typeof window.matchMedia === "function" && window.matchMedia(NARROW_SCREEN).matches;
 }
 
-const API_URL =
-  import.meta.env.VITE_API_URL || "http://localhost:8000";
+// One session for the whole app: the access token and its renewal.
+const session = createSession({ apiUrl: API_URL });
 
 function App() {
-  const [token, setToken] = useState<string | null>(
-    sessionStorage.getItem("access_token")
-
-  );
+  const [token, setToken] = useState<string | null>(session.token());
 
   const [documents, setDocuments] = useState<KnowledgeDocument[]>([]);
   const [documentLoading, setDocumentLoading] = useState(false);
@@ -121,19 +122,32 @@ function App() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
 
-  async function apiRequest(path: string, options: RequestInit = {}) {
-    const response = await fetch(`${API_URL}${path}`, {
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-        ...options.headers,
-      },
-    });
+  // Signed out elsewhere (refresh refused): back to the login form.
+  useEffect(() => session.onEnded(() => clearSignedInState()), []);
 
-    if (response.status === 401) {
-      handleLogout();
-      throw new Error("Din session har gått ut. Logga in igen.");
+  // A reload or a new tab without an access token: the refresh cookie may
+  // still hold a session.
+  useEffect(() => {
+    if (!session.token()) {
+      void session.refresh().then((renewed) => {
+        if (renewed) setToken(renewed);
+      });
+    }
+  }, []);
+
+  async function apiRequest(path: string, options: RequestInit = {}) {
+    let response: Response;
+    try {
+      response = await session.fetch(path, {
+        ...options,
+        headers: {
+          "Content-Type": "application/json",
+          ...options.headers,
+        },
+      });
+    } catch (err) {
+      if (err instanceof SessionExpiredError) throw err;
+      throw new Error(CONNECTION_ERROR_MESSAGE);
     }
 
     const data = await response.json().catch(() => ({}));
@@ -175,23 +189,16 @@ function App() {
       const formData = new FormData();
       formData.append("file", file);
 
-      const response = await fetch(`${API_URL}/knowledge/documents`, {
+      // No Content-Type: the browser sets the multipart boundary.
+      const response = await session.fetch("/knowledge/documents", {
         method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
         body: formData,
       });
 
-      const data = await response.json();
-
-      if (response.status === 401) {
-        handleLogout();
-        throw new Error("Din session har gått ut. Logga in igen.");
-      }
+      const data = await response.json().catch(() => ({}));
 
       if (!response.ok) {
-        throw new Error(data.detail || "Uppladdningen misslyckades.");
+        throw new Error(formatApiErrorDetail(data.detail) || "Uppladdningen misslyckades.");
       }
 
       await loadDocuments();
@@ -380,14 +387,14 @@ function App() {
       token &&
       page === "users" &&
       currentUser &&
-      ["platform_admin", "customer_admin"].includes(currentUser.role)
+      roleManagesUsers(currentUser.role)
     ) {
       void loadUsers();
     }
   }, [token, page, currentUser?.id]);
 
   useEffect(() => {
-    if (currentUser && !["platform_admin", "customer_admin"].includes(currentUser.role)) {
+    if (currentUser && !roleManagesUsers(currentUser.role)) {
       setPage((previous) => (previous === "users" ? "chat" : previous));
     }
   }, [currentUser]);
@@ -401,11 +408,7 @@ function App() {
     try {
       let response: Response;
       try {
-        response = await fetch(`${API_URL}/auth/login`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email, password }),
-        });
+        response = await session.login(email, password);
       } catch {
         // fetch only throws when the server cannot be reached.
         throw new Error(CONNECTION_ERROR_MESSAGE);
@@ -418,7 +421,6 @@ function App() {
         throw new Error(loginErrorMessage(response.status, data.detail));
       }
 
-      sessionStorage.setItem("access_token", data.access_token);
       setToken(data.access_token);
       setPassword("");
     } catch (err) {
@@ -431,7 +433,12 @@ function App() {
   }
 
   function handleLogout() {
-    sessionStorage.removeItem("access_token");
+    // Ends the session on the server too; the local state goes regardless.
+    void session.logout().catch(() => undefined);
+    clearSignedInState();
+  }
+
+  function clearSignedInState() {
     setToken(null);
     setPassword("");
     setConversations([]);
@@ -536,9 +543,7 @@ function App() {
     setChatError("");
   }
 
-  const canManageUsers =
-    currentUser?.role === "platform_admin" ||
-    currentUser?.role === "customer_admin";
+  const canManageUsers = roleManagesUsers(currentUser?.role);
 
   const canAccessWorkshop =
     currentUser !== null && WORKSHOP_ROLES.includes(currentUser.role);
@@ -931,7 +936,7 @@ function App() {
                         <h2>Skapa användare</h2>
                         <p>
                           {currentUser?.role === "customer_admin"
-                            ? "Du kan skapa tekniker och läsare i din kundmiljö."
+                            ? "Du kan skapa användare för kontor, lager, tekniker och läsare i ditt företag."
                             : "Skapa en användare och ange kundmiljö där det behövs."}
                         </p>
                       </div>
@@ -971,23 +976,14 @@ function App() {
                             setNewUserRole(event.target.value as UserRole)
                           }
                         >
-                          {currentUser?.role === "customer_admin" ? (
-                            <>
-                              <option value="technician">Tekniker</option>
-                              <option value="viewer">Läsare</option>
-                            </>
-                          ) : (
-                            <>
-                              <option value="platform_admin">
-                                Plattformsadministratör
-                              </option>
-                              <option value="customer_admin">
-                                Kundadministratör
-                              </option>
-                              <option value="technician">Tekniker</option>
-                              <option value="viewer">Läsare</option>
-                            </>
-                          )}
+                          {(currentUser?.role === "customer_admin"
+                            ? TENANT_MANAGED_ROLES
+                            : (["platform_admin", "customer_admin", ...TENANT_MANAGED_ROLES] as UserRole[])
+                          ).map((role) => (
+                            <option key={role} value={role}>
+                              {roleLabel(role)}
+                            </option>
+                          ))}
                         </select>
                       </label>
 
@@ -1137,7 +1133,7 @@ function App() {
                                           isSelf ||
                                           updatingUserId === listedUser.id ||
                                           (currentUser?.role === "customer_admin" &&
-                                            !["technician", "viewer"].includes(listedUser.role))
+                                            !TENANT_MANAGED_ROLES.includes(listedUser.role))
                                         }
                                       >
                                         {listedUser.is_active
@@ -1166,7 +1162,7 @@ function App() {
           )}
 
           {page === "jobs" && canAccessWorkshop && currentUser &&
-            (currentUser.role === "technician" ? (
+            (worksInTheField(currentUser.role) ? (
               <MyJobsPage apiRequest={apiRequest} currentUser={currentUser} />
             ) : (
               <OfficePage apiRequest={apiRequest} currentUser={currentUser} />

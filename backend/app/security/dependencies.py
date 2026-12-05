@@ -9,6 +9,7 @@ from app.database import get_db
 from app.security.auth import verify_access_token
 from app.security.models import UserDB
 from app.security.permissions import Permission, UserRole, has_permission
+from app.security.session_service import account_is_usable
 
 
 # auto_error=False so a missing header gives our own 401, not FastAPI's.
@@ -49,7 +50,9 @@ def user_from_token(token: str, db: Session) -> CurrentUser:
 
     user = db.scalar(select(UserDB).where(UserDB.id == user_uuid))
 
-    if user is None or not user.is_active:
+    # Read on every request, so deactivating a user or their company takes
+    # effect at once, not when the token expires.
+    if user is None or not account_is_usable(db, user):
         raise _unauthorized("Användaren finns inte eller är inaktiv.")
 
     try:

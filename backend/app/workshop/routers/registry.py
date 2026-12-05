@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.workshop import schemas
-from app.workshop.dependencies import WorkshopActor, manager, viewer
+from app.workshop.dependencies import WorkshopActor, registry_manager, viewer
 from app.workshop.registry_service import registry_service
 
 
@@ -26,7 +26,7 @@ def get_customers(
 def create_customer(
     data: schemas.CustomerCreate,
     db: Session = Depends(get_db),
-    actor: WorkshopActor = Depends(manager),
+    actor: WorkshopActor = Depends(registry_manager),
 ):
     return registry_service.create_customer(db, actor.tenant_id, data)
 
@@ -47,7 +47,7 @@ def get_machines(
 def create_machine(
     data: schemas.MachineCreate,
     db: Session = Depends(get_db),
-    actor: WorkshopActor = Depends(manager),
+    actor: WorkshopActor = Depends(registry_manager),
 ):
     return registry_service.create_machine(db, actor.tenant_id, data)
 

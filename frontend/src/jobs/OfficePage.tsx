@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import { ChevronRight, Plus, RefreshCw } from "lucide-react";
 import { workshopErrorMessage } from "../workshop/messages";
 import type { ApiRequest, WorkshopUser } from "../workshop/types";
+import { can } from "../roles";
 import JobView from "./JobView";
 import { STATUS_LABELS, formatHours, officeGroups } from "./jobLogic";
 import type { Customer, Job, Machine, Person, StockPart } from "./types";
@@ -16,7 +17,8 @@ type View = "orders" | "new" | "registry";
 // The office: hand out jobs, invoice finished ones, keep customers and
 // machine cards. Viewers see the lists read-only.
 function OfficePage({ apiRequest, currentUser }: Props) {
-  const isAdmin = currentUser.role === "customer_admin";
+  const plansJobs = can(currentUser.role, "manage_work_orders");
+  const managesRegistry = can(currentUser.role, "manage_registry");
   const [jobs, setJobs] = useState<Job[]>([]);
   const [machines, setMachines] = useState<Machine[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
@@ -71,7 +73,7 @@ function OfficePage({ apiRequest, currentUser }: Props) {
         jobId={selected}
         parts={parts}
         backLabel="Arbetsordrar"
-        technicians={isAdmin ? technicians : undefined}
+        technicians={plansJobs ? technicians : undefined}
         onBack={() => {
           setSelected(null);
           void reload();
@@ -148,7 +150,7 @@ function OfficePage({ apiRequest, currentUser }: Props) {
         <button type="button" role="tab" aria-selected={view === "orders"} onClick={() => setView("orders")}>
           Översikt
         </button>
-        {isAdmin && (
+        {plansJobs && (
           <button type="button" role="tab" aria-selected={view === "new"} onClick={() => setView("new")}>
             <Plus size={16} /> Ny arbetsorder
           </button>
@@ -179,13 +181,13 @@ function OfficePage({ apiRequest, currentUser }: Props) {
             "Klara att fakturera",
             groups.toInvoice,
             "Inget väntar på fakturering.",
-            isAdmin ? "Öppna en order för att se underlaget, kopiera det och markera den fakturerad." : undefined,
+            plansJobs ? "Öppna en order för att se underlaget, kopiera det och markera den fakturerad." : undefined,
           )}
           {section("Pågår", groups.active, "Inga jobb pågår.")}
           {section("Ej påbörjade", groups.waiting, "Inga nya jobb.")}
           {section("Senast fakturerade", groups.invoiced, "Inget fakturerat ännu.")}
         </>
-      ) : view === "new" && isAdmin ? (
+      ) : view === "new" && plansJobs ? (
         <NewJobForm
           key={newJobMachine}
           initialMachine={newJobMachine}
@@ -203,7 +205,7 @@ function OfficePage({ apiRequest, currentUser }: Props) {
       ) : (
         <Registry
           apiRequest={apiRequest}
-          canEdit={isAdmin}
+          canEdit={managesRegistry}
           customers={customers}
           machines={machines}
           onChanged={() => void reload()}
