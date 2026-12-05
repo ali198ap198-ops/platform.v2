@@ -34,6 +34,7 @@ BATCH_REQUIRED = (
 )
 BATCH_REQUIRED_RECEIPT = "Give the batch number of the goods"
 SERIAL_IS_ONE_UNIT = "A serial number is one unit"
+LOT_REQUIRED_FOR_COUNT = "Give the batch or serial number counted"
 
 
 def lot_listed_twice(number: str) -> str:

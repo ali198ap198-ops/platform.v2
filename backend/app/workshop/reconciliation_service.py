@@ -26,13 +26,14 @@ from app.workshop.common import (
 )
 from app.workshop.locations_service import location_for_part
 from app.workshop.models import ReconciliationDB
+from app.workshop.open_counts import being_counted_in, open_count_of_balance
 
 
 STOCK_CHANGED_SINCE_COUNT = (
     "Stock has changed since the count was recorded. "
     "Create a new reconciliation."
 )
-LOT_REQUIRED_FOR_COUNT = "Give the batch or serial number counted"
+SELF_REVIEW = "You registered this count. Someone else must approve it."
 
 
 class ReconciliationService:
@@ -52,11 +53,16 @@ class ReconciliationService:
             part = lock_part(db, tenant_id, data.part_id)
             check_quantity(part, data.actual_quantity)
             location = location_for_part(db, tenant_id, part, data.location_id)
+            # A balance in an open stock count is counted there: approving
+            # this first would make that count's difference stale.
+            in_count = open_count_of_balance(db, tenant_id, part.id, location.id)
+            if in_count is not None:
+                raise conflict(being_counted_in(in_count.name))
 
             lot = None
             if lots.is_tracked(part):
                 if data.lot_number is None:
-                    raise lots.unprocessable(LOT_REQUIRED_FOR_COUNT)
+                    raise lots.unprocessable(lots.LOT_REQUIRED_FOR_COUNT)
                 if part.tracking == "serial" and data.actual_quantity > 1:
                     raise lots.unprocessable(lots.SERIAL_IS_ONE_UNIT)
                 # A batch found on the shelf that the system did not know
@@ -127,6 +133,9 @@ class ReconciliationService:
 
             if reconciliation.status != "pending":
                 raise conflict("Reconciliation has already been reviewed")
+
+            if decision == "approved" and reconciliation.created_by == reviewer_id:
+                raise conflict(SELF_REVIEW)
 
             if decision == "approved":
                 # Same lock as withdrawals, so stock cannot change between

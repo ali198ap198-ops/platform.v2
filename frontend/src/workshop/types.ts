@@ -373,7 +373,8 @@ export type MovementKind =
   | "transfer_in"
   | "transfer_out"
   | "count_adjustment"
-  | "tracking_change";
+  | "tracking_change"
+  | "stock_count";
 
 // One row of the stock ledger (GET /workshop/stock-movements), newest first.
 export type StockMovement = {
@@ -394,6 +395,7 @@ export type StockMovement = {
   transfer_id: string | null;
   reconciliation_id: string | null;
   tracking_change_id?: string | null;
+  stock_count_id?: string | null;
   lot_id?: string | null;
   lot_number?: string | null;
   // The work order of a withdrawal or a return.
@@ -402,6 +404,157 @@ export type StockMovement = {
 };
 
 export type ReviewDecision = "approved" | "rejected";
+
+// Stock counts (inventeringar): many balances counted by many people,
+// reviewed and approved as a whole (backend stock_count_service.py).
+
+// full: everything in stock (or flagged) under the location; rolling: the
+// parts counted longest ago; flagged: the balances flagged for a count.
+export type StockCountKind = "full" | "rolling" | "flagged";
+
+// counting -> review -> approved; a recount sends it back to counting;
+// cancelled from counting or review.
+export type StockCountStatus = "counting" | "review" | "approved" | "cancelled";
+
+export type CountReason =
+  | "damaged"
+  | "expired"
+  | "shrinkage"
+  | "misplaced"
+  | "registration_error"
+  | "found"
+  | "other";
+
+export type StockCountCreate = {
+  name: string;
+  kind: StockCountKind;
+  blind: boolean;
+  // The location with every location in it; null for all.
+  location_id: string | null;
+  // Rolling counts only: how many parts.
+  parts?: number | null;
+  notes?: string | null;
+};
+
+// What was counted: of a line, or of a part found where the count did not
+// expect it (part and location, and the lot of a tracked part). Added to
+// the line; negative corrects an earlier entry, 0 records "none there".
+export type StockCountEntryCreate =
+  | { line_id: string; quantity: number; comment?: string | null }
+  | {
+      part_id: string;
+      location_id: string;
+      lot_number?: string | null;
+      best_before?: string | null;
+      quantity: number;
+      comment?: string | null;
+    };
+
+export type StockCountEntry = {
+  id: string;
+  round: number;
+  quantity: number;
+  comment: string | null;
+  user_id: string;
+  user_email: string;
+  created_at: string;
+};
+
+export type StockCountLine = {
+  id: string;
+  part_id: string;
+  article_number: string;
+  part_name: string;
+  unit: string;
+  whole_units: boolean;
+  tracking: Tracking;
+  location_id: string;
+  location_code: string;
+  lot_id: string | null;
+  lot_number: string | null;
+  lot_best_before: string | null;
+  round: number;
+  // Added while counting: not expected there.
+  found: boolean;
+  // Sent back for a recount and not counted again yet.
+  recount: boolean;
+  reason: CountReason | null;
+  note: string | null;
+  // The sum of this round's entries; null until counted.
+  counted: number | null;
+  // null while hidden (a blind count being counted) or not read yet.
+  expected: number | null;
+  difference: number | null;
+  purchase_price: string | null;
+  difference_value: string | null;
+  // Stock moved in or out since the line was first counted this round.
+  moved_since: number | null;
+  // Every entry, earlier rounds included.
+  entries: StockCountEntry[];
+};
+
+export type StockCountUnknown = {
+  id: string;
+  location_id: string;
+  location_code: string;
+  description: string;
+  code: string | null;
+  quantity: number;
+  user_id: string;
+  user_email: string;
+  created_at: string;
+  resolution: "linked" | "dismissed" | null;
+  line_id: string | null;
+  resolved_by: string | null;
+  resolved_at: string | null;
+  resolution_comment: string | null;
+};
+
+export type StockCountUnknownCreate = {
+  location_id: string;
+  description: string;
+  code?: string | null;
+  quantity: number;
+};
+
+export type StockCountUnknownResolve = {
+  resolution: "linked" | "dismissed";
+  part_id?: string | null;
+  lot_number?: string | null;
+  best_before?: string | null;
+  comment?: string | null;
+};
+
+export type StockCountSummary = {
+  id: string;
+  name: string;
+  kind: StockCountKind;
+  blind: boolean;
+  location_id: string | null;
+  status: StockCountStatus;
+  notes: string | null;
+  created_by: string;
+  created_at: string;
+  submitted_by: string | null;
+  submitted_at: string | null;
+  approved_by: string | null;
+  approved_at: string | null;
+  cancelled_by: string | null;
+  cancelled_at: string | null;
+  line_count: number;
+  counted_count: number;
+  open_unknown_count: number;
+};
+
+export type StockCountDetail = StockCountSummary & {
+  // Whether expected quantities and differences are shown to the caller.
+  shows_expected: boolean;
+  // The caller counted in it, so cannot approve it.
+  counted_by_you: boolean;
+  difference_value: string | null;
+  lines: StockCountLine[];
+  unknowns: StockCountUnknown[];
+};
 
 export type ApiRequest = (
   path: string,

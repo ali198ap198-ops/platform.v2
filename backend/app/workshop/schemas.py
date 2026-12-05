@@ -787,6 +787,7 @@ class StockMovementResponse(BaseModel):
     transfer_id: uuid.UUID | None
     reconciliation_id: uuid.UUID | None
     tracking_change_id: uuid.UUID | None = None
+    stock_count_id: uuid.UUID | None = None
     lot_id: uuid.UUID | None = None
     lot_number: str | None = None
     # The work order of a withdrawal or a return.
@@ -824,3 +825,237 @@ class StockLotUpdate(BaseModel):
     """Correct a lot's best-before date (null: not known)."""
 
     best_before: date | None
+
+
+# -------------------------
+# Stock counts (inventering)
+# -------------------------
+
+StockCountKind = Literal["full", "rolling", "flagged"]
+StockCountStatus = Literal["counting", "review", "approved", "cancelled"]
+CountReason = Literal[
+    "damaged", "expired", "shrinkage", "misplaced", "registration_error", "found", "other",
+]
+
+# A rolling count takes this many parts unless told otherwise, and at most
+# MAX_ROLLING_PARTS.
+DEFAULT_ROLLING_PARTS = 20
+MAX_ROLLING_PARTS = 500
+
+# At most this many entries, or lines sent for a recount, in one request.
+MAX_COUNT_ENTRIES = 500
+MAX_RECOUNT_LINES = 5000
+
+PARTS_ONLY_FOR_ROLLING = "Only a rolling count takes a number of parts"
+LINE_OR_PART = "Give either a line of the count or a part and a location"
+LOT_ONLY_WITH_PART = "A batch or serial number is given with a part, not with a line"
+PART_TO_LINK = "Give the part the goods are"
+NOTHING_TO_LINK = "A dismissed item is linked to no part"
+
+# Trimmed; an empty text is stored as NULL.
+CountText = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, max_length=2000),
+    AfterValidator(_blank_to_none),
+]
+
+# A count entry: added to what is counted of a line, negative to correct
+# an earlier entry; zero records "counted, none there".
+SignedQuantity = Annotated[
+    Decimal,
+    Field(ge=-MAX_QUANTITY, le=MAX_QUANTITY, max_digits=12, decimal_places=3),
+    _as_number,
+]
+
+UnknownDescription = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=255),
+    AfterValidator(_reject_hidden_characters_in_name),
+]
+
+UnknownCode = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, max_length=100),
+    AfterValidator(_blank_to_none),
+]
+
+class StockCountCreate(BaseModel):
+    name: LocationName
+    kind: StockCountKind
+    # Counters do not see the expected quantities.
+    blind: bool = False
+    # The location counted, with every location in it. Default: all.
+    location_id: uuid.UUID | None = None
+    # A rolling count: how many parts, those counted longest ago first.
+    parts: int | None = Field(default=None, ge=1, le=MAX_ROLLING_PARTS)
+    notes: CountText | None = None
+
+    @model_validator(mode="after")
+    def check_parts(self):
+        if self.parts is not None and self.kind != "rolling":
+            raise ValueError(PARTS_ONLY_FOR_ROLLING)
+        return self
+
+
+class StockCountEntryCreate(BaseModel):
+    """What was counted of a line, or of a part found where the count did
+    not expect it (part_id and location_id, and the lot for a part with
+    batch or serial numbers)."""
+
+    line_id: uuid.UUID | None = None
+    part_id: uuid.UUID | None = None
+    location_id: uuid.UUID | None = None
+    lot_number: LotNumber | None = None
+    # As printed on the goods; required for a new lot of a part that
+    # tracks best-before dates.
+    best_before: date | None = None
+    quantity: SignedQuantity
+    comment: CountText | None = None
+
+    @model_validator(mode="after")
+    def check_target(self):
+        by_line = self.line_id is not None
+        by_part = self.part_id is not None and self.location_id is not None
+        if by_line == by_part or (not by_part and (self.part_id or self.location_id)):
+            raise ValueError(LINE_OR_PART)
+        if by_line and (self.lot_number is not None or self.best_before is not None):
+            raise ValueError(LOT_ONLY_WITH_PART)
+        return self
+
+
+class StockCountEntries(BaseModel):
+    entries: list[StockCountEntryCreate] = Field(min_length=1, max_length=MAX_COUNT_ENTRIES)
+
+
+class StockCountLineUpdate(BaseModel):
+    """Only the fields sent are changed; null clears one."""
+
+    reason: CountReason | None = None
+    note: CountText | None = None
+
+
+class StockCountRecount(BaseModel):
+    line_ids: list[uuid.UUID] = Field(min_length=1, max_length=MAX_RECOUNT_LINES)
+
+
+class StockCountUnknownCreate(BaseModel):
+    location_id: uuid.UUID
+    description: UnknownDescription
+    # A code read from the goods (barcode, number on the label).
+    code: UnknownCode | None = None
+    quantity: Quantity
+
+
+class StockCountUnknownResolve(BaseModel):
+    """Link the goods to a part (their quantity is counted on its line at
+    the location) or dismiss them."""
+
+    resolution: Literal["linked", "dismissed"]
+    part_id: uuid.UUID | None = None
+    lot_number: LotNumber | None = None
+    best_before: date | None = None
+    comment: CountText | None = None
+
+    @model_validator(mode="after")
+    def check_part(self):
+        if self.resolution == "linked" and self.part_id is None:
+            raise ValueError(PART_TO_LINK)
+        if self.resolution == "dismissed" and (
+            self.part_id is not None or self.lot_number is not None or self.best_before is not None
+        ):
+            raise ValueError(NOTHING_TO_LINK)
+        return self
+
+
+class StockCountEntryResponse(BaseModel):
+    id: uuid.UUID
+    round: int
+    quantity: QuantityOut
+    comment: str | None
+    user_id: uuid.UUID
+    user_email: str
+    created_at: datetime
+
+
+class StockCountLineResponse(BaseModel):
+    id: uuid.UUID
+    part_id: uuid.UUID
+    article_number: str
+    part_name: str
+    unit: str
+    whole_units: bool
+    tracking: Tracking
+    location_id: uuid.UUID
+    location_code: str
+    lot_id: uuid.UUID | None
+    lot_number: str | None
+    lot_best_before: date | None
+    round: int
+    found: bool
+    recount: bool
+    reason: CountReason | None
+    note: str | None
+    # The sum of this round's entries; null until the line is counted.
+    counted: QuantityOut | None
+    # Hidden (null) while a blind count is counted, and from counters.
+    # expected: the stock when the line was first counted this round.
+    expected: QuantityOut | None
+    difference: QuantityOut | None
+    purchase_price: Decimal | None
+    # difference x purchase price, in kronor (a string, like prices);
+    # null if either is unknown.
+    difference_value: Decimal | None
+    # Stock moved in or out of the balance since it was first counted
+    # this round (withdrawals during the count); kept at approval.
+    moved_since: QuantityOut | None
+    # Every entry, earlier rounds included.
+    entries: list[StockCountEntryResponse]
+
+
+class StockCountUnknownResponse(BaseModel):
+    id: uuid.UUID
+    location_id: uuid.UUID
+    location_code: str
+    description: str
+    code: str | None
+    quantity: QuantityOut
+    user_id: uuid.UUID
+    user_email: str
+    created_at: datetime
+    resolution: Literal["linked", "dismissed"] | None
+    line_id: uuid.UUID | None
+    resolved_by: uuid.UUID | None
+    resolved_at: datetime | None
+    resolution_comment: str | None
+
+
+class StockCountSummary(BaseModel):
+    id: uuid.UUID
+    name: str
+    kind: StockCountKind
+    blind: bool
+    location_id: uuid.UUID | None
+    status: StockCountStatus
+    notes: str | None
+    created_by: uuid.UUID
+    created_at: datetime
+    submitted_by: uuid.UUID | None
+    submitted_at: datetime | None
+    approved_by: uuid.UUID | None
+    approved_at: datetime | None
+    cancelled_by: uuid.UUID | None
+    cancelled_at: datetime | None
+    line_count: int
+    counted_count: int
+    open_unknown_count: int
+
+
+class StockCountDetail(StockCountSummary):
+    # Whether the caller sees expected quantities and differences.
+    shows_expected: bool
+    # The caller counted in it, so cannot approve it.
+    counted_by_you: bool
+    # Sum of the lines' known difference values; null if hidden.
+    difference_value: Decimal | None
+    lines: list[StockCountLineResponse]
+    unknowns: list[StockCountUnknownResponse]

@@ -26,7 +26,9 @@ import {
 import { useUserDirectory } from "./userDirectory";
 import {
   canApproveReconciliation,
+  isOwnCount,
   isStaleReconciliation,
+  OWN_COUNT_HINT,
   reviewConfirmationText,
   STALE_APPROVAL_HINT,
 } from "./reviewConfirmation";
@@ -369,7 +371,8 @@ function ReconciliationsTab({
                       const part = partsById.get(item.part_id);
                       const difference = item.actual_quantity - item.expected_quantity;
                       const stale = isStaleReconciliation(item, part);
-                      const canApprove = canApproveReconciliation(item, part);
+                      const own = isOwnCount(item, currentUser.id);
+                      const canApprove = canApproveReconciliation(item, part) && !own;
                       const confirming =
                         activeReview?.item.id === item.id ? activeReview : null;
                       const reviewBusy = reviewingId !== null || activeReview !== null;
@@ -431,7 +434,7 @@ function ReconciliationsTab({
                                     className="user-enable-button"
                                     onClick={() => requestReview(item, "approved")}
                                     disabled={reviewBusy || !canApprove}
-                                    title={canApprove ? undefined : STALE_APPROVAL_HINT}
+                                    title={own ? OWN_COUNT_HINT : canApprove ? undefined : STALE_APPROVAL_HINT}
                                   >
                                     Godkänn
                                   </button>

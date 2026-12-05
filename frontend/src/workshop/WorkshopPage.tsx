@@ -4,6 +4,7 @@ import {
   ClipboardCheck,
   ClipboardList,
   LayoutDashboard,
+  ListChecks,
   MapPin,
   Package,
   PackagePlus,
@@ -24,6 +25,10 @@ import type {
   Reconciliation,
   ReconciliationCreate,
   ReviewDecision,
+  StockCountDetail,
+  StockCountLine,
+  StockCountSummary,
+  StockCountUnknown,
   StockLocation,
   StockLocationCreate,
   StockLocationUpdate,
@@ -50,6 +55,8 @@ import ReceiptsTab from "./ReceiptsTab";
 import OverviewTab, { type OverviewTarget } from "./OverviewTab";
 import LocationsTab, { type LocationActions } from "./LocationsTab";
 import TransfersTab from "./TransfersTab";
+import StockCountsTab from "./StockCountsTab";
+import type { StockCountActions } from "./StockCountView";
 import type { MovementFilter } from "./StockHistory";
 import { LotLoaderContext } from "./partLots";
 import { EXPIRY_WARNING_DAYS, addDays, todayIso } from "./lots";
@@ -66,7 +73,8 @@ type Resource =
   | "transfers"
   | "technicians"
   | "users"
-  | "expiringLots";
+  | "expiringLots"
+  | "stockCounts";
 
 const ENDPOINTS: Record<Resource, string> = {
   workOrders: "/workshop/work-orders",
@@ -79,6 +87,7 @@ const ENDPOINTS: Record<Resource, string> = {
   technicians: "/workshop/technicians",
   users: "/workshop/users",
   expiringLots: "/workshop/stock-lots",
+  stockCounts: "/workshop/stock-counts",
 };
 
 // Lots in stock whose best-before date has passed or is near, for the
@@ -103,6 +112,7 @@ const ALL_RESOURCES: Resource[] = [
   "technicians",
   "users",
   "expiringLots",
+  "stockCounts",
 ];
 
 type WorkshopData = {
@@ -118,6 +128,8 @@ type WorkshopData = {
   // Users referenced in the records, for showing who did what.
   users: WorkshopUserIdentity[];
   expiringLots: StockLot[];
+  // The latest counts (inventeringar), newest first.
+  stockCounts: StockCountSummary[];
 };
 
 const EMPTY_DATA: WorkshopData = {
@@ -131,6 +143,7 @@ const EMPTY_DATA: WorkshopData = {
   technicians: [],
   users: [],
   expiringLots: [],
+  stockCounts: [],
 };
 
 type WorkshopPageProps = {
@@ -425,6 +438,51 @@ function WorkshopPage({ apiRequest, currentUser }: WorkshopPageProps) {
     }
   }
 
+  // Stock counts. A change reloads the list; approval changes stock, so the
+  // parts too, also when it fails (a 409 often means stock moved).
+  const countPath = (countId: string, action = "") =>
+    `${ENDPOINTS.stockCounts}/${countId}${action ? `/${action}` : ""}`;
+  const post = (path: string, body?: unknown) =>
+    apiRequest(path, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
+
+  async function changeCount(path: string, body?: unknown) {
+    try {
+      return (await post(path, body)) as StockCountDetail;
+    } finally {
+      await refresh("stockCounts");
+    }
+  }
+
+  const stockCountActions: StockCountActions = {
+    load: async (countId) => (await apiRequest(countPath(countId))) as StockCountDetail,
+    create: (payload) => changeCount(ENDPOINTS.stockCounts, payload),
+    addEntries: async (countId, entries) =>
+      (await post(countPath(countId, "entries"), { entries })) as StockCountLine[],
+    updateLine: async (countId, lineId, payload) =>
+      (await apiRequest(countPath(countId, `lines/${lineId}`), {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      })) as StockCountLine,
+    addUnknown: async (countId, payload) =>
+      (await post(countPath(countId, "unknowns"), payload)) as StockCountUnknown,
+    resolveUnknown: async (countId, unknownId, payload) =>
+      (await post(countPath(countId, `unknowns/${unknownId}/resolve`), payload)) as StockCountUnknown,
+    submit: (countId) => changeCount(countPath(countId, "submit")),
+    recount: (countId, lineIds) => changeCount(countPath(countId, "recount"), { line_ids: lineIds }),
+    approve: async (countId) => {
+      try {
+        return await changeCount(countPath(countId, "approve"));
+      } finally {
+        await refresh("parts");
+      }
+    },
+    cancel: (countId) => changeCount(countPath(countId, "cancel")),
+  };
+
+  const openCounts = data.stockCounts.filter(
+    (count) => count.status === "counting" || count.status === "review"
+  ).length;
+
   const pendingCount = data.reconciliations.filter(
     (item) => item.status === "pending"
   ).length;
@@ -437,6 +495,11 @@ function WorkshopPage({ apiRequest, currentUser }: WorkshopPageProps) {
     { id: "receipts", label: "Inleverans", icon: PackagePlus },
     { id: "transfers", label: "Flytt", icon: ArrowLeftRight },
     { id: "locations", label: "Platser", icon: MapPin },
+    {
+      id: "stock-counts",
+      label: openCounts > 0 ? `Inventering (${openCounts})` : "Inventering",
+      icon: ListChecks,
+    },
     {
       id: "reconciliations",
       label: pendingCount > 0 ? `Avstämning (${pendingCount})` : "Avstämning",
@@ -451,10 +514,10 @@ function WorkshopPage({ apiRequest, currentUser }: WorkshopPageProps) {
           <h1>Verkstad</h1>
           <p>
             {managesStock
-              ? "Hantera artiklar, platser, materialuttag, inleveranser, flyttar och lageravstämningar."
+              ? "Hantera artiklar, platser, materialuttag, inleveranser, flyttar, inventeringar och avstämningar."
               : canWithdraw
                 ? "Registrera materialuttag, fyll på bilen och se lagersaldo per plats."
-                : "Se arbetsordrar, lagersaldo per plats, uttag, inleveranser och avstämningar."}
+                : "Se arbetsordrar, lagersaldo per plats, uttag, inleveranser, inventeringar och avstämningar."}
           </p>
         </div>
 
@@ -501,6 +564,7 @@ function WorkshopPage({ apiRequest, currentUser }: WorkshopPageProps) {
               locations={data.locations}
               withdrawals={data.withdrawals}
               reconciliations={data.reconciliations}
+              stockCounts={data.stockCounts}
               expiringLots={data.expiringLots}
               currentUser={currentUser}
               onNavigate={setTab}
@@ -589,6 +653,19 @@ function WorkshopPage({ apiRequest, currentUser }: WorkshopPageProps) {
               currentUser={currentUser}
               canManage={canManageParts}
               actions={locationActions}
+            />
+          </div>
+
+          <div hidden={tab !== "stock-counts"}>
+            <StockCountsTab
+              counts={data.stockCounts}
+              parts={data.parts}
+              locations={data.locations}
+              locationsById={locationsById}
+              currentUser={currentUser}
+              canCount={canCount}
+              canApprove={canApprove}
+              actions={stockCountActions}
             />
           </div>
 

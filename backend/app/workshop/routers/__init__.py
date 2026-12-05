@@ -9,11 +9,12 @@ from app.workshop.routers import (
     reconciliations,
     registry,
     stock,
+    stock_counts,
     work_orders,
 )
 
 
 router = APIRouter(prefix="/workshop", tags=["Workshop"])
 
-for module in (work_orders, parts, lots, stock, locations, reconciliations, registry):
+for module in (work_orders, parts, lots, stock, locations, reconciliations, stock_counts, registry):
     router.include_router(module.router)
