@@ -32,12 +32,17 @@ export function canManageDocuments(role: UserRole): boolean {
 }
 
 /**
- * The page a user lands on after signing in: the Workshop overview for
- * the workshop roles, the AI assistant (the previous start page) for a
- * platform admin.
+ * The page a user lands on after signing in: the work orders for the
+ * workshop roles ("Mina jobb" for a technician, the office's list for the
+ * others), the AI assistant for a platform admin.
  */
-export function startPageForRole(role: UserRole): "workshop" | "chat" {
-  return WORKSHOP_ROLES.includes(role) ? "workshop" : "chat";
+export function startPageForRole(role: UserRole): "jobs" | "chat" {
+  return WORKSHOP_ROLES.includes(role) ? "jobs" : "chat";
+}
+
+/** Menu name of the work order page: the technician sees their own jobs. */
+export function jobsPageLabel(role: UserRole): string {
+  return role === "technician" ? "Mina jobb" : "Arbetsordrar";
 }
 
 /**

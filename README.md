@@ -1,4 +1,8 @@
-# AI Platform
+# Fältkoll (platform.v2)
+
+Version 2 av AI Platform, byggd på en kopia av [Inooferno/ai-platform](https://github.com/Inooferno/ai-platform) (commit `cebc074`). Originalet ändras inte härifrån.
+
+Nytt i v2 är **teknikerns arbetsorder**, byggd efter hur en verkstad jobbar i dag: teknikern öppnar jobbet i mobilen, klockan startar, artiklar läggs till med streckkod eller sökning, arbetet beskrivs i fritext och "Klar" skickar ordern till fakturering. Se avsnitt 1.1 och [testa själv](#testa-sj%C3%A4lv-med-demodata).
 
 En säker multi-tenant-plattform för verkstäder och serviceföretag. Fokus är **lagerprecision och spårbarhet från lagerhylla till arbetsorder** (Workshop-modulen). Plattformen har också AI-stöd med lokal bearbetning via Ollama.
 
@@ -6,9 +10,20 @@ Utvecklarguide och regler finns i [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md), och pl
 
 ## 1. Projektöversikt
 
-### Workshop: lagerhantering och spårbarhet
+### 1.1 Arbetsordern i fält (nytt i v2)
 
-- **Arbetsordrar** med ordernummer som är unika per tenant. Alla arbetsordrar har status "Öppen"; de kan inte avslutas ännu.
+- **Mina jobb** (tekniker, startsida i mobilen): egna jobb först, sedan lediga jobb som vem som helst kan ta.
+- **Arbetsordern** visar kundens namn, telefon (ring med ett tryck) och adress (öppnar kartan), maskinkortet (MK-nummer, modell, årsmodell, reg.nr) och maskinens tidigare jobb.
+- **Klockan** startar när teknikern öppnar ett nytt jobb. Den kan pausas och fortsättas. "Klar" stoppar den och debiterar per påbörjad kvart.
+- **Artiklar** läggs till genom att skanna streckkod/QR med kameran, skriva koden (även handskanner) eller söka på namn eller hylla. Varje artikel prissätts på ordern och dras från lagret. Finns inte saldot i systemet registreras uttaget ändå och artikeln flaggas för inventering, så att teknikern aldrig blir stoppad.
+- **Utfört arbete** skrivs eller dikteras (svenska) och sparas automatiskt. Texten följer med till fakturaunderlaget.
+- **Kontoret** (Arbetsordrar): klara att fakturera, pågående och nya jobb. Kontoret skapar arbetsordrar (nummer sätts automatiskt), väljer tekniker, justerar timmar, kopierar fakturaunderlaget, markerar fakturerad eller öppnar ordern igen. Kunder och maskinkort läggs upp i samma vy.
+- **Inleverans direkt till en arbetsorder**: materialet registreras som inlevererat och uttaget på ordern i ett steg.
+- Timpris: `WORKSHOP_HOURLY_RATE` (standard 895 kr/h).
+
+### 1.2 Workshop: lagerhantering och spårbarhet
+
+- **Arbetsordrar** med ordernummer som är unika per tenant och status Ny, Pågår, Pausad, Klar att fakturera och Fakturerad.
 - **Artiklar** med lagersaldo som aldrig kan bli negativt.
 - **Artikelnummer och historik:**
   - varje artikel har ett aktivt primärnummer och kan ha alias;
@@ -16,7 +31,7 @@ Utvecklarguide och regler finns i [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md), och pl
   - alias kan pensioneras; historiken sparas med vem som ändrade och när;
   - pensionerade nummer visas som historik vid sökning men kan inte väljas.
 - **Inleverans:** inkommande material registreras med artikel, antal, valfri referens (till exempel följesedel eller inköpsordernummer), användare och tidpunkt. Saldot ökar direkt. En idempotensnyckel gör att samma inleverans aldrig registreras två gånger, även om begäran skickas om efter ett nätverksfel.
-- **Materialuttag** som alltid knyts till artikel, arbetsorder, användare och tidpunkt. Saldot minskas atomiskt och kan inte bli negativt.
+- **Materialuttag** som alltid knyts till artikel, arbetsorder, användare och tidpunkt. Saldot minskas atomiskt och kan inte bli negativt. Det som saknades sparas som `shortfall` och artikeln flaggas för inventering. Material som inte gick åt lämnas tillbaka som en retur.
 - **Lageravstämning:**
   - det räknade antalet registreras tillsammans med det förväntade saldot och vem som räknade;
   - en kundadministratör godkänner eller avslår efter en bekräftelse som visar nytt saldo och differens;
@@ -25,13 +40,13 @@ Utvecklarguide och regler finns i [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md), och pl
 - **Spårbarhet:** varje inleverans, uttag, nummerändring, räkning och granskning visar vem som gjorde den och när. Alla roller ser e-postadressen, och den inloggade användaren visas som "Du".
 - **Behörigheter per roll:**
   - läsare (viewer) ser allt men ändrar inget;
-  - tekniker (technician) registrerar uttag;
+  - tekniker (technician) tar jobb, kör klockan, registrerar uttag och returer och skriver arbetstext;
   - kundadministratör (customer admin) hanterar arbetsordrar, artiklar och nummer, inleveranser, uttag, avstämningar och granskning, samt tekniker och läsare i den egna kundmiljön;
   - plattformsadministratör (platform admin) har ingen åtkomst till verkstadsdata.
 
 En guide för att demonstrera och testa Workshop finns i [`docs/demo-guide.md`](docs/demo-guide.md). Förslag på nästa utvecklingsområden finns i [`docs/next-areas-proposal.md`](docs/next-areas-proposal.md).
 
-### Plattform och AI
+### 1.3 Plattform och AI
 
 - Inloggning med JWT, användare, roller och behörigheter.
 - Strikt separering av data mellan företag (multi-tenancy).
@@ -119,6 +134,22 @@ cd frontend
 npm ci
 npm run dev
 ```
+
+### Testa själv med demodata
+
+Efter `alembic upgrade head` i en utvecklingsdatabas:
+
+```sh
+cd backend
+python create_demo_data.py
+```
+
+Det skapar företaget "Demoverkstad" med påhittade kunder, maskiner, artiklar (med streckkoder och hyllplatser) och fyra arbetsordrar. Lösenord för alla: `Demo1234!`
+
+- `patrik@demo.se` och `sara@demo.se`: tekniker. Öppna sidan i mobilen (eller smalt fönster) för teknikervyn.
+- `kontor@demo.se`: kontoret (kundadministratör).
+
+Skriptet vägrar köra om Demoverkstad redan finns.
 
 ### Kontroller
 

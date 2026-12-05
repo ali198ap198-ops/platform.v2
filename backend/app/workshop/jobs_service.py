@@ -94,7 +94,7 @@ def _check_assignee(db: Session, tenant_id: uuid.UUID, user_id: uuid.UUID | None
         UserRole.CUSTOMER_ADMIN.value,
     ):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=422,
             detail="The assignee must be an active technician in your company",
         )
 

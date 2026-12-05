@@ -7,6 +7,11 @@ export type WorkOrder = {
   description: string | null;
   status: string;
   created_at: string;
+  // The job flow (src/jobs/types.ts Job has them all). Optional so the
+  // stock pages keep working with the fields they use.
+  machine_id?: string | null;
+  assigned_to?: string | null;
+  billed_hours?: string | null;
 };
 
 export type WorkOrderCreate = {
