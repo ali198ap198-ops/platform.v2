@@ -39,6 +39,8 @@ WORK_ORDER_PRIORITIES = ("low", "normal", "high", "urgent")
 # call-outs, and kilometres driven.
 CHARGE_KINDS = ("travel_time", "callout", "mileage")
 PHOTO_KINDS = ("damage", "nameplate", "finished", "other")
+# Rows of a frozen invoice basis: the labour, each travel row, each part.
+INVOICE_LINE_KINDS = ("labor",) + CHARGE_KINDS + ("part",)
 
 
 def _in(column: str, values: tuple[str, ...]) -> str:
@@ -111,6 +113,10 @@ class WorkOrderDB(Base):
         CheckConstraint(
             "billed_hours IS NULL OR billed_hours >= 0",
             name="ck_work_orders_billed_hours_nonnegative",
+        ),
+        CheckConstraint(
+            "hourly_rate IS NULL OR hourly_rate >= 0",
+            name="ck_work_orders_hourly_rate",
         ),
         ForeignKeyConstraint(
             ["machine_id", "tenant_id"],
@@ -191,6 +197,10 @@ class WorkOrderDB(Base):
         Numeric(6, 2),
         nullable=True,
     )
+
+    # The office's hourly rate for this order. NULL: the customer's rate,
+    # else the company's.
+    hourly_rate: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
 
     completed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
@@ -314,6 +324,7 @@ class WorkOrderChargeDB(Base):
     __table_args__ = (
         CheckConstraint(_in("kind", CHARGE_KINDS), name="ck_work_order_charges_kind"),
         CheckConstraint("quantity > 0", name="ck_work_order_charges_quantity"),
+        CheckConstraint("unit_price IS NULL OR unit_price >= 0", name="ck_work_order_charges_unit_price"),
         ForeignKeyConstraint(
             ["work_order_id", "tenant_id"],
             ["work_orders.id", "work_orders.tenant_id"],
@@ -332,6 +343,8 @@ class WorkOrderChargeDB(Base):
     # Hours, call-outs or kilometres, by kind.
     quantity: Mapped[Decimal] = mapped_column(Numeric(8, 2), nullable=False)
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The office's price for this row. NULL: the company's price for the kind.
+    unit_price: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
     user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", name="fk_work_order_charges_user_id_users"),
         nullable=False,
@@ -398,6 +411,11 @@ class CustomerDB(Base):
             "tenant_id",
             name="uq_customers_id_tenant",
         ),
+        CheckConstraint("hourly_rate IS NULL OR hourly_rate >= 0", name="ck_customers_hourly_rate"),
+        CheckConstraint(
+            "parts_discount_percent >= 0 AND parts_discount_percent <= 100",
+            name="ck_customers_parts_discount_percent",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -418,6 +436,30 @@ class CustomerDB(Base):
     phone: Mapped[str | None] = mapped_column(String(50), nullable=True)
 
     address: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+    email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+    # Organisationsnummer, for the invoice.
+    org_number: Mapped[str | None] = mapped_column(String(20), nullable=True)
+
+    # The customer's own hourly rate, excluding VAT. NULL: the company's.
+    hourly_rate: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
+
+    # Discount on parts, in percent of the sales price.
+    parts_discount_percent: Mapped[Decimal] = mapped_column(
+        Numeric(5, 2), nullable=False, default=Decimal("0"), server_default="0",
+    )
+
+    # Agreed terms, e.g. a service agreement or payment terms, shown to the
+    # office on the invoice basis.
+    terms: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # An archived customer gets no new machines or work orders; its
+    # history stays.
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    archived_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", name="fk_customers_archived_by_users"), nullable=True,
+    )
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -484,11 +526,192 @@ class MachineDB(Base):
 
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
+    # An archived machine gets no new work orders; its history stays.
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    archived_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", name="fk_machines_archived_by_users"), nullable=True,
+    )
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
         nullable=False,
     )
+
+
+class WorkshopSettingsDB(Base):
+    """The company's prices for the invoice basis, excluding VAT, and the
+    VAT rate. Without a row the defaults from the configuration apply."""
+
+    __tablename__ = "workshop_settings"
+
+    __table_args__ = (
+        CheckConstraint("hourly_rate >= 0", name="ck_workshop_settings_hourly_rate"),
+        CheckConstraint("travel_rate IS NULL OR travel_rate >= 0", name="ck_workshop_settings_travel_rate"),
+        CheckConstraint("callout_fee IS NULL OR callout_fee >= 0", name="ck_workshop_settings_callout_fee"),
+        CheckConstraint("mileage_rate IS NULL OR mileage_rate >= 0", name="ck_workshop_settings_mileage_rate"),
+        CheckConstraint("vat_percent >= 0 AND vat_percent <= 100", name="ck_workshop_settings_vat_percent"),
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", name="fk_workshop_settings_tenant_id_tenants"),
+        primary_key=True,
+    )
+    hourly_rate: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    # NULL: travel time at the hourly rate.
+    travel_rate: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
+    # NULL: not set; such rows wait for the office to price them.
+    callout_fee: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
+    # Per kilometre.
+    mileage_rate: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
+    vat_percent: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False,
+    )
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", name="fk_workshop_settings_updated_by_users"),
+        nullable=True,
+    )
+
+
+class WorkOrderPartPriceDB(Base):
+    """The office's price of a part on one work order, in place of the
+    part's sales price."""
+
+    __tablename__ = "work_order_part_prices"
+
+    __table_args__ = (
+        UniqueConstraint("work_order_id", "part_id", name="uq_work_order_part_prices_part"),
+        CheckConstraint("unit_price >= 0", name="ck_work_order_part_prices_unit_price"),
+        ForeignKeyConstraint(
+            ["work_order_id", "tenant_id"],
+            ["work_orders.id", "work_orders.tenant_id"],
+            name="fk_work_order_part_prices_work_order_same_tenant",
+        ),
+        ForeignKeyConstraint(
+            ["part_id", "tenant_id"],
+            ["parts.id", "parts.tenant_id"],
+            name="fk_work_order_part_prices_part_same_tenant",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", name="fk_work_order_part_prices_tenant_id_tenants"),
+        nullable=False,
+    )
+    work_order_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    part_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    unit_price: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    set_by: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", name="fk_work_order_part_prices_set_by_users"),
+        nullable=False,
+    )
+    set_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False,
+    )
+
+
+class InvoiceBasisDB(Base):
+    """The invoice basis of an invoiced work order, frozen when the office
+    marks it invoiced: what the customer is billed, with prices and VAT as
+    they were then. Rows are never changed or deleted (a trigger refuses)."""
+
+    __tablename__ = "invoice_bases"
+
+    __table_args__ = (
+        UniqueConstraint("work_order_id", name="uq_invoice_bases_work_order"),
+        UniqueConstraint("id", "tenant_id", name="uq_invoice_bases_id_tenant"),
+        CheckConstraint("vat_percent >= 0 AND vat_percent <= 100", name="ck_invoice_bases_vat_percent"),
+        ForeignKeyConstraint(
+            ["work_order_id", "tenant_id"],
+            ["work_orders.id", "work_orders.tenant_id"],
+            name="fk_invoice_bases_work_order_same_tenant",
+        ),
+        ForeignKeyConstraint(
+            ["customer_id", "tenant_id"],
+            ["customers.id", "customers.tenant_id"],
+            name="fk_invoice_bases_customer_same_tenant",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", name="fk_invoice_bases_tenant_id_tenants"),
+        nullable=False,
+    )
+    work_order_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    order_number: Mapped[str] = mapped_column(String(100), nullable=False)
+    # The customer as it was billed; the id links to the register.
+    customer_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    customer_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    customer_org_number: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    customer_address: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    customer_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    customer_terms: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # "MK-0877 Scania R450, KLM 482"
+    machine: Mapped[str | None] = mapped_column(String(400), nullable=True)
+    work_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    vat_percent: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False)
+    net_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    vat_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    total_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False,
+    )
+    created_by: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", name="fk_invoice_bases_created_by_users"),
+        nullable=False,
+    )
+
+    lines: Mapped[list["InvoiceBasisLineDB"]] = relationship(
+        lazy="selectin",
+        order_by="InvoiceBasisLineDB.position",
+        primaryjoin="and_(InvoiceBasisLineDB.basis_id == InvoiceBasisDB.id, "
+                    "InvoiceBasisLineDB.tenant_id == InvoiceBasisDB.tenant_id)",
+        foreign_keys="[InvoiceBasisLineDB.basis_id, InvoiceBasisLineDB.tenant_id]",
+        viewonly=True,
+    )
+
+
+class InvoiceBasisLineDB(Base):
+    """One row of a frozen invoice basis."""
+
+    __tablename__ = "invoice_basis_lines"
+
+    __table_args__ = (
+        UniqueConstraint("basis_id", "position", name="uq_invoice_basis_lines_position"),
+        CheckConstraint(_in("kind", INVOICE_LINE_KINDS), name="ck_invoice_basis_lines_kind"),
+        CheckConstraint(
+            "discount_percent >= 0 AND discount_percent <= 100",
+            name="ck_invoice_basis_lines_discount_percent",
+        ),
+        ForeignKeyConstraint(
+            ["basis_id", "tenant_id"],
+            ["invoice_bases.id", "invoice_bases.tenant_id"],
+            name="fk_invoice_basis_lines_basis_same_tenant",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", name="fk_invoice_basis_lines_tenant_id_tenants"),
+        nullable=False,
+    )
+    basis_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    # The part or the travel row the line came from.
+    ref_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    article_number: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    quantity: Mapped[Decimal] = mapped_column(Numeric(12, 3), nullable=False)
+    unit: Mapped[str] = mapped_column(String(20), nullable=False)
+    unit_price: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    discount_percent: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    # The office set the line's price on the order.
+    price_adjusted: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
 
 
 class PartDB(Base):

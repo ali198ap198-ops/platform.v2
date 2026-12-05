@@ -155,18 +155,41 @@ const BACKEND_MESSAGES: Record<string, string> = {
     "Klockan på jobbet går redan för någon annan. Den måste pausas först.",
   "Your clock was started on another job at the same time. Try again.":
     "Din klocka startades på ett annat jobb samtidigt. Försök igen.",
-  "Travel can be changed until the job is completed. The office can reopen it.":
-    "Restid och resor kan ändras tills jobbet är klart. Kontoret kan öppna jobbet igen.",
+  "Travel can be changed until the job is completed. The office adjusts it after that.":
+    "Restid och resor kan ändras tills jobbet är klart. Därefter justerar kontoret dem.",
   "Only the one who added it, or the office, can remove it":
     "Bara den som lade till den, eller kontoret, kan ta bort den.",
   "Charge not found": "Raden hittades inte. Den kan redan vara borttagen.",
   "Photo not found": "Fotot hittades inte. Det kan redan vara borttaget.",
+  "Travel time is given in quarter hours": "Restid anges i kvartar, t.ex. 0,75 eller 1,5.",
+  "Call-outs are whole numbers": "Framkörning anges i hela antal.",
+  "Kilometres have at most one decimal": "Kilometer anges med högst en decimal.",
+  "quantity cannot be empty": "Ange antalet.",
+  // Invoicing and prices (backend/app/workshop/billing.py and
+  // work_order_service.py).
+  "Every row needs a price before the work order is invoiced":
+    "Alla rader måste ha ett pris innan ordern markeras fakturerad. Sätt priset på raderna som saknar det.",
+  "The part is not on the work order": "Artikeln finns inte längre på arbetsordern.",
+  "billed_hours must be a number": "Ange timmarna, 0 om inget ska debiteras.",
+  // Customers and machines (backend/app/workshop/registry_service.py).
+  "The machine is archived": "Maskinen är arkiverad och kan inte få nya arbetsordrar. Återställ den först.",
+  "The machine's customer is archived":
+    "Maskinens kund är arkiverad och kan inte få nya arbetsordrar. Återställ kunden först.",
+  "The customer is archived": "Kunden är arkiverad. Återställ kunden först.",
+  "It is already archived": "Den är redan arkiverad.",
+  "It is not archived": "Den är inte arkiverad.",
+  "The customer must have a name": "Kunden måste ha ett namn.",
+  "The discount cannot be empty; use 0 for none": "Ange rabatten, 0 om kunden inte har någon.",
+  "machine_number cannot be empty": "Ange maskinens MK-nummer.",
+  "model cannot be empty": "Ange modellen.",
+  "customer_id cannot be empty": "Välj vem som äger maskinen.",
 };
 
 // Messages with a batch or serial number, a date, a location or a quantity
 // in them. Quantities come as "2.5"; shown as "2,5".
 const PATTERN_MESSAGES: [RegExp, (match: RegExpExecArray) => string][] = [
   [/^(.+) is listed twice$/, (match) => `${match[1]} finns två gånger i listan.`],
+  [/^At most ([\d.]+) on one row$/, (match) => `Högst ${match[1].replace(".", ",")} på en rad.`],
   [/^Give the best-before date of (.+)$/, (match) => `Ange bäst före-datum för ${match[1]}.`],
   [
     /^(.+) already has the best-before date (\d{4}-\d{2}-\d{2})$/,
@@ -237,6 +260,10 @@ const VALIDATION_MESSAGES: [string, string][] = [
   ],
   ["Give the part the goods are", "Välj vilken artikel varan är."],
   ["A dismissed item is linked to no part", "En avfärdad vara kopplas inte till någon artikel."],
+  ["Travel time is given in quarter hours", "Restid anges i kvartar, t.ex. 0,75 eller 1,5."],
+  ["Call-outs are whole numbers", "Framkörning anges i hela antal."],
+  ["Kilometres have at most one decimal", "Kilometer anges med högst en decimal."],
+  ["value is not a valid email address", "E-postadressen ser inte rätt ut."],
 ];
 
 function validationTranslation(detail: unknown): string | null {
@@ -275,7 +302,7 @@ export function translateBackendMessage(message: string): string {
     if (match) return translate(match);
   }
   if (message.startsWith("Only the office can change")) {
-    return "Bara kontoret kan ändra tekniker, uppdrag och timmar.";
+    return "Bara kontoret kan ändra tekniker, uppdrag, maskin, timmar och timpris.";
   }
   return message;
 }

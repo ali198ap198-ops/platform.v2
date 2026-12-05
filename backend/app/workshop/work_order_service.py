@@ -10,14 +10,13 @@ import math
 import uuid
 
 from datetime import datetime
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.audit.service import AuditAction, record
-from app.core.config import settings
 from app.security.models import UserDB
 from app.security.permissions import ASSIGNABLE_ROLES, Permission, has_permission
 from app.workshop.common import (
@@ -31,15 +30,17 @@ from app.workshop.common import (
     not_found,
     now,
 )
+from app.workshop import billing
 from app.workshop.models import (
     CustomerDB,
     MachineDB,
     PartDB,
     StockLotDB,
     WorkOrderDB,
+    WorkOrderPartPriceDB,
     WorkSessionDB,
 )
-from app.workshop.field_service import charge_rows, charges_of, machine_history, photos_of
+from app.workshop.field_service import charges_of, machine_history, photos_of
 from app.workshop.stock_service import net_lot_quantities, net_quantities
 
 
@@ -48,8 +49,15 @@ FIRST_ORDER_NUMBER = 1001
 SECONDS_PER_QUARTER = 900
 
 # Fields on a work order that only the office may change.
-OFFICE_FIELDS = {"description", "assigned_to", "billed_hours", "priority", "planned_date"}
+OFFICE_FIELDS = {
+    "description", "assigned_to", "billed_hours", "priority", "planned_date", "hourly_rate", "machine_id",
+}
 CLOCK_RUNS_FOR_SOMEONE_ELSE = "The clock on this work order runs for someone else. Pause it first."
+MACHINE_ARCHIVED = "The machine is archived"
+CUSTOMER_ARCHIVED = "The machine's customer is archived"
+WORK_ORDER_INVOICED = "The work order is already invoiced"
+UNPRICED_ROWS = "Every row needs a price before the work order is invoiced"
+PART_NOT_ON_ORDER = "The part is not on the work order"
 
 _ASSIGNABLE = {role.value for role in ASSIGNABLE_ROLES}
 
@@ -87,6 +95,30 @@ def _stop_clock(db: Session, work_order: WorkOrderDB) -> None:
     if running is not None:
         _end_session(running)
         db.flush()
+
+
+def _check_machine(db: Session, tenant_id: uuid.UUID, machine_id: uuid.UUID | None) -> None:
+    """A new job is for a machine of the tenant that is not archived, nor
+    its customer."""
+    if machine_id is None:
+        return
+    machine = db.scalar(
+        select(MachineDB).where(MachineDB.id == machine_id, MachineDB.tenant_id == tenant_id)
+    )
+    if machine is None:
+        raise not_found("Machine")
+    if machine.archived_at is not None:
+        raise conflict(MACHINE_ARCHIVED)
+    if db.scalar(
+        select(CustomerDB.archived_at).where(
+            CustomerDB.id == machine.customer_id, CustomerDB.tenant_id == tenant_id,
+        )
+    ) is not None:
+        raise conflict(CUSTOMER_ARCHIVED)
+
+
+def _money_text(value: Decimal | None) -> str | None:
+    return None if value is None else f"{Decimal(value):.2f}"
 
 
 def _check_assignee(db: Session, tenant_id: uuid.UUID, user_id: uuid.UUID | None) -> None:
@@ -140,12 +172,7 @@ class WorkOrderService:
 
     @staticmethod
     def create_work_order(db: Session, tenant_id: uuid.UUID, data) -> WorkOrderDB:
-        if data.machine_id is not None and not db.scalar(
-            select(MachineDB.id).where(
-                MachineDB.id == data.machine_id, MachineDB.tenant_id == tenant_id,
-            )
-        ):
-            raise not_found("Machine")
+        _check_machine(db, tenant_id, data.machine_id)
         _check_assignee(db, tenant_id, data.assigned_to)
 
         order_number = (data.order_number or "").strip() or _next_order_number(db, tenant_id)
@@ -197,9 +224,16 @@ class WorkOrderService:
                 )
             check_may_work_on(work_order, user_id, role)
 
+            if office_fields and work_order.status == "invoiced":
+                raise conflict(WORK_ORDER_INVOICED)
             if "work_text" in fields:
                 if work_order.status == "invoiced":
-                    raise conflict("The work order is already invoiced")
+                    raise conflict(WORK_ORDER_INVOICED)
+                # The text the customer reads: the office's change after
+                # completion is part of the invoicing and logged.
+                if work_order.status == "completed" and data.work_text != work_order.work_text:
+                    _audit(db, work_order, AuditAction.WORK_ORDER_TEXT_ADJUSTED, user_id,
+                           {"from": work_order.work_text, "to": data.work_text})
                 work_order.work_text = data.work_text
             if "description" in fields:
                 work_order.description = data.description
@@ -209,6 +243,15 @@ class WorkOrderService:
                 work_order.priority = data.priority
             if "planned_date" in fields:
                 work_order.planned_date = data.planned_date
+            if "machine_id" in fields and data.machine_id != work_order.machine_id:
+                if work_order.status in CLOSED_STATUSES:
+                    raise conflict(WORK_ORDER_CLOSED)
+                _check_machine(db, tenant_id, data.machine_id)
+                work_order.machine_id = data.machine_id
+            if "hourly_rate" in fields and data.hourly_rate != work_order.hourly_rate:
+                _audit(db, work_order, AuditAction.WORK_ORDER_RATE_ADJUSTED, user_id,
+                       {"from": _money_text(work_order.hourly_rate), "to": _money_text(data.hourly_rate)})
+                work_order.hourly_rate = data.hourly_rate
             if "assigned_to" in fields:
                 _check_assignee(db, tenant_id, data.assigned_to)
                 work_order.assigned_to = data.assigned_to
@@ -346,87 +389,79 @@ class WorkOrderService:
             work_order = get_work_order(db, tenant_id, work_order_id, lock=True)
             if work_order.status != "completed":
                 raise conflict("Only a completed work order can be invoiced")
+            priced = _priced_order(db, tenant_id, work_order)
+            basis = priced["basis"]
+            if basis["unpriced"]:
+                raise conflict(UNPRICED_ROWS)
+            billing.freeze(db, tenant_id, work_order, user_id, basis, priced["machine"], priced["customer"])
             work_order.status = "invoiced"
             work_order.invoiced_at = now()
             work_order.invoiced_by = user_id
-            _audit(db, work_order, AuditAction.WORK_ORDER_INVOICED, user_id,
-                   {"billed_hours": _hours(work_order.billed_hours)})
+            _audit(db, work_order, AuditAction.WORK_ORDER_INVOICED, user_id, {
+                "billed_hours": _hours(work_order.billed_hours),
+                "net_amount": _money_text(basis["net_amount"]),
+                "vat_amount": _money_text(basis["vat_amount"]),
+                "total_amount": _money_text(basis["total_amount"]),
+            })
             return _save(db, work_order)
         except Exception:
             db.rollback()
             raise
 
     @staticmethod
+    def set_part_price(db: Session, tenant_id: uuid.UUID, work_order_id: uuid.UUID,
+                       part_id: uuid.UUID, user_id: uuid.UUID, unit_price: Decimal | None) -> dict:
+        """The office's price of a part on this order; None goes back to the
+        part's sales price. Logged with the price before and after."""
+        try:
+            work_order = get_work_order(db, tenant_id, work_order_id, lock=True)
+            if work_order.status == "invoiced":
+                raise conflict(WORK_ORDER_INVOICED)
+            if net_quantities(db, tenant_id, work_order.id).get(part_id, Decimal("0")) <= 0:
+                raise conflict(PART_NOT_ON_ORDER)
+            part = db.scalar(select(PartDB).where(PartDB.id == part_id, PartDB.tenant_id == tenant_id))
+            current = db.scalar(
+                select(WorkOrderPartPriceDB).where(
+                    WorkOrderPartPriceDB.tenant_id == tenant_id,
+                    WorkOrderPartPriceDB.work_order_id == work_order.id,
+                    WorkOrderPartPriceDB.part_id == part_id,
+                ).with_for_update()
+            )
+            before = current.unit_price if current is not None else part.unit_price
+            if unit_price is None:
+                if current is not None:
+                    db.delete(current)
+            elif current is None:
+                db.add(WorkOrderPartPriceDB(
+                    tenant_id=tenant_id, work_order_id=work_order.id, part_id=part_id,
+                    unit_price=unit_price, set_by=user_id,
+                ))
+            else:
+                current.unit_price = unit_price
+                current.set_by = user_id
+                current.set_at = now()
+            after = unit_price if unit_price is not None else part.unit_price
+            if (current is None) != (unit_price is None) or before != after:
+                _audit(db, work_order, AuditAction.WORK_ORDER_PRICE_ADJUSTED, user_id, {
+                    "article_number": part.article_number,
+                    "from": _money_text(before), "to": _money_text(after),
+                    "own_price": unit_price is not None,
+                })
+            commit(db, unique_constraint="uq_work_order_part_prices_part",
+                   duplicate_detail="The change conflicted with a concurrent change. Try again.")
+            return WorkOrderService.detail(db, tenant_id, work_order.id)
+        except Exception:
+            db.rollback()
+            raise
+
+    @staticmethod
     def detail(db: Session, tenant_id: uuid.UUID, work_order_id: uuid.UUID) -> dict:
-        """Customer, machine card with history, material and invoice basis."""
+        """Customer, machine card with history, material, sessions, travel,
+        photos and the invoice basis."""
         work_order = get_work_order(db, tenant_id, work_order_id)
-
-        machine = customer = None
-        history = []
-        if work_order.machine_id is not None:
-            machine = db.scalar(
-                select(MachineDB).where(
-                    MachineDB.id == work_order.machine_id, MachineDB.tenant_id == tenant_id,
-                )
-            )
-        if machine is not None:
-            customer = db.scalar(
-                select(CustomerDB).where(
-                    CustomerDB.id == machine.customer_id, CustomerDB.tenant_id == tenant_id,
-                )
-            )
-            history = machine_history(db, tenant_id, machine.id, exclude=work_order.id)
-
-        net = net_quantities(db, tenant_id, work_order.id)
-        parts = {
-            p.id: p
-            for p in db.scalars(
-                select(PartDB).where(PartDB.tenant_id == tenant_id, PartDB.id.in_(list(net)))
-            )
-        } if net else {}
-        lot_net = {key: quantity for key, quantity in net_lot_quantities(db, tenant_id, work_order.id).items()
-                   if quantity > 0}
-        lots_by_id = {
-            lot.id: lot
-            for lot in db.scalars(
-                select(StockLotDB).where(
-                    StockLotDB.tenant_id == tenant_id,
-                    StockLotDB.id.in_([lot_id for _, lot_id in lot_net]),
-                )
-            )
-        } if lot_net else {}
-        lines = []
-        for part_id, quantity in net.items():
-            part = parts.get(part_id)
-            if part is None or quantity <= 0:
-                continue
-            price = Decimal(part.unit_price or 0)
-            lines.append({
-                "part_id": part.id,
-                "article_number": part.article_number,
-                "name": part.name,
-                "location": part.location,
-                "unit": part.unit,
-                "quantity": quantity,
-                "unit_price": price,
-                # Litres and metres have three decimals; amounts are
-                # rounded to whole öre, halves up, as on an invoice.
-                "amount": (price * quantity).quantize(Decimal("0.01"), ROUND_HALF_UP),
-                "lots": sorted(
-                    (
-                        {
-                            "lot_id": lot_id,
-                            "number": lots_by_id[lot_id].number,
-                            "best_before": lots_by_id[lot_id].best_before,
-                            "quantity": lot_quantity,
-                        }
-                        for (line_part, lot_id), lot_quantity in lot_net.items()
-                        if line_part == part.id
-                    ),
-                    key=lambda lot: lot["number"],
-                ),
-            })
-        lines.sort(key=lambda line: line["name"].lower())
+        priced = _priced_order(db, tenant_id, work_order)
+        machine, customer, basis = priced["machine"], priced["customer"], priced["basis"]
+        history = machine_history(db, tenant_id, machine.id, exclude=work_order.id) if machine else []
 
         at = now()
         sessions = [
@@ -442,38 +477,122 @@ class WorkOrderService:
             }
             for session in work_order.sessions
         ]
-        charges = charge_rows(charges_of(db, tenant_id, work_order.id))
         photos = photos_of(db, tenant_id, [work_order.id]).get(work_order.id, [])
 
-        rate = Decimal(str(settings.WORKSHOP_HOURLY_RATE))
-        hours = (
-            Decimal(work_order.billed_hours)
-            if work_order.billed_hours is not None
-            else billable_hours(elapsed_seconds(work_order, at))
-        )
-        parts_amount = sum((line["amount"] for line in lines), Decimal("0"))
-        labor_amount = hours * rate
-        charges_amount = sum(
-            (charge["amount"] for charge in charges if charge["amount"] is not None), Decimal("0"),
-        )
+        def total(kinds) -> Decimal:
+            return sum(
+                (line["amount"] for line in basis["lines"] if line["kind"] in kinds and line["amount"] is not None),
+                Decimal("0"),
+            )
 
+        labor = next(line for line in basis["lines"] if line["kind"] == "labor")
         return {
             "work_order": work_order,
             "customer": customer,
             "machine": machine,
             "machine_history": history,
-            "lines": lines,
+            "lines": priced["lines"],
             "sessions": sessions,
-            "charges": charges,
+            "charges": priced["charges"],
             "photos": photos,
-            "hourly_rate": rate,
-            "hours": hours,
-            "labor_amount": labor_amount,
-            "parts_amount": parts_amount,
-            "charges_amount": charges_amount,
-            "unpriced_charges": sum(1 for charge in charges if charge["amount"] is None),
-            "total_amount": labor_amount + parts_amount + charges_amount,
+            "hourly_rate": basis["hourly_rate"],
+            "hours": labor["quantity"],
+            "labor_amount": labor["amount"],
+            "parts_amount": total({"part"}),
+            "charges_amount": total({"travel_time", "callout", "mileage"}),
+            "unpriced_charges": basis["unpriced"],
+            "total_amount": basis["net_amount"],
+            "basis": basis,
         }
+
+
+def _part_lines(db: Session, tenant_id: uuid.UUID, work_order: WorkOrderDB) -> list[dict]:
+    """The parts on the order (withdrawn minus returned), with their lots
+    and the price they are billed at."""
+    net = net_quantities(db, tenant_id, work_order.id)
+    parts = {
+        p.id: p
+        for p in db.scalars(
+            select(PartDB).where(PartDB.tenant_id == tenant_id, PartDB.id.in_(list(net)))
+        )
+    } if net else {}
+    own_prices = billing.part_prices(db, tenant_id, work_order.id)
+    lot_net = {key: quantity for key, quantity in net_lot_quantities(db, tenant_id, work_order.id).items()
+               if quantity > 0}
+    lots_by_id = {
+        lot.id: lot
+        for lot in db.scalars(
+            select(StockLotDB).where(
+                StockLotDB.tenant_id == tenant_id,
+                StockLotDB.id.in_([lot_id for _, lot_id in lot_net]),
+            )
+        )
+    } if lot_net else {}
+    lines = []
+    for part_id, quantity in net.items():
+        part = parts.get(part_id)
+        if part is None or quantity <= 0:
+            continue
+        price = own_prices.get(part.id, part.unit_price)
+        lines.append({
+            "part_id": part.id,
+            "article_number": part.article_number,
+            "name": part.name,
+            "location": part.location,
+            "unit": part.unit,
+            "quantity": quantity,
+            "unit_price": price,
+            "list_price": part.unit_price,
+            "price_adjusted": part.id in own_prices,
+            # Litres and metres have three decimals; amounts are
+            # rounded to whole öre, halves up, as on an invoice.
+            "amount": billing.money(price * quantity),
+            "lots": sorted(
+                (
+                    {
+                        "lot_id": lot_id,
+                        "number": lots_by_id[lot_id].number,
+                        "best_before": lots_by_id[lot_id].best_before,
+                        "quantity": lot_quantity,
+                    }
+                    for (line_part, lot_id), lot_quantity in lot_net.items()
+                    if line_part == part.id
+                ),
+                key=lambda lot: lot["number"],
+            ),
+        })
+    lines.sort(key=lambda line: line["name"].lower())
+    return lines
+
+
+def _priced_order(db: Session, tenant_id: uuid.UUID, work_order: WorkOrderDB) -> dict:
+    """The order's machine, customer, parts, travel rows and invoice basis:
+    frozen once invoiced, else computed from today's prices."""
+    machine, customer = billing.machine_and_customer(db, tenant_id, work_order)
+    prices = billing.company_prices(db, tenant_id)
+    rate, source = billing.order_rate(work_order, customer, prices)
+    lines = _part_lines(db, tenant_id, work_order)
+    charges = billing.charge_rows(charges_of(db, tenant_id, work_order.id), prices, rate)
+    frozen = billing.basis_of(db, tenant_id, work_order.id)
+    if frozen is not None:
+        basis = billing.frozen_basis(frozen)
+        # The parts at the prices they were invoiced at.
+        invoiced = {line["ref_id"]: line["unit_price"] for line in basis["lines"] if line["kind"] == "part"}
+        for line in lines:
+            if line["part_id"] in invoiced:
+                line["unit_price"] = invoiced[line["part_id"]]
+                line["amount"] = billing.money(line["unit_price"] * line["quantity"])
+    else:
+        hours = (
+            Decimal(work_order.billed_hours)
+            if work_order.billed_hours is not None
+            else billable_hours(elapsed_seconds(work_order))
+        )
+        basis = billing.compute_basis(
+            prices=prices, hours=hours, hourly_rate=rate, rate_source=source, customer=customer,
+            charges=charges, lines=lines,
+        )
+    return {"machine": machine, "customer": customer, "lines": lines, "charges": charges, "basis": basis}
 
 
 work_order_service = WorkOrderService()

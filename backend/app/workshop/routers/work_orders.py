@@ -149,6 +149,34 @@ def remove_charge(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+@router.patch("/{work_order_id}/charges/{charge_id}", response_model=schemas.WorkOrderChargeResponse)
+def adjust_charge(
+    work_order_id: uuid.UUID,
+    charge_id: uuid.UUID,
+    data: schemas.WorkOrderChargeUpdate,
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(work_order_manager),
+):
+    """The office corrects a travel row before invoicing: quantity, note or
+    price (null for the company's price). Logged."""
+    return field_service.adjust_charge(db, actor.tenant_id, work_order_id, charge_id, actor.user_id, data)
+
+
+@router.put("/{work_order_id}/parts/{part_id}/price", response_model=schemas.WorkOrderDetail)
+def set_part_price(
+    work_order_id: uuid.UUID,
+    part_id: uuid.UUID,
+    data: schemas.PartPriceSet,
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(work_order_manager),
+):
+    """The office's price of a part on this order (null for the part's own
+    price). Returns the work order with the new invoice basis. Logged."""
+    return work_order_service.set_part_price(
+        db, actor.tenant_id, work_order_id, part_id, actor.user_id, data.unit_price,
+    )
+
+
 @router.post(
     "/{work_order_id}/photos",
     response_model=schemas.WorkOrderPhotoResponse,

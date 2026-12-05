@@ -26,6 +26,9 @@ export type Job = {
   timer_started_at: string | null;
   worked_seconds: number;
   billed_hours: string | null;
+  // The office's hourly rate for this order; null for the customer's or
+  // the company's.
+  hourly_rate: string | null;
   completed_at: string | null;
   completed_by: string | null;
   invoiced_at: string | null;
@@ -37,6 +40,13 @@ export type Customer = {
   name: string;
   phone: string | null;
   address: string | null;
+  email: string | null;
+  org_number: string | null;
+  // The customer's own hourly rate; null for the company's.
+  hourly_rate: string | null;
+  parts_discount_percent: string;
+  terms: string | null;
+  archived_at: string | null;
   created_at: string;
 };
 
@@ -48,6 +58,7 @@ export type Machine = {
   year: number | null;
   customer_id: string;
   notes: string | null;
+  archived_at: string | null;
   created_at: string;
 };
 
@@ -58,7 +69,11 @@ export type JobLine = {
   location: string | null;
   unit: string;
   quantity: number;
+  // The price billed: the office's price on the order, else list_price.
   unit_price: string;
+  list_price?: string;
+  price_adjusted?: boolean;
+  // Before the customer's discount on parts.
   amount: string;
   // Batches and serial numbers on the order, net of returns.
   lots?: DocumentLot[];
@@ -81,8 +96,10 @@ export type JobCharge = {
   note: string | null;
   user_id: string;
   created_at: string;
-  // Null when no price is configured for the kind.
+  // Null when no price is set for the kind.
   unit_price: string | null;
+  // The office set this row's price.
+  price_adjusted?: boolean;
   amount: string | null;
 };
 
@@ -125,9 +142,70 @@ export type JobDetail = {
   parts_amount: string;
   // Travel, call-outs and mileage with a price.
   charges_amount: string;
-  // Rows without a configured price, left out of the total.
+  // Rows without a price, left out of the total.
   unpriced_charges: number;
+  // Excluding VAT; basis has the VAT.
   total_amount: string;
+  basis: InvoiceBasis;
+};
+
+export type InvoiceLineKind = "labor" | ChargeKind | "part";
+
+export type InvoiceBasisLine = {
+  kind: InvoiceLineKind;
+  // The part or the travel row the line comes from.
+  ref_id: string | null;
+  article_number: string | null;
+  description: string;
+  quantity: number;
+  unit: string;
+  // Null for a travel row without a price.
+  unit_price: string | null;
+  discount_percent: string;
+  amount: string | null;
+  price_adjusted: boolean;
+};
+
+// Who and what a frozen basis was billed for, as it was then.
+export type BilledTo = {
+  customer_name: string | null;
+  customer_org_number: string | null;
+  customer_address: string | null;
+  customer_email: string | null;
+  customer_terms: string | null;
+  machine: string | null;
+  work_text: string | null;
+};
+
+// The invoice basis: frozen once invoiced, else as it stands with today's
+// prices (backend/app/workshop/billing.py).
+export type InvoiceBasis = {
+  frozen: boolean;
+  created_at: string | null;
+  created_by: string | null;
+  lines: InvoiceBasisLine[];
+  // Frozen only.
+  billed_to: BilledTo | null;
+  hourly_rate: string;
+  rate_source: "order" | "customer" | "company" | "frozen";
+  parts_discount_percent: string;
+  vat_percent: string;
+  net_amount: string;
+  vat_amount: string;
+  total_amount: string;
+  unpriced: number;
+};
+
+// The company's prices excluding VAT (GET /workshop/prices).
+export type Prices = {
+  hourly_rate: string;
+  travel_rate: string | null;
+  callout_fee: string | null;
+  mileage_rate: string | null;
+  vat_percent: string;
+  configured: boolean;
+  updated_at: string | null;
+  updated_by: string | null;
 };
 
 // The part fields the job flow uses (GET /workshop/parts).

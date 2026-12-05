@@ -6,8 +6,11 @@ prices and barcodes, batches with best-before dates (one of them expired)
 and serial numbers, a main warehouse with zones and shelves, a service van
 per technician loaded from the warehouse (first expired first), a few
 work orders with priorities and planned days (today, tomorrow and not
-planned), an invoiced brake job on the Scania so its machine card has
-history (work, travel and a part from the van), and a stock count of zone
+planned), the company's prices and a customer with its own hourly rate
+and parts discount, an invoiced brake job on the Scania so its machine
+card has history (work, travel and a part from the van), an oil change
+waiting in the office's billing queue (travel, a call-out, mileage, a
+filter and loose oil), and a stock count of zone
 B that the warehouse worker has counted (two differences and an unknown
 item) and that waits for the administrator's approval, so the whole flow
 can be tried at once. All data is made up.
@@ -33,7 +36,7 @@ from app.database import SessionLocal
 from app.security.permissions import UserRole
 from app.security.user_service import user_service
 from app.tenants.db_models import TenantDB
-from app.workshop import ledger, lots, schemas
+from app.workshop import billing, ledger, lots, schemas
 from app.workshop.field_service import field_service
 from app.workshop.locations_service import ensure_default_location
 from app.workshop.models import (
@@ -154,38 +157,76 @@ ORDERS = [
     ("MK-1042", "Skopan sjunker när maskinen står. Kunden står still.", None, "urgent", 0),
 ]
 
-# An earlier job on the Scania, done and invoiced, for its machine card.
-EARLIER_JOB = {
-    "order_number": "1000",
-    "machine": "MK-0877",
-    "technician": "patrik@demo.se",
-    "description": "Bromsbelägg fram slitna enligt besiktningen.",
-    "part": ("10-4415", "1"),
-    "travel": ("0.5", "Industrivägen 4 tur och retur"),
-    "minutes": 72,
-    "work_text": "Bytt bromsbelägg fram. Skivorna mätta till 26,2 mm, inom gränsen.",
+# The company's prices excluding VAT. Travel time is billed at the hourly
+# rate (no travel rate of its own); call-outs and mileage have a price.
+PRICES = {
+    "hourly_rate": "895",
+    "travel_rate": None,
+    "callout_fee": "495",
+    "mileage_rate": "6.50",
+    "vat_percent": "25",
 }
 
+# Ekholms Åkeri has a framework agreement: its own hourly rate and a
+# discount on parts.
+CUSTOMER_TERMS = {
+    "ekholm": {
+        "email": "ekonomi@ekholms-akeri.example",
+        "hourly_rate": "850",
+        "parts_discount_percent": "10",
+        "terms": "Ramavtal 2026: 30 dagar netto, 10 % rabatt på reservdelar.",
+    },
+}
 
-def _earlier_job(db, tenant_id: uuid.UUID, technician: uuid.UUID, office: uuid.UUID,
-                 machine_id: uuid.UUID, part_id: uuid.UUID) -> None:
-    """The earlier brake job, through the same services as the app: the
-    technician starts the clock, takes the part from the van, registers
-    the travel and finishes; the office marks it invoiced. Only the start
-    of the work session is moved back, so the job took a while."""
-    job = EARLIER_JOB
+# Jobs already done: an earlier brake job on the Scania, invoiced, for its
+# machine card; and an oil change on the tractor finished today, waiting
+# in the office's billing queue. Parts are taken from the technician's van.
+DONE_JOBS = [
+    {
+        "order_number": "1000",
+        "machine": "MK-0877",
+        "technician": "patrik@demo.se",
+        "description": "Bromsbelägg fram slitna enligt besiktningen.",
+        "parts": [("10-4415", "1")],
+        "charges": [("travel_time", "0.5", "Industrivägen 4 tur och retur")],
+        "minutes": 72,
+        "work_text": "Bytt bromsbelägg fram. Skivorna mätta till 26,2 mm, inom gränsen.",
+        "invoiced": True,
+    },
+    {
+        "order_number": "1006",
+        "machine": "MK-1310",
+        "technician": "sara@demo.se",
+        "description": "Oljebyte motor, kunden vill ha det gjort på gården.",
+        "parts": [("40-0610", "1"), ("40-0599", "12.5")],
+        "charges": [("travel_time", "1", "Grillby tur och retur"), ("callout", "1", None),
+                    ("mileage", "46", None)],
+        "minutes": 50,
+        "work_text": "Bytt motorolja (12,5 l 15W-40) och oljefilter. Inga läckage vid provkörning.",
+        "invoiced": False,
+    },
+]
+
+
+def _done_job(db, tenant_id: uuid.UUID, job: dict, technician: uuid.UUID, office: uuid.UUID,
+              machine_id: uuid.UUID, parts: dict) -> None:
+    """A finished job, through the same services as the app: the
+    technician starts the clock, takes the parts from the van, registers
+    the travel and finishes; the office marks it invoiced if it was. Only
+    the start of the work session is moved back, so the job took a while."""
     order = work_order_service.create_work_order(db, tenant_id, schemas.WorkOrderCreate(
         order_number=job["order_number"], description=job["description"],
         machine_id=machine_id, assigned_to=technician,
     ))
     work_order_service.start(db, tenant_id, order.id, technician, UserRole.TECHNICIAN.value)
-    stock_service.create_withdrawal(db, tenant_id, technician, schemas.PartWithdrawalCreate(
-        part_id=part_id, work_order_id=order.id, quantity=Decimal(job["part"][1]),
-    ))
-    hours, note = job["travel"]
-    field_service.add_charge(db, tenant_id, order.id, technician, UserRole.TECHNICIAN.value,
-                             schemas.WorkOrderChargeCreate(kind="travel_time", quantity=Decimal(hours),
-                                                           note=note))
+    for article, quantity in job["parts"]:
+        stock_service.create_withdrawal(db, tenant_id, technician, schemas.PartWithdrawalCreate(
+            part_id=parts[article].id, work_order_id=order.id, quantity=Decimal(quantity),
+        ))
+    for kind, quantity, note in job["charges"]:
+        field_service.add_charge(db, tenant_id, order.id, technician, UserRole.TECHNICIAN.value,
+                                 schemas.WorkOrderChargeCreate(kind=kind, quantity=Decimal(quantity),
+                                                               note=note))
     session = db.scalar(select(WorkSessionDB).where(
         WorkSessionDB.work_order_id == order.id, WorkSessionDB.ended_at.is_(None),
     ))
@@ -193,7 +234,8 @@ def _earlier_job(db, tenant_id: uuid.UUID, technician: uuid.UUID, office: uuid.U
     db.commit()
     work_order_service.complete(db, tenant_id, order.id, technician, UserRole.TECHNICIAN.value,
                                 schemas.WorkOrderComplete(work_text=job["work_text"]))
-    work_order_service.mark_invoiced(db, tenant_id, order.id, office)
+    if job["invoiced"]:
+        work_order_service.mark_invoiced(db, tenant_id, order.id, office)
 
 
 def _count_zone_b(db, tenant_id: uuid.UUID, counter: uuid.UUID, zone_id: uuid.UUID,
@@ -255,7 +297,14 @@ def main() -> None:
 
         customers = {}
         for key, (name, phone, address) in CUSTOMERS.items():
-            customers[key] = CustomerDB(tenant_id=tenant.id, name=name, phone=phone, address=address)
+            terms = CUSTOMER_TERMS.get(key, {})
+            customers[key] = CustomerDB(
+                tenant_id=tenant.id, name=name, phone=phone, address=address,
+                email=terms.get("email"),
+                hourly_rate=Decimal(terms["hourly_rate"]) if "hourly_rate" in terms else None,
+                parts_discount_percent=Decimal(terms.get("parts_discount_percent", "0")),
+                terms=terms.get("terms"),
+            )
             db.add(customers[key])
         db.flush()
 
@@ -270,6 +319,7 @@ def main() -> None:
 
         office = users["kontor@demo.se"].id
         warehouse_worker = users["lager@demo.se"].id
+        billing.update_prices(db, tenant.id, office, schemas.PricesUpdate(**PRICES))
 
         main = ensure_default_location(db, tenant.id)
         places: dict[str, StockLocationDB] = {}
@@ -367,8 +417,9 @@ def main() -> None:
                 assigned_to=users[technician].id if technician else None, priority=priority,
                 planned_date=today + timedelta(days=planned_in) if planned_in is not None else None,
             ))
-        _earlier_job(db, tenant.id, users[EARLIER_JOB["technician"]].id, office,
-                     machines[EARLIER_JOB["machine"]].id, parts[EARLIER_JOB["part"][0]].id)
+        for job in DONE_JOBS:
+            _done_job(db, tenant.id, job, users[job["technician"]].id, office,
+                      machines[job["machine"]].id, parts)
         _count_zone_b(db, tenant.id, warehouse_worker, zones["B"].id, places[COUNT_UNKNOWN[0]].id)
     except Exception:
         db.rollback()

@@ -113,10 +113,11 @@ committed.
 | `API_DOCS` | `true` | Interactive API docs at `/docs`; must be `false` in production |
 | `OLLAMA_BASE_URL`, `OLLAMA_MODEL` | local | Local Ollama server and chat model |
 | `STORAGE_DIR` | `storage` | Uploaded files: part images, work order photos, knowledge documents. In the Docker setup a volume that the backup includes |
-| `WORKSHOP_HOURLY_RATE` | `895` | Labour rate per hour excluding VAT on the invoice basis |
-| `WORKSHOP_TRAVEL_RATE` | empty | Price per hour of travel time excluding VAT; empty bills travel at `WORKSHOP_HOURLY_RATE` |
-| `WORKSHOP_CALLOUT_FEE` | empty | Price per call-out (framkörning) excluding VAT; empty leaves the rows unpriced ("pris saknas") |
-| `WORKSHOP_MILEAGE_RATE` | empty | Price per kilometre excluding VAT; empty leaves the rows unpriced |
+| `WORKSHOP_HOURLY_RATE` | `895` | Labour rate per hour excluding VAT, until the company saves its own prices under "Priser" |
+| `WORKSHOP_TRAVEL_RATE` | empty | Price per hour of travel time excluding VAT; empty bills travel at the order's hourly rate. A default like the one above |
+| `WORKSHOP_CALLOUT_FEE` | empty | Price per call-out (framkörning) excluding VAT; empty leaves the rows for the office to price. A default |
+| `WORKSHOP_MILEAGE_RATE` | empty | Price per kilometre excluding VAT; empty leaves the rows for the office to price. A default |
+| `WORKSHOP_VAT_PERCENT` | `25` | VAT on the invoice basis, 0–100. A default |
 | `WORKSHOP_TIMEZONE` | `Europe/Stockholm` | The workshop's time zone (IANA name): what "today" is when a batch counts as expired; checked at start |
 
 With `ENVIRONMENT=production` the backend refuses to start, and names every
@@ -180,8 +181,11 @@ true.
     leaves no entry.
   - Recorded: tenant created; user created, role changed, deactivated,
     activated, password set by an administrator, own password changed; a
-    copied refresh token detected; part price changed; billed hours
-    adjusted, work order reopened, marked invoiced; stock count approved or
+    copied refresh token detected; part price changed; the company's
+    prices changed; every adjustment of an invoice basis (hours, hourly
+    rate, travel rows, part prices on the order, the work text), work order
+    reopened, marked invoiced (with net, VAT and total); a customer or
+    machine changed, archived or restored; stock count approved or
     rejected (expected, counted, difference, who counted, the lot); a
     part's tracking changed (from, to, the lots its stock was put into);
     a lot's best-before date corrected.
@@ -222,15 +226,18 @@ record is always taken from the logged-in session, never from the request.
   `start` assigns the job to the user if it is free; a technician may not
   work on a job assigned to someone else (403). `complete` stops the clock
   and sets `billed_hours` to every started quarter of the time worked (at
-  least 0.25). The office can adjust hours while `completed`, `reopen` it,
-  or mark it `invoiced`. Withdrawals, returns and receipts to a closed
-  order give 409.
+  least 0.25). The office adjusts the invoice basis while `completed` (see
+  Office and invoicing below), can `reopen` it, or mark it `invoiced`.
+  Withdrawals, returns and receipts to a closed order give 409.
+- The office changes the description and the machine of an order until
+  it is completed. An archived machine, or a machine of an archived
+  customer, gets no new orders (409).
 - The clock is a list of work sessions (`work_sessions`), see below.
   Opening a job never starts it; "Påbörja" does.
 - `GET /workshop/work-orders/{id}` returns customer, machine, the machine's
   closed jobs (history), the work sessions, travel rows, photos, priced
   lines (withdrawals minus returns), hours, labour, travel, parts and
-  total. The hourly rate is `WORKSHOP_HOURLY_RATE`.
+  total, and `basis`: the invoice basis with VAT (below).
 - Unused material goes back with `POST /workshop/returns` (never more than
   is on the order).
 
@@ -252,11 +259,12 @@ record is always taken from the logged-in session, never from the request.
 - **Travel and call-outs** (`work_order_charges`): travel time in hours
   (quarter hours, at most 24 on a row), call-outs (whole numbers, at most
   10) and mileage in kilometres (one decimal, at most 5 000), with an
-  optional note. They are priced when the work order is read:
-  `WORKSHOP_TRAVEL_RATE` (else the hourly rate), `WORKSHOP_CALLOUT_FEE`
-  and `WORKSHOP_MILEAGE_RATE`. A row without a price is left out of the
-  total and counted in `unpriced_charges`; the invoice basis says "pris
-  saknas" on it.
+  optional note. They are priced when the work order is read: the row's
+  own price set by the office, else the company's price for the kind
+  (travel time without a travel rate: the order's hourly rate). A row
+  without a price is left out of the total and counted in
+  `unpriced_charges`; the invoice basis says "pris saknas" on it, and the
+  order cannot be invoiced until it has one.
 - **Photos** (`work_order_photos`): kind `damage`, `nameplate`,
   `finished` or `other`, with an optional caption. JPEG, PNG or WebP up to
   15 MB, turned upright, scaled to at most 2048 px (a nameplate stays
@@ -269,12 +277,70 @@ record is always taken from the logged-in session, never from the request.
 - Who may add and remove them: technicians on their own and unassigned
   jobs, the office on any job (the same rule as the work text). Only the
   person who added a row or photo, or the office, removes it, and the
-  removal is in the audit log. Travel is changed until the job is
-  completed (then the office reopens it); photos until it is invoiced.
+  removal is in the audit log. Technicians change travel until the job is
+  completed, the office until it is invoiced; photos until it is invoiced.
 - **Machine history** (`GET /workshop/machines/{id}/history`, and in the
   work order): the machine's completed and invoiced jobs, newest first,
   with the work text, who completed it, the parts fitted (withdrawn minus
   returned) and the photos.
+
+#### Office and invoicing (`billing.py`, `work_order_service.py`, `field_service.py`)
+
+Fältkoll makes the invoice basis; the invoice itself is made in the ERP
+(Pyramid). All prices exclude VAT.
+
+- **The company's prices** (`workshop_settings`, one row per tenant;
+  `GET /workshop/prices`, `PUT /workshop/prices` with `INVOICE`): hourly
+  rate, travel rate, call-out fee, mileage rate per km and VAT. Until a
+  company saves its own, the `WORKSHOP_*` settings are used
+  (`configured: false`). Every change is in the audit log
+  (`prices.changed`, each price before and after).
+- **Which price applies**, as the order is read:
+  - Labour: the order's `hourly_rate`, else the customer's, else the
+    company's (`rate_source` says which).
+  - Travel time: the row's `unit_price`, else the company's travel rate,
+    else the order's hourly rate. Call-outs and mileage: the row's price,
+    else the company's, else none.
+  - Parts: the office's price on this order (`work_order_part_prices`),
+    else the part's sales price, less the customer's
+    `parts_discount_percent`.
+  - Amounts are rounded to whole öre, halves up, per row; VAT is the net
+    amount times the VAT rate, rounded the same way.
+- **The billing queue.** A completed order is adjusted before it is
+  invoiced, and each change is logged with the value before and after:
+  billed hours (`work_order.hours_adjusted`), the order's hourly rate
+  (`PATCH /workshop/work-orders/{id}` with `hourly_rate`, null for the
+  customer's or company's; `work_order.rate_adjusted`), a travel row's
+  quantity, price or note (`PATCH .../charges/{charge_id}`;
+  `work_order.charge_adjusted`), a part's price on the order
+  (`PUT .../parts/{part_id}/price`, null for the part's own;
+  `work_order.price_adjusted`) and the work text
+  (`work_order.text_adjusted`). Nothing can be adjusted once the order is
+  invoiced (409).
+- **The frozen basis** (`invoice_bases`, `invoice_basis_lines`): marking
+  an order invoiced stores the basis as it is: the customer (name,
+  organisation number, address, e-mail, terms), machine, work text, every
+  row with quantity, price, discount and whether the office set the
+  price, the net amount, VAT and total. It is refused (409) while a row
+  has no price. A database trigger refuses every UPDATE and DELETE on both
+  tables, so later price, customer or part changes never alter what was
+  invoiced; the work order shows the frozen basis from then on
+  (`basis.frozen`, `basis.billed_to`). Orders invoiced before
+  `f2b8d4c6a1e3` have no frozen basis and are shown with today's prices.
+
+#### Customers and machines (`registry_service.py`)
+
+- A customer has a name, phone, address, e-mail, organisation number, its
+  own hourly rate (empty: the company's), a discount on parts (0–100 %)
+  and agreement terms (shown on the invoice basis).
+- `PATCH /workshop/customers/{id}` and `PATCH /workshop/machines/{id}`
+  change the fields sent (a machine can get another owner); every change
+  is logged with the value before and after (`customer.updated`,
+  `machine.updated`).
+- `POST .../{id}/archive` and `.../{id}/restore` (`MANAGE_REGISTRY`): an
+  archived customer gets no new machines or orders, an archived machine
+  no new orders; the history and the orders it already has stay. Both are
+  in the audit log.
 
 #### Parts and part numbers (`parts_service.py`)
 
@@ -545,6 +611,10 @@ to `counting` for a recount, or `cancelled` from either open status.
 | Travel, call-out, mileage row | `user_id`; removal in the audit log | `created_at` |
 | Photo | `user_id`; removal in the audit log | `created_at` |
 | Work order completed, invoiced | `completed_by`, `invoiced_by` | `completed_at`, `invoiced_at` |
+| Frozen invoice basis | `invoice_bases.created_by` | `created_at` |
+| Part price on an order | `work_order_part_prices.set_by`, and the audit log | `set_at` |
+| Company prices | `workshop_settings.updated_by`, and the audit log | `updated_at` |
+| Customer or machine archived | `archived_by`; every change in the audit log | `archived_at` |
 
 Work orders and parts themselves have no creator field; a part's creator
 is the `created_by` of its first primary number.
@@ -559,14 +629,16 @@ requires.
 | Method | Path | Permission |
 |---|---|---|
 | GET | every `/workshop/...` list and detail | `VIEW_DATA` |
-| PATCH | `/workshop/work-orders/{id}` | `VIEW_DATA`, then checked in the service: description, assignee, priority, planned date and billed hours need `MANAGE_WORK_ORDERS`; the work text needs `MANAGE_WORK_ORDERS` or `WORK_ON_JOBS`, and without `MANAGE_WORK_ORDERS` only on your own or an unassigned job |
+| PATCH | `/workshop/work-orders/{id}` | `VIEW_DATA`, then checked in the service: description, machine, assignee, priority, planned date, billed hours and hourly rate need `MANAGE_WORK_ORDERS`; the work text needs `MANAGE_WORK_ORDERS` or `WORK_ON_JOBS`, and without `MANAGE_WORK_ORDERS` only on your own or an unassigned job |
+| PATCH, PUT | `/workshop/work-orders/{id}/charges/{charge_id}`, `/workshop/work-orders/{id}/parts/{part_id}/price` | `MANAGE_WORK_ORDERS` |
 | POST | `/workshop/work-orders/{id}/start`, `/pause`, `/complete` | `WORK_ON_JOBS` |
 | POST, DELETE | `/workshop/work-orders/{id}/charges`, `/charges/{charge_id}`, `/photos`, `/photos/{photo_id}` | `WORK_ON_JOBS` or `MANAGE_WORK_ORDERS`, then checked in the service: technicians only on their own or an unassigned job; removing only your own unless office |
 | GET | `/workshop/work-orders/{id}/photos/{photo_id}`, `/workshop/machines/{id}/history` | `VIEW_DATA` |
 | POST | `/workshop/withdrawals`, `/workshop/returns` | `WORK_ON_JOBS` |
 | POST | `/workshop/work-orders`, `/workshop/work-orders/{id}/reopen` | `MANAGE_WORK_ORDERS` |
 | POST | `/workshop/work-orders/{id}/invoiced` | `INVOICE` |
-| POST | `/workshop/customers`, `/workshop/machines` | `MANAGE_REGISTRY` |
+| POST, PATCH | `/workshop/customers`, `/workshop/machines`, `/{id}`, `/{id}/archive`, `/{id}/restore` | `MANAGE_REGISTRY` |
+| PUT | `/workshop/prices` | `INVOICE` |
 | POST, PATCH | `/workshop/parts`, `/workshop/parts/{id}`, `/aliases`, `/primary-number`, `/numbers/{number_id}/retire`, `/tracking` | `MANAGE_PARTS` |
 | PATCH | `/workshop/stock-lots/{id}` | `MANAGE_PARTS` |
 | POST | `/workshop/receipts` (requires `Idempotency-Key`) | `RECEIVE_GOODS` |
@@ -595,7 +667,7 @@ and a frontend test fails if the two differ.
 | `viewer` (Läsare) | Read everything | No | No | No |
 | `technician` (Tekniker) | Read; take jobs, run the clock, work text, travel and photos, withdrawals and returns, moving stock (loading their van) | Yes | No | No |
 | `warehouse` (Lagermedarbetare) | Read; parts, numbers and locations, receipts, transfers, counts (not their approval), jobs like a technician, withdrawals and returns | Yes | No | No |
-| `office` (Kontor) | Read; create, plan (priority, planned day, assignee), reopen and invoice work orders, correct travel and photos on any job, customers and machines, receipts, integrations | Yes | No | No |
+| `office` (Kontor) | Read; create, plan (priority, planned day, assignee, description, machine), reopen work orders, adjust the invoice basis, set the company's prices and invoice, correct travel and photos on any job, add, edit and archive customers and machines, receipts, integrations | Yes | No | No |
 | `customer_admin` (Administratör) | Everything above, and approving counts | Yes | Yes | Own tenant; creates office, warehouse, technician and viewer users, changes their role, deactivates them and sets new passwords |
 | `platform_admin` | Denied | No, see below | No, see below | All tenants |
 
@@ -637,8 +709,20 @@ after login) and gets the error above.
   (`JobPhotos`: the phone's camera through a file input, kind and
   caption; photos are fetched with the login and shown full size on a
   tap) and "Klar". For the office it adds priority, planned day, the
-  assignee, the invoice basis with travel rows (unpriced ones flagged) and
-  its actions.
+  assignee, "Ändra uppdrag eller maskin" (`OrderEditor`), and on a
+  completed job the billing queue (`BillingPanel`): every row of the
+  invoice basis with a pencil to adjust hours and the order's rate, a
+  travel row's quantity and price, or a part's price on the order; net,
+  VAT and the total; "Kopiera underlag", "Markera fakturerad" (disabled
+  while a row has no price) and "Öppna igen". The work text is edited
+  with an explicit "Spara text" there, since each change is logged. An
+  invoiced job shows the frozen basis.
+- "Arbetsordrar" has the tabs "Översikt", "Ny arbetsorder", "Kunder och
+  maskiner" (`RegistryPanel`: add, edit, archive and restore customers
+  with their own rate, discount and terms, and machine cards; archived
+  ones behind "Visa arkiverade") and "Priser" (`PricesPanel`; editable
+  with `INVOICE`). Archived machines and machines of archived customers
+  are not offered for new orders (`activeMachines`).
 - Parts on site (`PartAdder`): scan with the camera (`BarcodeScanner`,
   loaded on first use, with a torch button where the camera has one),
   a hand or Bluetooth scanner (it types like a keyboard; a fast burst
@@ -654,7 +738,11 @@ after login) and gets the error above.
   none can be picked. A scanned GS1 code (GTIN with batch, serial number,
   date or count) finds the part by its GTIN and names the lot. The lines
   show the lots on the order; the minus button returns them.
-- Pure helpers in `jobLogic.ts`, tested in `tests/jobs.test.ts`.
+- Pure helpers in `jobLogic.ts`, `billingLogic.ts` (amounts, percentages
+  and hours typed the Swedish way, what an adjustment sends, the basis as
+  text) and `registryLogic.ts` (customer and machine forms), tested in
+  `tests/jobs.test.ts`, `tests/billing.test.ts` and
+  `tests/registry.test.ts`.
 - Loading data, the same in every page (lint enforces most of it):
   - `apiRequest` is defined outside `App`, so its identity never changes
     and an effect can depend on it.
@@ -742,12 +830,12 @@ after login) and gets the error above.
     reason when the backend would refuse it.
 - Users are shown as "Du" (the logged-in user), by email when known
   (`userLabel` with the user directory from `GET /workshop/users`), or as
-  "Okänd användare".
+  "Okänd användare"; after "av" as "dig" (`byUserLabel`).
 
 ## 4. Database and migrations
 
 The schema is built by migrations only. The chain has a single head,
-`e5c3a9d7b1f4`:
+`f2b8d4c6a1e3`:
 
 ```text
 <base> -> 0f1501a3b94c  create tenants and users
@@ -769,7 +857,8 @@ The schema is built by migrations only. The chain has a single head,
        -> a3c9e5f17b42  add stock locations, balances per location, transfers and the stock ledger
        -> b6f1d3a8c2e9  add stock lots: batches, serial numbers and best-before dates
        -> d4e8a2c6f1b3  add stock counts
-       -> e5c3a9d7b1f4  add field service: work sessions, travel, photos, priority, planned date (head)
+       -> e5c3a9d7b1f4  add field service: work sessions, travel, photos, priority, planned date
+       -> f2b8d4c6a1e3  add office billing: prices, customer terms, archiving, frozen invoice bases (head)
 ```
 
 - `0f1501a3b94c` creates `tenants` and `users`, which the removed
@@ -868,6 +957,18 @@ The schema is built by migrations only. The chain has a single head,
   finished sessions, and the start of a running one) and **permanently
   deletes who worked when, travel, call-outs, mileage, the photo records,
   priorities and planned days** (photo files stay on disk).
+- `f2b8d4c6a1e3` adds `workshop_settings` (the company's prices),
+  `work_order_part_prices`, `invoice_bases` and `invoice_basis_lines`
+  (with the trigger `invoice_bases_frozen` that refuses UPDATE and
+  DELETE), the customer fields e-mail, organisation number, hourly rate,
+  parts discount (0 for existing customers) and terms, `archived_at` and
+  `archived_by` on customers and machines, `hourly_rate` on work orders
+  and `unit_price` on travel rows. Existing data is not changed; orders
+  invoiced before it have no frozen basis. Its preflight aborts if
+  `workshop_settings` exists. Its downgrade **permanently deletes the
+  companies' prices, the customers' e-mail, organisation numbers, rates,
+  discounts and terms, the archive marks, every price adjustment and
+  every frozen invoice basis**; the work orders, hours and statuses stay.
 - After `alembic upgrade head`, `alembic check` reports no differences
   between the migrations and the models.
 
@@ -1034,7 +1135,9 @@ whoever merges:
      device and has not been tested on real packages.
 11. **AI does not use workshop data.** The AI assistant answers from
    uploaded PDF documents only.
-12. There is no ERP integration yet (Pyramid comes in a later step).
+12. There is no ERP integration yet (Pyramid comes in a later step). The
+   invoice basis is copied as text; PDFs and exports come in the next
+   step.
 13. **Scanner and camera features depend on the device.**
    - The torch button appears only where the browser exposes the camera's
      torch (Chrome on Android does; Safari on iPhone does not).

@@ -83,6 +83,12 @@ class Settings(BaseSettings):
     # Per kilometre.
     WORKSHOP_MILEAGE_RATE: float | None = Field(default=None, ge=0)
 
+    # VAT in percent on the invoice basis.
+    WORKSHOP_VAT_PERCENT: float = Field(default=25.0, ge=0, le=100)
+
+    # The four prices and the VAT rate above are the defaults of a company
+    # that has not set its own in the app (workshop_settings).
+
     # The workshop's time zone (IANA name). Decides which day it is, e.g.
     # whether a batch is past its best-before date.
     WORKSHOP_TIMEZONE: str = "Europe/Stockholm"

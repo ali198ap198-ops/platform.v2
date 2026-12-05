@@ -9,6 +9,7 @@ from pydantic import (
     AfterValidator,
     BaseModel,
     ConfigDict,
+    EmailStr,
     Field,
     PlainSerializer,
     StringConstraints,
@@ -56,6 +57,12 @@ QuantityOrZero = Annotated[
     Field(ge=0, le=MAX_QUANTITY, max_digits=12, decimal_places=3),
     _as_number,
 ]
+
+# A price in kronor excluding VAT, to the öre.
+Price = Annotated[
+    Decimal, Field(ge=0, le=99_999_999, max_digits=10, decimal_places=2),
+]
+Percent = Annotated[Decimal, Field(ge=0, le=100, max_digits=5, decimal_places=2)]
 
 Unit = Annotated[
     str,
@@ -168,6 +175,7 @@ class WorkOrderResponse(BaseModel):
     timer_started_at: datetime | None = None
     worked_seconds: int = 0
     billed_hours: Decimal | None = None
+    hourly_rate: Decimal | None = None
     completed_at: datetime | None = None
     completed_by: uuid.UUID | None = None
     invoiced_at: datetime | None = None
@@ -185,6 +193,10 @@ class WorkOrderUpdate(BaseModel):
     )
     priority: WorkOrderPriority | None = None
     planned_date: date | None = None
+    # The office's hourly rate for this order; None for the customer's or
+    # the company's.
+    hourly_rate: Price | None = None
+    machine_id: uuid.UUID | None = None
 
 
 class WorkOrderComplete(BaseModel):
@@ -230,6 +242,21 @@ class WorkSessionResponse(BaseModel):
     seconds: int
 
 
+class WorkOrderChargeUpdate(BaseModel):
+    """The office's correction of a travel row. unit_price None goes back
+    to the company's price for the kind."""
+
+    quantity: Decimal | None = Field(default=None, gt=0, max_digits=8, decimal_places=2)
+    unit_price: Price | None = None
+    note: str | None = Field(default=None, max_length=500)
+
+    @model_validator(mode="after")
+    def clean_note(self):
+        if self.note is not None:
+            self.note = self.note.strip() or None
+        return self
+
+
 class WorkOrderChargeResponse(BaseModel):
     id: uuid.UUID
     kind: ChargeKind
@@ -237,8 +264,10 @@ class WorkOrderChargeResponse(BaseModel):
     note: str | None
     user_id: uuid.UUID
     created_at: datetime
-    # None when no price is configured for the kind.
+    # None when no price is set for the kind.
     unit_price: Decimal | None
+    # True when the office set this row's price.
+    price_adjusted: bool = False
     amount: Decimal | None
 
 
@@ -264,6 +293,25 @@ class CustomerCreate(BaseModel):
     name: str = Field(min_length=1, max_length=255)
     phone: str | None = Field(default=None, max_length=50)
     address: str | None = Field(default=None, max_length=255)
+    email: EmailStr | None = None
+    org_number: str | None = Field(default=None, max_length=20)
+    # The customer's own hourly rate; None for the company's.
+    hourly_rate: Price | None = None
+    parts_discount_percent: Percent = Decimal("0")
+    terms: str | None = Field(default=None, max_length=2000)
+
+
+class CustomerUpdate(BaseModel):
+    """Only the fields sent are changed."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    phone: str | None = Field(default=None, max_length=50)
+    address: str | None = Field(default=None, max_length=255)
+    email: EmailStr | None = None
+    org_number: str | None = Field(default=None, max_length=20)
+    hourly_rate: Price | None = None
+    parts_discount_percent: Percent | None = None
+    terms: str | None = Field(default=None, max_length=2000)
 
 
 class CustomerResponse(BaseModel):
@@ -273,6 +321,12 @@ class CustomerResponse(BaseModel):
     name: str
     phone: str | None
     address: str | None
+    email: str | None = None
+    org_number: str | None = None
+    hourly_rate: Decimal | None = None
+    parts_discount_percent: Decimal = Decimal("0")
+    terms: str | None = None
+    archived_at: datetime | None = None
     created_at: datetime
 
 
@@ -282,6 +336,18 @@ class MachineCreate(BaseModel):
     registration_number: str | None = Field(default=None, max_length=30)
     year: int | None = Field(default=None, ge=1900, le=2100)
     customer_id: uuid.UUID
+    notes: str | None = None
+
+
+class MachineUpdate(BaseModel):
+    """Only the fields sent are changed; customer_id moves the machine to
+    another owner."""
+
+    machine_number: str | None = Field(default=None, min_length=1, max_length=50)
+    model: str | None = Field(default=None, min_length=1, max_length=255)
+    registration_number: str | None = Field(default=None, max_length=30)
+    year: int | None = Field(default=None, ge=1900, le=2100)
+    customer_id: uuid.UUID | None = None
     notes: str | None = None
 
 
@@ -295,7 +361,29 @@ class MachineResponse(BaseModel):
     year: int | None
     customer_id: uuid.UUID
     notes: str | None
+    archived_at: datetime | None = None
     created_at: datetime
+
+
+class PricesUpdate(BaseModel):
+    """The company's prices, excluding VAT. travel_rate None: travel time
+    at the hourly rate; callout_fee or mileage_rate None: rows of that kind
+    wait for the office to price them."""
+
+    hourly_rate: Price
+    travel_rate: Price | None = None
+    callout_fee: Price | None = None
+    mileage_rate: Price | None = None
+    vat_percent: Percent
+
+
+class PricesResponse(PricesUpdate):
+    model_config = ConfigDict(from_attributes=True)
+
+    # False while the defaults from the configuration apply.
+    configured: bool
+    updated_at: datetime | None
+    updated_by: uuid.UUID | None
 
 
 class WorkOrderLine(BaseModel):
@@ -307,7 +395,11 @@ class WorkOrderLine(BaseModel):
     location: str | None
     unit: str
     quantity: QuantityOut
+    # The price billed: the office's price on the order, else list_price.
     unit_price: Decimal
+    list_price: Decimal
+    price_adjusted: bool = False
+    # Before the customer's discount on parts.
     amount: Decimal
     # Batches and serial numbers on the order, net of returns.
     lots: list[DocumentLot] = []
@@ -335,6 +427,60 @@ class MachineHistoryEntry(BaseModel):
     photos: list[WorkOrderPhotoResponse] = []
 
 
+InvoiceLineKind = Literal["labor", "travel_time", "callout", "mileage", "part"]
+
+
+class InvoiceBasisLine(BaseModel):
+    kind: InvoiceLineKind
+    # The part, or the travel row, the line comes from.
+    ref_id: uuid.UUID | None
+    article_number: str | None
+    description: str
+    quantity: QuantityOut
+    unit: str
+    # None for a travel row without a price.
+    unit_price: Decimal | None
+    discount_percent: Decimal
+    amount: Decimal | None
+    # The office set this line's price on the order.
+    price_adjusted: bool
+
+
+class BilledTo(BaseModel):
+    """Who and what a frozen basis was billed for, as it was then."""
+
+    customer_name: str | None
+    customer_org_number: str | None
+    customer_address: str | None
+    customer_email: str | None
+    customer_terms: str | None
+    machine: str | None
+    work_text: str | None
+
+
+class InvoiceBasis(BaseModel):
+    """The invoice basis: frozen when the order was invoiced, else as it
+    stands with today's prices."""
+
+    frozen: bool
+    created_at: datetime | None
+    created_by: uuid.UUID | None
+    lines: list[InvoiceBasisLine]
+    # Frozen only: the customer, machine and text as invoiced.
+    billed_to: BilledTo | None
+    hourly_rate: Decimal
+    # Where the hourly rate comes from: "order", "customer", "company", or
+    # "frozen" once invoiced.
+    rate_source: Literal["order", "customer", "company", "frozen"]
+    parts_discount_percent: Decimal
+    vat_percent: Decimal
+    net_amount: Decimal
+    vat_amount: Decimal
+    total_amount: Decimal
+    # Lines without a price, left out of the amounts.
+    unpriced: int
+
+
 class WorkOrderDetail(BaseModel):
     """Everything a technician needs on site, and the invoice basis."""
 
@@ -354,9 +500,17 @@ class WorkOrderDetail(BaseModel):
     parts_amount: Decimal
     # Travel, call-outs and mileage with a price.
     charges_amount: Decimal
-    # Rows without a configured price, left out of the total.
+    # Rows without a price, left out of the total.
     unpriced_charges: int
+    # Excluding VAT; basis has the VAT.
     total_amount: Decimal
+    basis: InvoiceBasis
+
+
+class PartPriceSet(BaseModel):
+    """The office's price of a part on one order; None for the part's own."""
+
+    unit_price: Price | None
 
 
 class PartReturnCreate(BaseModel):
@@ -392,11 +546,6 @@ class PartReturnResponse(BaseModel):
 # -------------------------
 # Parts
 # -------------------------
-
-Price = Annotated[
-    Decimal, Field(ge=0, le=99_999_999, max_digits=10, decimal_places=2),
-]
-
 
 class PartCreate(BaseModel):
     article_number: ArticleNumber

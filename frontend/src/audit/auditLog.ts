@@ -1,6 +1,7 @@
 // The audit log (GET /audit-log, backend/app/audit): who changed users,
-// roles, passwords, prices, hours, invoicing, removed travel rows and
-// photos, stock count approvals, and how parts are traced (batches, serial
+// roles, passwords, prices, hours, invoicing and every adjustment of an
+// invoice basis, removed travel rows and photos, customers and machines,
+// stock count approvals, and how parts are traced (batches, serial
 // numbers, best-before dates).
 
 import { CHARGE_LABELS, formatCharge, PHOTO_KIND_LABELS } from "../jobs/jobLogic.ts";
@@ -36,15 +37,30 @@ export const AUDIT_FILTERS: ReadonlyArray<{ label: string; actions: readonly str
     label: "Lösenord och inloggning",
     actions: ["user.password_reset", "user.password_changed", "session.reuse_detected"],
   },
-  { label: "Priser", actions: ["part.price_changed"] },
+  { label: "Priser", actions: ["part.price_changed", "prices.changed"] },
   {
     label: "Arbetsordrar och fakturering",
     actions: [
       "work_order.hours_adjusted",
+      "work_order.rate_adjusted",
+      "work_order.charge_adjusted",
+      "work_order.price_adjusted",
+      "work_order.text_adjusted",
       "work_order.reopened",
       "work_order.invoiced",
       "work_order.charge_removed",
       "work_order.photo_removed",
+    ],
+  },
+  {
+    label: "Kunder och maskiner",
+    actions: [
+      "customer.updated",
+      "customer.archived",
+      "customer.restored",
+      "machine.updated",
+      "machine.archived",
+      "machine.restored",
     ],
   },
   {
@@ -93,6 +109,61 @@ function signed(value: unknown): string {
   return `${number > 0 ? "+" : ""}${swedishNumber(value)}`;
 }
 
+// An amount in kronor, or what "none" means for it.
+function kronor(value: unknown, none = "inget"): string {
+  return value === null || value === undefined ? none : `${swedishNumber(value)} kr`;
+}
+
+// The company's prices and a customer's or machine's fields, as named in
+// the app.
+const FIELD_LABELS: Record<string, string> = {
+  hourly_rate: "timpris",
+  travel_rate: "restid",
+  callout_fee: "framkörning",
+  mileage_rate: "milersättning",
+  vat_percent: "moms",
+  name: "namn",
+  phone: "telefon",
+  address: "adress",
+  email: "e-post",
+  org_number: "organisationsnummer",
+  parts_discount_percent: "rabatt på artiklar",
+  terms: "villkor",
+  machine_number: "MK-nummer",
+  model: "modell",
+  registration_number: "reg.nr",
+  year: "årsmodell",
+  notes: "anteckningar",
+  customer_id: "ägare",
+  quantity: "antal",
+  unit_price: "pris",
+  note: "notering",
+};
+
+const PERCENT_FIELDS = new Set(["vat_percent", "parts_discount_percent"]);
+const MONEY_FIELDS = new Set(["hourly_rate", "travel_rate", "callout_fee", "mileage_rate", "unit_price"]);
+
+function fieldValue(field: string, value: unknown): string {
+  if (value === null || value === undefined || value === "") return "inget";
+  if (PERCENT_FIELDS.has(field)) return `${swedishNumber(Number(value))} %`;
+  if (MONEY_FIELDS.has(field)) return kronor(value);
+  if (field === "quantity") return swedishNumber(Number(value));
+  return `"${text(value)}"`;
+}
+
+// {field: {from, to}} as "timpris från 895 kr till 950 kr, moms från ...".
+// An owner is an id: only that it changed is said.
+export function describeChanges(changes: unknown): string {
+  if (typeof changes !== "object" || changes === null) return "";
+  return Object.entries(changes as Record<string, { from?: unknown; to?: unknown }>)
+    .map(([field, change]) => {
+      const label = FIELD_LABELS[field] ?? field;
+      if (field === "customer_id") return "bytte ägare";
+      return `${label} från ${fieldValue(field, change?.from)} till ${fieldValue(field, change?.to)}`;
+    })
+    .join(", ");
+}
+
 // Travel rows and photos can be removed by the office as well as by whoever
 // added them; say so when it was someone else's.
 function addedByOther(entry: AuditEntry): string {
@@ -122,15 +193,46 @@ export function describeEntry(entry: AuditEntry): string {
       return `En kopierad inloggning upptäcktes för ${text(d.email)}. Alla dess sessioner avslutades.`;
     case "part.price_changed": {
       const which = d.price === "purchase" ? "inköpspriset" : "försäljningspriset";
-      const amount = (value: unknown) => (value === null ? "inget" : `${swedishNumber(value)} kr`);
-      return `Ändrade ${which} på ${text(d.article_number)} från ${amount(d.from)} till ${amount(d.to)}`;
+      return `Ändrade ${which} på ${text(d.article_number)} från ${kronor(d.from)} till ${kronor(d.to)}`;
     }
     case "work_order.hours_adjusted":
       return `Justerade timmarna på order ${text(d.order_number)} från ${swedishNumber(d.from)} h till ${swedishNumber(d.to)} h`;
+    case "work_order.rate_adjusted":
+      return `Ändrade timpriset på order ${text(d.order_number)} från ${kronor(d.from, "kundens eller företagets")} till ${kronor(d.to, "kundens eller företagets")}`;
+    case "work_order.charge_adjusted": {
+      const kind = d.kind as ChargeKind;
+      const row = kind in CHARGE_LABELS ? CHARGE_LABELS[kind].toLowerCase() : text(d.kind);
+      return `Justerade ${row} på order ${text(d.order_number)}: ${describeChanges(d.changes)}`;
+    }
+    case "work_order.price_adjusted":
+      return (
+        `Ändrade priset på ${text(d.article_number)} på order ${text(d.order_number)} från ${kronor(d.from)} till ${kronor(d.to)}` +
+        (d.own_price ? "" : " (listpriset)")
+      );
+    case "work_order.text_adjusted":
+      return `Ändrade texten till kunden på order ${text(d.order_number)}`;
+    case "prices.changed":
+      return `Ändrade företagets priser: ${describeChanges(d.changes)}`;
+    case "customer.updated":
+      return `Ändrade kunden ${text(d.name)}: ${describeChanges(d.changes)}`;
+    case "customer.archived":
+      return `Arkiverade kunden ${text(d.name)}`;
+    case "customer.restored":
+      return `Återställde kunden ${text(d.name)}`;
+    case "machine.updated":
+      return `Ändrade maskinen ${text(d.machine_number)}: ${describeChanges(d.changes)}`;
+    case "machine.archived":
+      return `Arkiverade maskinen ${text(d.machine_number)}`;
+    case "machine.restored":
+      return `Återställde maskinen ${text(d.machine_number)}`;
     case "work_order.reopened":
       return `Öppnade order ${text(d.order_number)} igen`;
     case "work_order.invoiced":
-      return `Markerade order ${text(d.order_number)} som fakturerad (${swedishNumber(d.billed_hours)} h)`;
+      return (
+        `Markerade order ${text(d.order_number)} som fakturerad (${swedishNumber(d.billed_hours)} h` +
+        (d.total_amount !== undefined ? `, ${kronor(d.total_amount)} inkl. moms` : "") +
+        ")"
+      );
     case "work_order.charge_removed": {
       const kind = d.kind as ChargeKind;
       const row = kind in CHARGE_LABELS ? `${CHARGE_LABELS[kind]} ${formatCharge(kind, text(d.quantity))}` : text(d.kind);

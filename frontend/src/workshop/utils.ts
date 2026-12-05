@@ -31,6 +31,18 @@ export function userLabel(
   return directory.get(userId) ?? "Okänd användare";
 }
 
+// The same after "av" (by): "av dig", "av kontor@firma.se", "av okänd
+// användare".
+export function byUserLabel(
+  userId: string | null,
+  currentUser: Pick<WorkshopUser, "id">,
+  directory: UserDirectory = EMPTY_USER_DIRECTORY,
+): string {
+  if (userId && userId === currentUser.id) return "dig";
+  const label = userLabel(userId, currentUser, directory);
+  return directory.has(userId ?? "") ? label : label.toLowerCase();
+}
+
 // Reconciliations registered before created_by was recorded have no creator.
 export const UNKNOWN_CREATOR_LABEL = "Okänd (före spårning)";
 

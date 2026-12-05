@@ -1,7 +1,6 @@
 // Pure helpers for the job flow, tested in tests/jobs.test.ts.
 
 import type { ChargeKind, Job, PhotoKind, Priority, StockPart, WorkOrderStatus } from "./types";
-import { formatQuantity } from "../workshop/quantities.ts";
 import { addDays } from "../workshop/lots.ts";
 
 export const PRIORITY_LABELS: Record<Priority, string> = {
@@ -228,47 +227,6 @@ export function parseChargeQuantity(kind: ChargeKind, text: string): { quantity:
 /** "1.50" h -> "1,5 h"; "84.50" km -> "84,5 km". */
 export function formatCharge(kind: ChargeKind, quantity: string | number): string {
   return `${Number(quantity).toLocaleString("sv-SE", { maximumFractionDigits: 2 })} ${CHARGE_UNITS[kind]}`;
-}
-
-/** Text for the invoice basis, to paste into the invoicing system. */
-export function invoiceText(input: {
-  orderNumber: string;
-  customer: string;
-  machine: string;
-  workText: string | null;
-  hours: string;
-  rate: string;
-  labor: string;
-  lines: {
-    name: string;
-    article_number: string;
-    quantity: number;
-    unit?: string;
-    unit_price: string;
-    amount: string;
-  }[];
-  charges?: { kind: ChargeKind; quantity: string; note: string | null; unit_price: string | null; amount: string | null }[];
-  total: string;
-}): string {
-  return [
-    `Arbetsorder ${input.orderNumber}`,
-    `Kund: ${input.customer}`,
-    `Maskin: ${input.machine}`,
-    `Utfört arbete: ${input.workText?.trim() || "–"}`,
-    `Arbete: ${formatHours(input.hours)} à ${formatMoney(input.rate)} = ${formatMoney(input.labor)}`,
-    ...(input.charges ?? []).map(
-      (c) =>
-        `${CHARGE_LABELS[c.kind]}${c.note ? ` (${c.note})` : ""} ${formatCharge(c.kind, c.quantity)}` +
-        (c.unit_price !== null && c.amount !== null
-          ? ` à ${formatMoney(c.unit_price)} = ${formatMoney(c.amount)}`
-          : " – pris saknas"),
-    ),
-    ...input.lines.map(
-      (l) =>
-        `${l.name} (${l.article_number}) ${formatQuantity(l.quantity, l.unit ?? "st")} à ${formatMoney(l.unit_price)} = ${formatMoney(l.amount)}`,
-    ),
-    `Summa exkl. moms: ${formatMoney(input.total)}`,
-  ].join("\n");
 }
 
 /** Phone number for a tel: link: digits and a leading plus only. */

@@ -13,7 +13,7 @@ import type {
   WorkshopUser,
 } from "./types";
 import { workshopErrorMessage } from "./messages";
-import { formatDateTime, userLabel } from "./utils";
+import { byUserLabel, formatDateTime } from "./utils";
 import { useUserDirectory } from "./userDirectory";
 import { locationLabel } from "./locations";
 import {
@@ -247,13 +247,13 @@ function StockCountView({
         </h2>
         <p className="part-picker-hint">{statusLine}</p>
         <p className="part-picker-hint">
-          Startad {formatDateTime(count.created_at)} av {userLabel(count.created_by, currentUser, userDirectory)}
+          Startad {formatDateTime(count.created_at)} av {byUserLabel(count.created_by, currentUser, userDirectory)}
           {count.submitted_at &&
-            `, skickad till granskning ${formatDateTime(count.submitted_at)} av ${userLabel(count.submitted_by, currentUser, userDirectory)}`}
+            `, skickad till granskning ${formatDateTime(count.submitted_at)} av ${byUserLabel(count.submitted_by, currentUser, userDirectory)}`}
           {count.approved_at &&
-            `, godkänd ${formatDateTime(count.approved_at)} av ${userLabel(count.approved_by, currentUser, userDirectory)}`}
+            `, godkänd ${formatDateTime(count.approved_at)} av ${byUserLabel(count.approved_by, currentUser, userDirectory)}`}
           {count.cancelled_at &&
-            `, avbruten ${formatDateTime(count.cancelled_at)} av ${userLabel(count.cancelled_by, currentUser, userDirectory)}`}
+            `, avbruten ${formatDateTime(count.cancelled_at)} av ${byUserLabel(count.cancelled_by, currentUser, userDirectory)}`}
           .
         </p>
         {count.notes && <p>{count.notes}</p>}

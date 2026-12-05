@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronLeft, Copy, MapPin, Mic, Minus, Phone, Plus, RotateCcw } from "lucide-react";
+import { ChevronLeft, MapPin, Mic, Minus, Phone, Plus } from "lucide-react";
 import { workshopErrorMessage } from "../workshop/messages";
 import type { ApiRequest, LotLine, PartWithdrawal, StockLocation, WorkshopUser } from "../workshop/types";
 import { ApiError } from "../api";
@@ -15,6 +15,8 @@ import JobPhotos from "./JobPhotos";
 import MachineHistory from "./MachineHistory";
 import PartAdder from "./PartAdder";
 import LineAmount from "./LineAmount";
+import BillingPanel from "./BillingPanel";
+import OrderEditor from "./OrderEditor";
 import { formatQuantity, roundQuantity } from "../workshop/quantities";
 import {
   CHARGE_LABELS,
@@ -23,16 +25,25 @@ import {
   STATUS_LABELS,
   elapsedSeconds,
   formatCharge,
-  formatClock,
-  formatHours,
   formatMoney,
-  invoiceText,
   isClosed,
   mapsHref,
   plannedText,
   telHref,
 } from "./jobLogic";
-import type { ChargeKind, JobCharge, JobDetail, JobLine, JobPhoto, Person, PhotoKind, Priority, StockPart } from "./types";
+import type {
+  ChargeKind,
+  Customer,
+  JobCharge,
+  JobDetail,
+  JobLine,
+  JobPhoto,
+  Machine,
+  Person,
+  PhotoKind,
+  Priority,
+  StockPart,
+} from "./types";
 
 type Props = {
   apiRequest: ApiRequest;
@@ -46,6 +57,9 @@ type Props = {
   backLabel?: string;
   // Who the office can give the job to; leave out to hide the choice.
   technicians?: Person[];
+  // The machines the office can move the job to; leave out to hide it.
+  machines?: Machine[];
+  customers?: Customer[];
   // Stock or the job list changed: the parent reloads them.
   onChanged: () => void;
 };
@@ -77,6 +91,8 @@ function JobView({
   onBack,
   backLabel = "Mina jobb",
   technicians,
+  machines,
+  customers,
   onChanged,
 }: Props) {
   const [detail, setDetail] = useState<JobDetail | null>(null);
@@ -86,7 +102,6 @@ function JobView({
   const [text, setText] = useState("");
   const [now, setNow] = useState(() => Date.now());
   const [listening, setListening] = useState(false);
-  const [hoursInput, setHoursInput] = useState("");
   // Which serial numbers (or which batch) the technician takes.
   const [lotQuestion, setLotQuestion] = useState<LotQuestion | null>(null);
   // Where material is taken from; "" leaves it to the backend (the van,
@@ -116,7 +131,6 @@ function JobView({
         if (cancelled) return;
         setDetail(data);
         setText(data.work_order.work_text ?? "");
-        setHoursInput(data.work_order.billed_hours ?? "");
       })
       .catch((err) => {
         if (!cancelled) setError(workshopErrorMessage(err, "Kunde inte hämta arbetsordern."));
@@ -161,8 +175,7 @@ function JobView({
     setNotice("");
     try {
       const result = await run();
-      const data = await load();
-      setHoursInput(data.work_order.billed_hours ?? "");
+      await load();
       onChanged();
       if (success) setNotice(typeof success === "string" ? success : success(result));
       return true;
@@ -237,6 +250,8 @@ function JobView({
   const mayEditExtras = isOffice || (canWork && mine);
   const mayCharge = mayEditExtras && !closed;
   const mayPhotograph = mayEditExtras && job.status !== "invoiced";
+  // The office corrects the text the customer reads until it is invoiced.
+  const textAdjustable = isOffice && job.status === "completed";
   const planned = plannedText(job, todayIso());
   const seconds = elapsedSeconds(job, now);
   const machine = detail.machine;
@@ -472,6 +487,23 @@ function JobView({
             </select>
           </label>
         )}
+
+        {isOffice && !closed && (
+          <OrderEditor
+            key={`${job.description ?? ""}|${job.machine_id ?? ""}`}
+            job={job}
+            machines={machines}
+            customers={customers}
+            busy={busy}
+            onSave={(body) =>
+              act(
+                () => apiRequest(jobPath, { method: "PATCH", body: JSON.stringify(body) }),
+                "Kunde inte spara ändringen.",
+                "Arbetsordern är ändrad.",
+              )
+            }
+          />
+        )}
       </section>
 
       {(error || notice) && (
@@ -586,11 +618,37 @@ function JobView({
           className="work-text"
           rows={5}
           value={text}
-          readOnly={!mayWork}
-          onChange={(event) => saveTextSoon(event.target.value)}
+          readOnly={!mayWork && !textAdjustable}
+          onChange={(event) => (mayWork ? saveTextSoon(event.target.value) : setText(event.target.value))}
           placeholder="T.ex. bytt bromsskivor och belägg fram, fyllt på bromsvätska, provkört."
         />
         {mayWork && <p className="job-note">Texten sparas automatiskt och följer med till fakturan.</p>}
+        {textAdjustable && (
+          <>
+            <p className="job-note">Texten kunden läser på fakturan. Ändringar sparas i ändringsloggen.</p>
+            <div className="job-row">
+              <button
+                type="button"
+                className="button secondary"
+                disabled={busy || text === (job.work_text ?? "")}
+                onClick={() =>
+                  act(
+                    () => apiRequest(jobPath, { method: "PATCH", body: JSON.stringify({ work_text: text }) }),
+                    "Texten kunde inte sparas.",
+                    "Texten är ändrad. Ändringen är loggad.",
+                  )
+                }
+              >
+                Spara text
+              </button>
+              {text !== (job.work_text ?? "") && (
+                <button type="button" className="button ghost" onClick={() => setText(job.work_text ?? "")}>
+                  Ångra
+                </button>
+              )}
+            </div>
+          </>
+        )}
       </section>
 
       <JobCharges
@@ -667,140 +725,22 @@ function JobView({
       )}
 
       {closed && (
-        <section className="job-card">
-          <h2>{job.status === "invoiced" ? "Fakturerad" : "Underlag för faktura"}</h2>
-          <dl className="sums">
-            <dt>
-              Arbete {formatHours(detail.hours)} à {formatMoney(detail.hourly_rate)}
-            </dt>
-            <dd>{formatMoney(detail.labor_amount)}</dd>
-            {detail.charges.map((charge) => (
-              <FragmentCharge key={charge.id} charge={charge} />
-            ))}
-            <dt>Artiklar</dt>
-            <dd>{formatMoney(detail.parts_amount)}</dd>
-            <dt className="sum-total">Summa exkl. moms</dt>
-            <dd className="sum-total">{formatMoney(detail.total_amount)}</dd>
-          </dl>
-          {detail.unpriced_charges > 0 && (
-            <p className="job-note warn">
-              {detail.unpriced_charges === 1 ? "En rad" : `${detail.unpriced_charges} rader`} saknar pris och ingår inte i
-              summan.
-            </p>
-          )}
-          <p className="job-note">
-            Klockan visade {formatClock(job.worked_seconds)}
-            {job.completed_at ? `, klar ${job.completed_at.slice(0, 10)}` : ""}
-            {job.invoiced_at ? `, fakturerad ${job.invoiced_at.slice(0, 10)}` : ""}.
-          </p>
-
-          {isOffice && job.status === "completed" && (
-            <>
-              <label className="job-field">
-                <span>Debiterade timmar (ändra vid behov)</span>
-                <span className="job-row">
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    min="0"
-                    step="0.25"
-                    value={hoursInput}
-                    onChange={(event) => setHoursInput(event.target.value)}
-                  />
-                  <button
-                    type="button"
-                    className="button secondary"
-                    disabled={busy || hoursInput === (job.billed_hours ?? "") || hoursInput === ""}
-                    onClick={() =>
-                      act(
-                        () =>
-                          apiRequest(`/workshop/work-orders/${job.id}`, {
-                            method: "PATCH",
-                            body: JSON.stringify({ billed_hours: hoursInput }),
-                          }),
-                        "Kunde inte ändra timmarna.",
-                        "Timmarna är ändrade.",
-                      )
-                    }
-                  >
-                    Spara
-                  </button>
-                </span>
-              </label>
-              <div className="job-actions">
-                <button
-                  type="button"
-                  className="button secondary"
-                  onClick={() => {
-                    const basis = invoiceText({
-                      orderNumber: job.order_number,
-                      customer: customer?.name ?? "–",
-                      machine: machine ? `${machine.machine_number} ${machine.model}` : "–",
-                      workText: job.work_text,
-                      hours: detail.hours,
-                      rate: detail.hourly_rate,
-                      labor: detail.labor_amount,
-                      lines: detail.lines,
-                      charges: detail.charges,
-                      total: detail.total_amount,
-                    });
-                    navigator.clipboard
-                      ?.writeText(basis)
-                      .then(() => setNotice("Underlaget är kopierat. Klistra in det i faktureringen."))
-                      .catch(() => setError("Kunde inte kopiera. Markera texten och kopiera själv."));
-                  }}
-                >
-                  <Copy size={18} /> Kopiera underlag
-                </button>
-                {canInvoice && (
-                  <button
-                    type="button"
-                    className="button primary"
-                    disabled={busy}
-                    onClick={() =>
-                      act(
-                        () => apiRequest(`/workshop/work-orders/${job.id}/invoiced`, { method: "POST" }),
-                        "Kunde inte markera som fakturerad.",
-                        "Markerad som fakturerad.",
-                      )
-                    }
-                  >
-                    <Check size={18} /> Markera fakturerad
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="button ghost"
-                  disabled={busy}
-                  onClick={() =>
-                    act(
-                      () => apiRequest(`/workshop/work-orders/${job.id}/reopen`, { method: "POST" }),
-                      "Kunde inte öppna arbetsordern igen.",
-                      "Arbetsordern är öppen igen.",
-                    )
-                  }
-                >
-                  <RotateCcw size={18} /> Öppna igen
-                </button>
-              </div>
-            </>
-          )}
-        </section>
+        <BillingPanel
+          apiRequest={apiRequest}
+          detail={detail}
+          busy={busy}
+          isOffice={isOffice}
+          canInvoice={canInvoice}
+          currentUser={currentUser}
+          directory={directory}
+          act={act}
+          onCopied={(copied) => {
+            setError(copied ? "" : "Kunde inte kopiera. Markera texten och kopiera själv.");
+            setNotice(copied ? "Underlaget är kopierat. Klistra in det i faktureringen." : "");
+          }}
+        />
       )}
     </div>
-  );
-}
-
-// A travel row on the invoice basis.
-function FragmentCharge({ charge }: { charge: JobCharge }) {
-  return (
-    <>
-      <dt>
-        {CHARGE_LABELS[charge.kind]} {formatCharge(charge.kind, charge.quantity)}
-        {charge.unit_price !== null ? ` à ${formatMoney(charge.unit_price)}` : ""}
-      </dt>
-      <dd>{charge.amount !== null ? formatMoney(charge.amount) : "pris saknas"}</dd>
-    </>
   );
 }
 
