@@ -118,7 +118,11 @@ true.
     (`refresh_tokens`).
   - `POST /auth/refresh` replaces the refresh token with a new one and
     returns a new access token. A refresh token that was already replaced
-    is treated as stolen: every session of that user ends.
+    is treated as stolen: every session of that user ends. The exception
+    is a token replaced less than 30 seconds earlier whose replacement is
+    still valid: two tabs refreshing at once, or a request retried after
+    its answer was lost. It gets a new pair of its own.
+  - Expired refresh tokens are deleted at the next login or refresh.
   - `POST /auth/logout` revokes the refresh token and deletes the cookie.
   - Failed logins are recorded in `login_attempts`. After
     `LOGIN_MAX_FAILURES_PER_EMAIL` failures for an address, or
@@ -134,8 +138,10 @@ true.
     session. `POST /users/{id}/password` lets an administrator set a new
     password; it and deactivation end all of that user's sessions.
   - The frontend (`frontend/src/session.ts`) keeps the access token in
-    memory only, refreshes it once on a 401 and retries the request, and
-    signs out with a message when the refresh fails.
+    memory and in the tab's `sessionStorage` (never `localStorage`), so a
+    reload keeps the tab signed in. A new tab gets its token from the
+    refresh cookie. On a 401 it refreshes once and retries the request,
+    and signs out with a message when the refresh fails.
 - Operations (`core/`):
   - `GET /health` answers 200 while the process runs (liveness).
     `GET /health/ready` answers 200 only when the database answers and is
@@ -421,8 +427,9 @@ The schema is built by migrations only. The chain has a single head,
   tables or `work_orders.machine_id` already exist or if a work order has
   an unknown status. **Downgrading it permanently deletes customers,
   machines, returns, clocks, work texts and prices.**
-- `2d7a9c41e8b3` adds `refresh_tokens` and `login_attempts` and does not
-  change existing tables. Its preflight aborts if either table already
+- `2d7a9c41e8b3` adds `refresh_tokens` (with `replaced_by_id`, the token
+  that replaced it) and `login_attempts`, and does not change existing
+  tables. Its preflight aborts if either table already
   exists. **Downgrading it signs every user out** and deletes the login
   history used for throttling.
 - After `alembic upgrade head`, `alembic check` reports no differences
@@ -508,7 +515,7 @@ cd frontend && npm run lint && npm test && npm run build
 
 Baseline on 2026-12-05 (branch `feat/sakerhet`):
 
-- Backend: ruff passes; 419 tests pass with `-m "not ollama"`.
+- Backend: ruff passes; 423 tests pass with `-m "not ollama"`.
 - Frontend: type check and build pass. Lint passes with 14 warnings about
   effects in `App.tsx` and `src/jobs/` (the frontend split will remove
   them). All 106 tests pass (logic tests for sessions, roles and the

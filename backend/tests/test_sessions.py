@@ -223,11 +223,21 @@ def test_refresh_without_cookie_is_refused(client):
     assert client.post("/auth/refresh").status_code == 401
 
 
+def replaced_long_ago():
+    """Move every replacement back to before the reuse grace period."""
+    with TestingSessionLocal() as db:
+        earlier = datetime.now(timezone.utc) - session_module.REFRESH_REUSE_GRACE - timedelta(seconds=1)
+        for row in db.scalars(select(RefreshTokenDB).where(RefreshTokenDB.revoked_at.is_not(None))):
+            row.revoked_at = earlier
+        db.commit()
+
+
 def test_a_reused_refresh_token_ends_every_session_of_the_user(client):
     login(client)
     stolen = client.cookies.get(REFRESH_COOKIE)
     assert client.post("/auth/refresh").status_code == 200
     current = client.cookies.get(REFRESH_COOKIE)
+    replaced_long_ago()
 
     use_refresh_token(client, stolen)
     reused = client.post("/auth/refresh")
@@ -236,6 +246,76 @@ def test_a_reused_refresh_token_ends_every_session_of_the_user(client):
 
     use_refresh_token(client, current)
     assert client.post("/auth/refresh").status_code == 401
+
+
+def test_two_tabs_refreshing_at_once_both_stay_signed_in(client):
+    login(client)
+    shared = client.cookies.get(REFRESH_COOKIE)
+    first = client.post("/auth/refresh")
+    assert first.status_code == 200
+    first_tab = first.cookies.get(REFRESH_COOKIE)
+
+    # The second tab sent the same cookie a moment later.
+    use_refresh_token(client, shared)
+    second = client.post("/auth/refresh")
+    assert second.status_code == 200
+    second_tab = second.cookies.get(REFRESH_COOKIE)
+    assert second_tab not in (None, shared, first_tab)
+
+    with TestingSessionLocal() as db:
+        original = db.scalar(select(RefreshTokenDB).where(
+            RefreshTokenDB.token_hash == session_module._hash_token(shared)))
+        replacement = db.scalar(select(RefreshTokenDB).where(
+            RefreshTokenDB.token_hash == session_module._hash_token(first_tab)))
+        assert original.replaced_by_id == replacement.id
+
+    for token in (first_tab, second_tab):
+        use_refresh_token(client, token)
+        assert client.post("/auth/refresh").status_code == 200
+
+
+def test_a_reused_token_whose_replacement_was_signed_out_ends_every_session(client):
+    login(client)
+    old = client.cookies.get(REFRESH_COOKIE)
+    assert client.post("/auth/refresh").status_code == 200
+    assert client.post("/auth/logout").status_code == 204
+    login(client)
+    other_session = client.cookies.get(REFRESH_COOKIE)
+
+    use_refresh_token(client, old)
+    assert client.post("/auth/refresh").status_code == 401
+
+    use_refresh_token(client, other_session)
+    assert client.post("/auth/refresh").status_code == 401
+
+
+def test_a_reused_token_whose_replacement_was_used_ends_every_session(client):
+    login(client)
+    old = client.cookies.get(REFRESH_COOKIE)
+    assert client.post("/auth/refresh").status_code == 200
+    assert client.post("/auth/refresh").status_code == 200
+    latest = client.cookies.get(REFRESH_COOKIE)
+
+    use_refresh_token(client, old)
+    assert client.post("/auth/refresh").status_code == 401
+
+    use_refresh_token(client, latest)
+    assert client.post("/auth/refresh").status_code == 401
+
+
+def test_expired_refresh_tokens_are_deleted_at_the_next_login(client):
+    login(client)
+    with TestingSessionLocal() as db:
+        for row in db.scalars(select(RefreshTokenDB)):
+            row.expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        db.commit()
+
+    login(client)
+
+    with TestingSessionLocal() as db:
+        remaining = db.scalars(select(RefreshTokenDB)).all()
+        assert len(remaining) == 1
+        assert remaining[0].expires_at > datetime.now(timezone.utc)
 
 
 def test_expired_refresh_token_is_refused(client):

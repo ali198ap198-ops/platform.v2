@@ -3,6 +3,13 @@
 A session is a pair of tokens. The access token (JWT, minutes) goes in the
 Authorization header. The refresh token (random, days) lives in an
 httpOnly cookie, is stored only as a hash, and is replaced on every use.
+
+A replaced refresh token that comes back is treated as copied, and every
+session of the user ends. Two browser tabs that refresh at the same moment
+both send the same cookie, and a request whose answer was lost is sent
+again with the old cookie; so within REFRESH_REUSE_GRACE of the
+replacement, and only while the replacement is still valid, a replaced
+token gets a new pair of tokens instead.
 """
 
 import hashlib
@@ -27,6 +34,7 @@ from app.tenants.db_models import TenantDB
 
 
 LOGIN_ATTEMPT_RETENTION = timedelta(days=1)
+REFRESH_REUSE_GRACE = timedelta(seconds=30)
 
 
 class LoginFailed(Exception):
@@ -72,13 +80,24 @@ def account_is_usable(db: Session, user: UserDB) -> bool:
     return tenant is not None and tenant.is_active
 
 
-def _issue(db: Session, user: UserDB) -> IssuedSession:
+def _issue(db: Session, user: UserDB, replaces: RefreshTokenDB | None = None) -> IssuedSession:
+    """A new pair of tokens. Expired refresh tokens of every user are
+    deleted on the way, since they can no longer be used or reused."""
+    db.execute(delete(RefreshTokenDB).where(RefreshTokenDB.expires_at < _now()))
+
     refresh_token = secrets.token_urlsafe(32)
-    db.add(RefreshTokenDB(
+    row = RefreshTokenDB(
         user_id=user.id,
         token_hash=_hash_token(refresh_token),
         expires_at=_now() + timedelta(days=settings.REFRESH_TOKEN_DAYS),
-    ))
+    )
+    db.add(row)
+
+    if replaces is not None:
+        db.flush()
+        replaces.revoked_at = _now()
+        replaces.replaced_by_id = row.id
+
     return IssuedSession(
         user=user,
         access_token=create_access_token(str(user.id)),
@@ -133,6 +152,20 @@ def _record_attempt(db: Session, email: str, ip_address: str, succeeded: bool) -
     db.add(LoginAttemptDB(email=email, ip_address=ip_address, succeeded=succeeded))
 
 
+def _replaced_moments_ago(db: Session, stored: RefreshTokenDB) -> bool:
+    """Replaced within REFRESH_REUSE_GRACE, by a token that is still valid."""
+    if stored.replaced_by_id is None or stored.revoked_at is None:
+        return False
+    if stored.revoked_at < _now() - REFRESH_REUSE_GRACE:
+        return False
+    replacement = db.get(RefreshTokenDB, stored.replaced_by_id)
+    return (
+        replacement is not None
+        and replacement.revoked_at is None
+        and replacement.expires_at > _now()
+    )
+
+
 class SessionService:
 
     @staticmethod
@@ -177,7 +210,9 @@ class SessionService:
             if stored is None:
                 raise RefreshFailed()
 
-            if stored.revoked_at is not None:
+            concurrent = stored.revoked_at is not None and _replaced_moments_ago(db, stored)
+
+            if stored.revoked_at is not None and not concurrent:
                 # A used token came back: someone has a copy. End every
                 # session of the user.
                 SessionService.revoke_all(db, stored.user_id)
@@ -187,12 +222,14 @@ class SessionService:
             user = db.get(UserDB, stored.user_id)
 
             if stored.expires_at <= _now() or user is None or not account_is_usable(db, user):
-                stored.revoked_at = _now()
+                if stored.revoked_at is None:
+                    stored.revoked_at = _now()
                 db.commit()
                 raise RefreshFailed()
 
-            stored.revoked_at = _now()
-            issued = _issue(db, user)
+            # A concurrent refresh keeps the first replacement as the one
+            # recorded; it only gets a pair of its own.
+            issued = _issue(db, user, replaces=None if concurrent else stored)
             db.commit()
             return issued
 

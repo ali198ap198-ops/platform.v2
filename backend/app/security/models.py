@@ -58,9 +58,12 @@ class UserDB(Base):
 class RefreshTokenDB(Base):
     """A refresh token, stored only as a SHA-256 hash.
 
-    Each use replaces it with a new one (rotation). A replaced or revoked
-    token that is presented again means it was copied: every token of the
-    user is then revoked.
+    Each use replaces it with a new one (rotation) and records the
+    replacement in replaced_by_id. A replaced or revoked token that is
+    presented again means it was copied: every token of the user is then
+    revoked. The exception is a replaced token presented again within a few
+    seconds while its replacement is still valid, which is two tabs or a
+    retried request refreshing at the same time (see session_service).
     """
 
     __tablename__ = "refresh_tokens"
@@ -93,10 +96,22 @@ class RefreshTokenDB(Base):
     expires_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
+        index=True,
     )
 
     revoked_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
+        nullable=True,
+    )
+
+    # The token that replaced this one when it was used.
+    replaced_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "refresh_tokens.id",
+            ondelete="SET NULL",
+            name="fk_refresh_tokens_replaced_by_id_refresh_tokens",
+        ),
         nullable=True,
     )
 

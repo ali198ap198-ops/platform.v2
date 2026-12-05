@@ -1,7 +1,7 @@
 """add refresh tokens and login attempts
 
-refresh_tokens: one row per signed-in session, holding only the SHA-256
-hash of the refresh token. login_attempts: recent logins per e-mail
+refresh_tokens: one row per refresh token, holding only its SHA-256 hash
+and the token that replaced it. login_attempts: recent logins per e-mail
 address and IP address, for throttling repeated failures.
 
 Both tables are new; no existing table changes. The preflight aborts if
@@ -56,17 +56,24 @@ def upgrade() -> None:
         sa.Column('created_at', sa.DateTime(timezone=True), nullable=False),
         sa.Column('expires_at', sa.DateTime(timezone=True), nullable=False),
         sa.Column('revoked_at', sa.DateTime(timezone=True), nullable=True),
+        sa.Column('replaced_by_id', sa.UUID(), nullable=True),
         sa.ForeignKeyConstraint(
             ['user_id'], ['users.id'],
             name='fk_refresh_tokens_user_id_users', ondelete='CASCADE',
+        ),
+        sa.ForeignKeyConstraint(
+            ['replaced_by_id'], ['refresh_tokens.id'],
+            name='fk_refresh_tokens_replaced_by_id_refresh_tokens', ondelete='SET NULL',
         ),
         sa.PrimaryKeyConstraint('id'),
         sa.UniqueConstraint('token_hash', name='uq_refresh_tokens_token_hash'),
     )
     op.create_index('ix_refresh_tokens_user_id', 'refresh_tokens', ['user_id'])
+    op.create_index('ix_refresh_tokens_expires_at', 'refresh_tokens', ['expires_at'])
 
 
 def downgrade() -> None:
+    op.drop_index('ix_refresh_tokens_expires_at', table_name='refresh_tokens')
     op.drop_index('ix_refresh_tokens_user_id', table_name='refresh_tokens')
     op.drop_table('refresh_tokens')
     op.drop_index('ix_login_attempts_ip_created_at', table_name='login_attempts')
