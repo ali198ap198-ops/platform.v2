@@ -35,6 +35,9 @@ import LocationSelect from "./LocationSelect";
 import DateTimeCell from "./DateTimeCell";
 import { balanceAt, flaggedAt, locationForPart, locationLabel } from "./locations";
 import { formatNumber, formatQuantity, parseQuantity, quantityProblem, quantityStep } from "./quantities";
+import LotFields from "./LotFields";
+import { usePartLots } from "./partLots";
+import { EMPTY_LOT_DRAFT, findLot, lotRequest, lotsAt, todayIso, trackingOf, type LotDraft } from "./lots";
 
 type PendingReview = { item: Reconciliation; decision: ReviewDecision };
 
@@ -88,6 +91,7 @@ function ReconciliationsTab({
   const [pendingReview, setPendingReview] = useState<PendingReview | null>(null);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [lotDraft, setLotDraft] = useState<LotDraft>(EMPTY_LOT_DRAFT);
 
   const actualRef = useRef<HTMLInputElement>(null);
   const confirmRef = useRef<HTMLDivElement>(null);
@@ -118,10 +122,26 @@ function ReconciliationsTab({
   }, [partId]);
 
   const selectedPart = partId ? partsById.get(partId) ?? null : null;
+  const { lots: knownLots } = usePartLots(selectedPart);
+  const tracking = trackingOf(selectedPart);
   const actualValue = parseQuantity(actualQuantity, selectedPart, true);
   const actualValid = actualValue !== null;
   const counted = locationsById.get(locationId);
-  const expected = selectedPart ? balanceAt(selectedPart, locationId) : 0;
+  // A part with batch or serial numbers is counted one lot at a time.
+  const lotReq = selectedPart
+    ? lotRequest(selectedPart, "count", lotDraft, actualValue, knownLots)
+    : { lots: null, quantity: null, problem: null };
+  const countedLot = lotReq.lots?.[0] ?? null;
+  const lotHere = countedLot
+    ? lotsAt(knownLots, locationId).find(({ lot }) => lot.id === findLot(knownLots, countedLot.number)?.id)
+    : undefined;
+  const expected = selectedPart
+    ? countedLot
+      ? lotHere?.quantity ?? 0
+      : balanceAt(selectedPart, locationId)
+    : 0;
+  const lotLabel = (number: string) => `${tracking === "serial" ? "serienummer" : "batch"} ${number}`;
+  const serialTooMany = tracking === "serial" && actualValue !== null && actualValue > 1;
   const placeName = (id: string) => {
     const location = locationsById.get(id);
     return location ? locationLabel(location) : "okänd plats";
@@ -132,11 +152,12 @@ function ReconciliationsTab({
     // A flagged location is usually the one to count.
     const flagged = part?.stock_balances.find((balance) => balance.needs_count);
     setLocationId(flagged?.location_id ?? (part ? locationForPart(locations, part)?.id ?? "" : ""));
+    setLotDraft(EMPTY_LOT_DRAFT);
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selectedPart || actualValue === null || !locationId || saving) return;
+    if (!selectedPart || actualValue === null || !locationId || lotReq.problem || serialTooMany || saving) return;
 
     setSaving(true);
     setError("");
@@ -148,14 +169,17 @@ function ReconciliationsTab({
         actual_quantity: actualValue,
         notes: notes.trim() || null,
         location_id: locationId,
+        lot_number: countedLot?.number ?? null,
+        best_before: countedLot?.best_before ?? null,
       });
       setSuccess(
-        `Räkningen för ${selectedPart.article_number} på ${placeName(locationId)} registrerades och väntar på granskning. Lagret är oförändrat.`
+        `Räkningen för ${selectedPart.article_number}${countedLot ? ` ${lotLabel(countedLot.number)}` : ""} på ${placeName(locationId)} registrerades och väntar på granskning. Lagret är oförändrat.`
       );
       setPartId(null);
       setLocationId("");
       setActualQuantity("");
       setNotes("");
+      setLotDraft(EMPTY_LOT_DRAFT);
     } catch (err) {
       setError(workshopErrorMessage(err, "Kunde inte registrera avstämningen."));
     } finally {
@@ -218,10 +242,27 @@ function ReconciliationsTab({
                 locations={locations}
                 value={locationId}
                 part={selectedPart}
-                onChange={setLocationId}
+                onChange={(id) => {
+                  setLocationId(id);
+                  setLotDraft(EMPTY_LOT_DRAFT);
+                }}
                 disabled={saving || !selectedPart}
               />
             </label>
+
+            {selectedPart && tracking !== "none" && (
+              <LotFields
+                part={selectedPart}
+                mode="count"
+                lots={knownLots}
+                locationId={locationId}
+                draft={lotDraft}
+                onChange={setLotDraft}
+                quantity={actualValue}
+                today={todayIso()}
+                disabled={saving}
+              />
+            )}
 
             <label>
               Faktiskt antal{selectedPart ? ` (${selectedPart.unit})` : ""}
@@ -249,9 +290,11 @@ function ReconciliationsTab({
             </label>
           </div>
 
-          {selectedPart && counted && actualValue !== null && (
+          {selectedPart && counted && actualValue !== null && (tracking === "none" || countedLot) && (
             <p className="part-picker-hint">
-              Registrerat saldo på {locationLabel(counted)} {formatQuantity(expected, selectedPart.unit)}, räknat{" "}
+              Registrerat saldo
+              {countedLot ? ` för ${lotLabel(countedLot.number)}` : ""} på {locationLabel(counted)}{" "}
+              {formatQuantity(expected, selectedPart.unit)}, räknat{" "}
               {formatQuantity(actualValue, selectedPart.unit)}: differens{" "}
               {formatDifference(expected, actualValue)}.
               {flaggedAt(selectedPart, locationId) && " Platsen är flaggad för inventering."}
@@ -262,11 +305,21 @@ function ReconciliationsTab({
               {quantityProblem(actualQuantity, selectedPart, true)}
             </div>
           )}
+          {serialTooMany && (
+            <div className="workshop-warning workshop-form-message">
+              Ett serienummer är en enhet: räkna 1 om det finns, annars 0.
+            </div>
+          )}
+          {selectedPart && lotReq.problem && lotDraft.choice !== "" && (
+            <div className="workshop-warning workshop-form-message">{lotReq.problem}</div>
+          )}
 
           <button
             className="user-primary-button"
             type="submit"
-            disabled={saving || !selectedPart || !actualValid || !locationId}
+            disabled={
+              saving || !selectedPart || !actualValid || !locationId || Boolean(lotReq.problem) || serialTooMany
+            }
           >
             {saving ? "Registrerar..." : "Registrera avstämning"}
           </button>
@@ -334,6 +387,12 @@ function ReconciliationsTab({
                                 </>
                               ) : (
                                 "Okänd artikel"
+                              )}
+                              {item.lot_number && (
+                                <span className="part-row-description">
+                                  {part?.tracking === "serial" ? "Serienr" : "Batch"} {item.lot_number}
+                                  {item.lot_best_before ? `, bäst före ${item.lot_best_before}` : ""}
+                                </span>
                               )}
                             </td>
                             <td>{placeName(item.location_id)}</td>

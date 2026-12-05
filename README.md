@@ -16,16 +16,18 @@ Utvecklarguide och regler finns i [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md), och pl
 - **Arbetsordern** visar kundens namn, telefon (ring med ett tryck) och adress (öppnar kartan), maskinkortet (MK-nummer, modell, årsmodell, reg.nr) och maskinens tidigare jobb.
 - **Klockan** startar när teknikern öppnar ett nytt jobb. Den kan pausas och fortsättas. "Klar" stoppar den och debiterar per påbörjad kvart.
 - **Artiklar** läggs till genom att skanna streckkod/QR med kameran, skriva koden (även handskanner) eller söka på namn eller hylla. En förpacknings streckkod lägger till hela förpackningen (till exempel 12 st). Artiklar som säljs per liter, meter eller kilo anges med decimaler. Varje artikel prissätts på ordern och dras från teknikerns servicebil (eller från artikelns hylla om teknikern inte har någon bil), utan att något behöver väljas. Finns inte saldot där i systemet registreras uttaget ändå och platsen flaggas för inventering, så att teknikern aldrig blir stoppad.
+- **Batch och serienummer** i fält: batcher tas automatiskt i ordningen först utgående (den som går ut först), utan någon fråga. För artiklar med serienummer väljer teknikern serienumret bland dem i bilen med ett tryck, eller skannar det. En GS1-kod på förpackningen (GTIN med batch, serienummer eller bäst före) fyller i allt direkt.
 - **Utfört arbete** skrivs eller dikteras (svenska) och sparas automatiskt. Texten följer med till fakturaunderlaget.
 - **Kontoret** (Arbetsordrar): klara att fakturera, pågående och nya jobb. Kontoret skapar arbetsordrar (nummer sätts automatiskt), väljer tekniker, justerar timmar, kopierar fakturaunderlaget, markerar fakturerad eller öppnar ordern igen. Kunder och maskinkort läggs upp i samma vy.
 - **Inleverans direkt till en arbetsorder**: materialet registreras som inlevererat och uttaget på ordern i ett steg.
-- Timpris: `WORKSHOP_HOURLY_RATE` (standard 895 kr/h).
+- Timpris: `WORKSHOP_HOURLY_RATE` (standard 895 kr/h). Verkstadens tidszon, som avgör när en batch är utgången: `WORKSHOP_TIMEZONE` (standard Europe/Stockholm).
 
 ### 1.2 Workshop: lagerhantering och spårbarhet
 
 - **Arbetsordrar** med ordernummer som är unika per tenant och status Ny, Pågår, Pausad, Klar att fakturera och Fakturerad.
 - **Lagerplatser:** lager › zon › hylla › fack, och varje servicebil som en egen plats kopplad till en tekniker. En plats kan arkiveras när den är tom; historiken finns kvar.
-- **Lagerbok:** saldo per artikel och plats, och en rad per rörelse (ingående saldo, inleverans, uttag, retur, flytt in och ut, inventering) som aldrig ändras eller tas bort, med vem, när och saldot efteråt.
+- **Lagerbok:** saldo per artikel och plats, och en rad per rörelse (ingående saldo, inleverans, uttag, retur, flytt in och ut, inventering, ändrad spårning) med batch eller serienummer när artikeln har det. Raderna ändras eller tas aldrig bort och visar vem, när och saldot efteråt.
+- **Batch, serienummer och bäst före** (valfritt per artikel): varje inleverans anger batch eller serienummer och vid behov bäst före-datum, och lagret hålls per batch och plats. Uttag och flytt tar först utgående batch automatiskt och hoppar över utgångna. Utgångna och snart utgångna batcher (30 dagar) syns i översikten. Inventering görs per batch. En artikel kan börja eller sluta spåras när som helst; befintligt saldo delas då upp per batch. Allt syns i lagerboken och ändringar i spårning och datum hamnar i ändringsloggen.
 - **Flytt** mellan platser, till exempel när bilen fylls på från huvudlagret. Samma idempotensnyckel som vid inleverans gör att en flytt aldrig registreras två gånger.
 - **Artiklar** med saldo per plats. Ett saldo får bli negativt på en plats när mer togs ut än systemet visade; platsen flaggas då för inventering. Artikelkortet har:
   - enhet (till exempel st, par, sats, förp, l, m eller kg) och valet hela enheter eller decimaler, så att olja kan tas ut som 2,5 l men en filter bara i hela styck;

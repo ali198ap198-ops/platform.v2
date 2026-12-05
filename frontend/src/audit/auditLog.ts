@@ -1,5 +1,6 @@
 // The audit log (GET /audit-log, backend/app/audit): who changed users,
-// roles, passwords, prices, hours, invoicing and stock count approvals.
+// roles, passwords, prices, hours, invoicing, stock count approvals, and
+// how parts are traced (batches, serial numbers, best-before dates).
 
 import { roleLabel, type UserRole } from "../roles.ts";
 
@@ -38,7 +39,18 @@ export const AUDIT_FILTERS: ReadonlyArray<{ label: string; actions: readonly str
     actions: ["work_order.hours_adjusted", "work_order.reopened", "work_order.invoiced"],
   },
   { label: "Inventering", actions: ["reconciliation.approved", "reconciliation.rejected"] },
+  { label: "Batcher och serienummer", actions: ["part.tracking_changed", "stock_lot.changed"] },
 ];
+
+const TRACKING_TEXT: Record<string, string> = {
+  none: "ingen spårning",
+  batch: "batchnummer",
+  serial: "serienummer",
+};
+
+function tracking(value: unknown): string {
+  return typeof value === "string" ? TRACKING_TEXT[value] ?? value : "–";
+}
 
 export const PAGE_SIZE = 50;
 
@@ -97,8 +109,16 @@ export function describeEntry(entry: AuditEntry): string {
     case "reconciliation.approved":
     case "reconciliation.rejected": {
       const verb = entry.action === "reconciliation.approved" ? "Godkände" : "Avslog";
-      return `${verb} en räkning: ${swedishNumber(d.counted)} räknade mot ${swedishNumber(d.expected)} i systemet (${signed(d.difference)})`;
+      const lot = d.lot ? ` av ${text(d.lot)}` : "";
+      return `${verb} en räkning${lot}: ${swedishNumber(d.counted)} räknade mot ${swedishNumber(d.expected)} i systemet (${signed(d.difference)})`;
     }
+    case "part.tracking_changed":
+      return (
+        `Ändrade spårningen på ${text(d.article_number)} från ${tracking(d.from)} till ${tracking(d.to)}` +
+        (d.tracks_best_before ? ", med bäst före-datum" : "")
+      );
+    case "stock_lot.changed":
+      return `Rättade bäst före för ${text(d.lot)} (${text(d.article_number)}) från ${d.best_before_from ? text(d.best_before_from) : "inget"} till ${d.best_before_to ? text(d.best_before_to) : "inget"}`;
     default:
       return entry.action;
   }

@@ -1,9 +1,10 @@
 import { useMemo } from "react";
-import type { Part, PartWithdrawal, Reconciliation, StockLocation, WorkOrder, WorkshopUser } from "./types";
+import type { Part, PartWithdrawal, Reconciliation, StockLocation, StockLot, WorkOrder, WorkshopUser } from "./types";
 import { formatDateTime, formatDifference, indexById, userLabel } from "./utils";
 import { useUserDirectory } from "./userDirectory";
-import { formatQuantity } from "./quantities";
+import { formatNumber, formatQuantity } from "./quantities";
 import { balanceAt, flaggedLocations, KIND_LABELS, locationLabel } from "./locations";
+import { EXPIRY_WARNING_DAYS, expiryState, todayIso } from "./lots";
 import {
   LATEST_WITHDRAWALS_LIMIT,
   latestWithdrawals,
@@ -22,6 +23,9 @@ type OverviewTabProps = {
   locations: StockLocation[];
   withdrawals: PartWithdrawal[];
   reconciliations: Reconciliation[];
+  // Lots in stock with a best-before date within EXPIRY_WARNING_DAYS (or
+  // passed), first expired first.
+  expiringLots: StockLot[];
   currentUser: WorkshopUser;
   onNavigate: (target: OverviewTarget) => void;
 };
@@ -47,9 +51,11 @@ function OverviewTab({
   locations,
   withdrawals,
   reconciliations,
+  expiringLots,
   currentUser,
   onNavigate,
 }: OverviewTabProps) {
+  const today = todayIso();
   const userDirectory = useUserDirectory();
 
   const open = useMemo(() => openWorkOrders(workOrders), [workOrders]);
@@ -104,6 +110,43 @@ function OverviewTab({
       </div>
 
       <div className="overview-sections">
+        {expiringLots.length > 0 && (
+          <section className="overview-section">
+            <div className="overview-section-heading">
+              <h3>Bäst före inom {EXPIRY_WARNING_DAYS} dagar</h3>
+              <button type="button" className="overview-link" onClick={() => onNavigate("parts")}>
+                Alla artiklar
+              </button>
+            </div>
+            <p className="part-picker-hint">
+              Uttag tar först den batch som går ut först. Utgångna batcher tas inte automatiskt.
+            </p>
+            <ul className="overview-list">
+              {expiringLots.slice(0, LIST_LIMIT).map((lot) => {
+                const expired = expiryState(lot.best_before, today) === "expired";
+                return (
+                  <li key={lot.id}>
+                    <span>
+                      <strong>{lot.article_number}</strong> {lot.part_name} · {lot.number}
+                    </span>
+                    <span className={`part-number-badge ${expired ? "danger" : "warn"}`}>
+                      {expired ? "Utgånget" : "Bäst före"} {lot.best_before} ·{" "}
+                      {lot.balances
+                        .map((balance) => `${balance.location_code} ${formatNumber(balance.quantity)}`)
+                        .join(", ")}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+            {expiringLots.length > LIST_LIMIT && (
+              <p className="part-picker-hint">
+                Visar {LIST_LIMIT} av {expiringLots.length} batcher.
+              </p>
+            )}
+          </section>
+        )}
+
         {toCount.length > 0 && (
           <section className="overview-section">
             <div className="overview-section-heading">

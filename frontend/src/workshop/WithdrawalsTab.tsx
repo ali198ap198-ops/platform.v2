@@ -14,12 +14,27 @@ import PartPicker from "./PartPicker";
 import LocationSelect from "./LocationSelect";
 import { balanceAt, locationForTaking, locationLabel } from "./locations";
 import { formatQuantity, parseQuantity, quantityProblem, quantityStep } from "./quantities";
+import LotFields from "./LotFields";
+import { usePartLots } from "./partLots";
+import {
+  EMPTY_LOT_DRAFT,
+  formatLots,
+  lotDraftFromGs1,
+  lotRequest,
+  todayIso,
+  trackingOf,
+  type LotDraft,
+} from "./lots";
+import type { DocumentLot } from "./types";
+import type { Gs1 } from "./gs1";
 
 type Confirmation = {
   partId: string;
   quantity: number;
   orderNumber: string;
   locationId: string;
+  // What was taken, as the backend chose it (first expired first).
+  lots: DocumentLot[];
 };
 
 type WithdrawalsTabProps = {
@@ -31,7 +46,7 @@ type WithdrawalsTabProps = {
   withdrawals: PartWithdrawal[];
   currentUser: WorkshopUser;
   canWithdraw: boolean;
-  onCreate: (data: PartWithdrawalCreate) => Promise<void>;
+  onCreate: (data: PartWithdrawalCreate) => Promise<PartWithdrawal>;
 };
 
 function WithdrawalsTab({
@@ -59,13 +74,22 @@ function WithdrawalsTab({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+  const [lotDraft, setLotDraft] = useState<LotDraft>(EMPTY_LOT_DRAFT);
 
   const searchRef = useRef<HTMLInputElement>(null);
   const quantityRef = useRef<HTMLInputElement>(null);
 
   const selectedPart = partId ? partsById.get(partId) ?? null : null;
-  const quantityValue = parseQuantity(quantity, selectedPart);
+  const { lots: knownLots } = usePartLots(selectedPart);
+  const serial = trackingOf(selectedPart) === "serial";
+  const typedQuantity = parseQuantity(quantity, selectedPart);
+  const lotReq = selectedPart
+    ? lotRequest(selectedPart, "take", lotDraft, typedQuantity, knownLots)
+    : { lots: null, quantity: null, problem: null };
+  // Serial numbers: one unit each, so the quantity is their count.
+  const quantityValue = serial ? lotReq.quantity : typedQuantity;
   const quantityValid = quantityValue !== null;
+  const today = todayIso();
   const source = locationsById.get(locationId);
   const available = selectedPart ? balanceAt(selectedPart, locationId) : 0;
   const exceedsStock = selectedPart !== null && quantityValue !== null && quantityValue > available;
@@ -90,12 +114,19 @@ function WithdrawalsTab({
   function selectPart(part: Part | null) {
     setPartId(part?.id ?? null);
     setLocationId(part ? locationForTaking(locations, part, currentUser.id)?.id ?? "" : "");
+    setLotDraft(EMPTY_LOT_DRAFT);
     setError("");
+  }
+
+  // A GS1 code scanned into the picker names the batch or serial number.
+  function scannedGs1(part: Part, gs1: Gs1, perScan: number) {
+    setLotDraft(lotDraftFromGs1(gs1, trackingOf(part), "take"));
+    if (trackingOf(part) !== "serial") setQuantity(String(gs1.count ?? perScan).replace(".", ","));
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!workOrderId || !selectedPart || quantityValue === null || !locationId || saving) return;
+    if (!workOrderId || !selectedPart || quantityValue === null || !locationId || lotReq.problem || saving) return;
 
     const orderNumber =
       workOrders.find((order) => order.id === workOrderId)?.order_number ?? "";
@@ -105,11 +136,12 @@ function WithdrawalsTab({
     setConfirmation(null);
 
     try {
-      await onCreate({
+      const withdrawal = await onCreate({
         part_id: selectedPart.id,
         work_order_id: workOrderId,
         quantity: quantityValue,
         location_id: locationId,
+        lots: lotReq.lots,
       });
 
       setConfirmation({
@@ -117,10 +149,12 @@ function WithdrawalsTab({
         quantity: quantityValue,
         orderNumber,
         locationId,
+        lots: withdrawal.lots ?? [],
       });
       setPartId(null);
       setLocationId("");
       setQuantity("1");
+      setLotDraft(EMPTY_LOT_DRAFT);
     } catch (err) {
       setError(workshopErrorMessage(err, "Kunde inte registrera uttaget."));
     } finally {
@@ -178,6 +212,7 @@ function WithdrawalsTab({
                   selectedPart={selectedPart}
                   onSelect={selectPart}
                   inputRef={searchRef}
+                  onGs1={scannedGs1}
                   disabled={saving || !workOrderId}
                 />
               </div>
@@ -193,27 +228,46 @@ function WithdrawalsTab({
                 />
               </label>
 
-              <label>
-                Antal{selectedPart ? ` (${selectedPart.unit})` : ""}
-                <input
-                  ref={quantityRef}
-                  className="user-role-select workshop-quantity"
-                  type="number"
-                  min={0}
-                  step={quantityStep(selectedPart)}
-                  value={quantity}
-                  onChange={(event) => setQuantity(event.target.value)}
-                  disabled={saving || !selectedPart}
-                  required
+              {!serial && (
+                <label>
+                  Antal{selectedPart ? ` (${selectedPart.unit})` : ""}
+                  <input
+                    ref={quantityRef}
+                    className="user-role-select workshop-quantity"
+                    type="number"
+                    min={0}
+                    step={quantityStep(selectedPart)}
+                    value={quantity}
+                    onChange={(event) => setQuantity(event.target.value)}
+                    disabled={saving || !selectedPart}
+                    required
+                  />
+                </label>
+              )}
+
+              {selectedPart && trackingOf(selectedPart) !== "none" && (
+                <LotFields
+                  part={selectedPart}
+                  mode="take"
+                  lots={knownLots}
+                  locationId={locationId}
+                  draft={lotDraft}
+                  onChange={setLotDraft}
+                  quantity={typedQuantity}
+                  today={today}
+                  disabled={saving}
                 />
-              </label>
+              )}
             </div>
           )}
 
-          {!quantityValid && selectedPart && (
+          {!serial && typedQuantity === null && selectedPart && (
             <div className="workshop-warning workshop-form-message">
               {quantityProblem(quantity, selectedPart) || "Ange antal."}
             </div>
+          )}
+          {selectedPart && lotReq.problem && (!serial || lotDraft.serialText.trim() !== "" || lotDraft.serials.length > 0) && (
+            <div className="workshop-warning workshop-form-message">{lotReq.problem}</div>
           )}
           {exceedsStock && selectedPart && source && (
             <div className="workshop-warning workshop-form-message">
@@ -229,6 +283,8 @@ function WithdrawalsTab({
               {confirmedPart
                 ? `${confirmedPart.article_number} ${confirmedPart.name}`
                 : "artikel"}{" "}
+              {confirmation.lots.length > 0 &&
+                `(${formatLots(confirmation.lots, trackingOf(confirmedPart))}) `}
               på arbetsorder {confirmation.orderNumber}, från {placeName(confirmation.locationId)}.
               {confirmedPart &&
                 ` Saldo där nu: ${formatQuantity(balanceAt(confirmedPart, confirmation.locationId), confirmedPart.unit)}.`}
@@ -239,7 +295,9 @@ function WithdrawalsTab({
             <button
               className="user-primary-button"
               type="submit"
-              disabled={saving || !workOrderId || !selectedPart || !quantityValid || !locationId}
+              disabled={
+                saving || !workOrderId || !selectedPart || !quantityValid || !locationId || Boolean(lotReq.problem)
+              }
             >
               {saving ? "Registrerar..." : "Registrera uttag"}
             </button>
@@ -283,7 +341,12 @@ function WithdrawalsTab({
                           "Okänd artikel"
                         )}
                       </td>
-                      <td>{formatQuantity(item.quantity, part?.unit)}</td>
+                      <td>
+                        {formatQuantity(item.quantity, part?.unit)}
+                        {item.lots && item.lots.length > 0 && (
+                          <small className="part-row-description">{formatLots(item.lots, trackingOf(part))}</small>
+                        )}
+                      </td>
                       <td>{placeName(item.location_id)}</td>
                       <td>{userLabel(item.user_id, currentUser, userDirectory)}</td>
                     </tr>

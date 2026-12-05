@@ -5,17 +5,20 @@ import { formatDifference } from "./utils.ts";
 import { formatNumber } from "./quantities.ts";
 import { balanceAt } from "./locations.ts";
 
-type Counted = Pick<Reconciliation, "status" | "expected_quantity" | "location_id">;
+type Counted = Pick<Reconciliation, "status" | "expected_quantity" | "location_id" | "lot_id">;
 
 // A pending reconciliation is stale when the part's stock at the counted
 // location has changed since the count. The backend refuses to approve it
-// (409), so the UI blocks approval; rejecting it is still allowed.
+// (409), so the UI blocks approval; rejecting it is still allowed. A count
+// of one batch or serial number compares the lot's balance, which the
+// parts list does not hold: the backend's check on approval decides.
 export function isStaleReconciliation(
   item: Counted,
   part: Pick<Part, "stock_balances"> | undefined,
 ): boolean {
   return (
     item.status === "pending" &&
+    !item.lot_id &&
     part !== undefined &&
     balanceAt(part, item.location_id) !== item.expected_quantity
   );
@@ -35,12 +38,15 @@ export const STALE_APPROVAL_HINT =
 // overwrites the stock at the location, so the text states exactly what
 // will happen.
 export function reviewConfirmationText(
-  item: Pick<Reconciliation, "expected_quantity" | "actual_quantity">,
-  part: Pick<Part, "article_number"> | undefined,
+  item: Pick<Reconciliation, "expected_quantity" | "actual_quantity" | "lot_number">,
+  part: Pick<Part, "article_number" | "tracking"> | undefined,
   decision: ReviewDecision,
   locationName?: string,
 ): string {
-  const article = part?.article_number ?? "artikeln";
+  const lot = item.lot_number
+    ? ` ${part?.tracking === "serial" ? "serienummer" : "batch"} ${item.lot_number}`
+    : "";
+  const article = `${part?.article_number ?? "artikeln"}${lot}`;
   const where = locationName ? ` på ${locationName}` : "";
 
   if (decision === "approved") {

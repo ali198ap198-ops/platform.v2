@@ -62,6 +62,49 @@ export type PartBalance = {
   needs_count: boolean;
 };
 
+// How a part's stock is traced: not at all, per batch (lot number), or per
+// serial number (one unit each).
+export type Tracking = "none" | "batch" | "serial";
+
+// A batch or serial number in a request, and how much of it moves.
+export type LotLine = {
+  number: string;
+  // Always 1 for a serial number.
+  quantity: number;
+  // ISO date as printed on the goods; needed for a new lot of a part
+  // that tracks best-before dates, when it is received or counted.
+  best_before?: string | null;
+};
+
+// A lot moved by a document, and how much of it (positive).
+export type DocumentLot = {
+  lot_id: string;
+  number: string;
+  best_before: string | null;
+  quantity: number;
+};
+
+export type LotLocationBalance = {
+  location_id: string;
+  location_code: string;
+  quantity: number;
+};
+
+// GET /workshop/parts/{id}/lots and /workshop/stock-lots.
+export type StockLot = {
+  id: string;
+  part_id: string;
+  article_number: string;
+  part_name: string;
+  number: string;
+  best_before: string | null;
+  created_at: string;
+  // Over all locations.
+  quantity: number;
+  // Locations where the lot's stock is not zero.
+  balances: LotLocationBalance[];
+};
+
 export type Part = {
   id: string;
   // The active primary number.
@@ -95,6 +138,11 @@ export type Part = {
   // Historical only: shown as such, never selectable for a withdrawal.
   // Optional for the same reason as aliases.
   retired_numbers?: RetiredPartNumber[];
+  // Optional: older backends do not send them; read with `?? "none"`.
+  tracking?: Tracking;
+  tracks_best_before?: boolean;
+  // The first best-before date among the part's lots in stock.
+  earliest_best_before?: string | null;
 };
 
 export type PartNumberKind = "primary" | "alias";
@@ -136,6 +184,17 @@ export type PartCreate = {
   min_level: number | null;
   // Where the initial stock goes; the company's default when left out.
   default_location_id?: string | null;
+  // A tracked part starts without stock: it comes in with receipts.
+  tracking: Tracking;
+  tracks_best_before: boolean;
+};
+
+// POST /workshop/parts/{id}/tracking. From no tracking, `lots` names the
+// lots of the stock at every location that holds some.
+export type PartTrackingChange = {
+  tracking: Tracking;
+  tracks_best_before: boolean;
+  lots: (LotLine & { location_id: string })[];
 };
 
 // PATCH /workshop/parts/{id}: only the fields sent change.
@@ -148,6 +207,7 @@ export type PartUpdate = Partial<{
   purchase_price: string | null;
   min_level: number | null;
   default_location_id: string | null;
+  tracks_best_before: boolean;
 }>;
 
 export type PartWithdrawal = {
@@ -159,6 +219,7 @@ export type PartWithdrawal = {
   location_id: string;
   // Part of the quantity the location's recorded stock did not cover.
   shortfall?: number;
+  lots?: DocumentLot[];
   created_at: string;
 };
 
@@ -168,6 +229,18 @@ export type PartWithdrawalCreate = {
   quantity: number;
   // Default: the user's van, else the part's location, else the company's.
   location_id?: string | null;
+  // Serial numbers must be given; batches left out are taken first
+  // expired first (FEFO).
+  lots?: LotLine[] | null;
+};
+
+export type PartReturnCreate = {
+  part_id: string;
+  work_order_id: string;
+  quantity: number;
+  location_id?: string | null;
+  // Of the lots on the order; may be left out when it holds only one.
+  lots?: LotLine[] | null;
 };
 
 // Goods receipt (GET/POST /workshop/receipts). Increases stock.
@@ -179,6 +252,7 @@ export type StockReceipt = {
   reference: string | null;
   location_id: string;
   work_order_id?: string | null;
+  lots?: DocumentLot[];
   created_at: string;
 };
 
@@ -190,6 +264,8 @@ export type StockReceiptCreate = {
   location_id?: string | null;
   // Goods ordered for a repair: received and taken onto this work order.
   work_order_id?: string | null;
+  // Required for a part with batch or serial numbers.
+  lots?: LotLine[] | null;
 };
 
 export type ReconciliationStatus = "pending" | "approved" | "rejected";
@@ -199,7 +275,11 @@ export type Reconciliation = {
   part_id: string;
   // The counted location.
   location_id: string;
-  // The location's balance when counted; may be below zero.
+  // The counted lot, for a part with batch or serial numbers.
+  lot_id?: string | null;
+  lot_number?: string | null;
+  lot_best_before?: string | null;
+  // The location's (or lot's) balance when counted; may be below zero.
   expected_quantity: number;
   actual_quantity: number;
   status: ReconciliationStatus;
@@ -217,6 +297,9 @@ export type ReconciliationCreate = {
   notes?: string | null;
   // Default: the part's location, else the company's.
   location_id?: string | null;
+  // Required for a part with batch or serial numbers.
+  lot_number?: string | null;
+  best_before?: string | null;
 };
 
 // Stock locations (GET /workshop/locations): the warehouse tree
@@ -270,6 +353,7 @@ export type StockTransfer = {
   to_location_id: string;
   quantity: number;
   user_id: string;
+  lots?: DocumentLot[];
   created_at: string;
 };
 
@@ -278,6 +362,7 @@ export type StockTransferCreate = {
   from_location_id: string;
   to_location_id: string;
   quantity: number;
+  lots?: LotLine[] | null;
 };
 
 export type MovementKind =
@@ -287,7 +372,8 @@ export type MovementKind =
   | "return"
   | "transfer_in"
   | "transfer_out"
-  | "count_adjustment";
+  | "count_adjustment"
+  | "tracking_change";
 
 // One row of the stock ledger (GET /workshop/stock-movements), newest first.
 export type StockMovement = {
@@ -307,6 +393,11 @@ export type StockMovement = {
   return_id: string | null;
   transfer_id: string | null;
   reconciliation_id: string | null;
+  tracking_change_id?: string | null;
+  lot_id?: string | null;
+  lot_number?: string | null;
+  // The work order of a withdrawal or a return.
+  work_order_id?: string | null;
   created_at: string;
 };
 

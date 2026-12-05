@@ -27,6 +27,9 @@ type Props = {
 
 const PAGE = 25;
 
+// A lot in the ledger, by how the part is traced now (it may have changed).
+const LOT_LABELS = { batch: "Batch", serial: "Serienr", none: "Nr" } as const;
+
 type Loaded = { key: string; rows: StockMovement[]; more: boolean; error: string };
 
 // The stock ledger for a part or a location, newest first, a page at a time.
@@ -97,7 +100,14 @@ function StockHistory({ filter, load, partsById, locationsById, currentUser, ver
                 return (
                   <tr key={row.id}>
                     <td>{formatDateTime(row.created_at)}</td>
-                    <td>{MOVEMENT_LABELS[row.kind] ?? row.kind}</td>
+                    <td>
+                      {MOVEMENT_LABELS[row.kind] ?? row.kind}
+                      {row.lot_number && (
+                        <small className="part-row-description">
+                          {LOT_LABELS[part?.tracking ?? "none"]} {row.lot_number}
+                        </small>
+                      )}
+                    </td>
                     {!filter.part_id && (
                       <td>
                         {part ? (

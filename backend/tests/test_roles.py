@@ -184,6 +184,25 @@ CASES = {
         set(TENANT_ROLES),
         lambda s: ("get", "/workshop/transfers", None),
     ),
+    "change part tracking": (
+        {ADMIN, WAREHOUSE},
+        lambda s: ("post", f"/workshop/parts/{s['part']['id']}/tracking",
+                   {"tracking": "batch", "lots": [{
+                       "location_id": s["warehouse"]["id"], "number": "B-1", "quantity": 50,
+                   }]}),
+    ),
+    "correct a lot's best-before date": (
+        {ADMIN, WAREHOUSE},
+        lambda s: ("patch", f"/workshop/stock-lots/{uuid.uuid4()}", {"best_before": "2027-01-31"}),
+    ),
+    "read a part's lots": (
+        set(TENANT_ROLES),
+        lambda s: ("get", f"/workshop/parts/{s['part']['id']}/lots", None),
+    ),
+    "search lots": (
+        set(TENANT_ROLES),
+        lambda s: ("get", "/workshop/stock-lots?number=B-1", None),
+    ),
 }
 
 

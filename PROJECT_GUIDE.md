@@ -110,6 +110,7 @@ committed.
 | `API_DOCS` | `true` | Interactive API docs at `/docs`; must be `false` in production |
 | `OLLAMA_BASE_URL`, `OLLAMA_MODEL` | local | Local Ollama server and chat model |
 | `WORKSHOP_HOURLY_RATE` | `895` | Labour rate per hour excluding VAT on the invoice basis |
+| `WORKSHOP_TIMEZONE` | `Europe/Stockholm` | The workshop's time zone (IANA name): what "today" is when a batch counts as expired; checked at start |
 
 With `ENVIRONMENT=production` the backend refuses to start, and names every
 problem, if `JWT_SECRET_KEY` is the development key or shorter than 32
@@ -174,7 +175,9 @@ true.
     activated, password set by an administrator, own password changed; a
     copied refresh token detected; part price changed; billed hours
     adjusted, work order reopened, marked invoiced; stock count approved or
-    rejected (expected, counted, difference, who counted).
+    rejected (expected, counted, difference, who counted, the lot); a
+    part's tracking changed (from, to, the lots its stock was put into);
+    a lot's best-before date corrected.
   - Each entry has the time, tenant, the user who did it (none for
     `python -m app.manage`, whose entries say `"via": "kommandorad"`), the
     thing changed, the details (old and new value), and the request's
@@ -322,7 +325,8 @@ record is always taken from the logged-in session, never from the request.
   `stock_balances_guard` refuses any other change.
 - `stock_movements` is the ledger: one row per change of a balance
   (`opening_balance`, `receipt`, `withdrawal`, `return`, `transfer_in`,
-  `transfer_out`, `count_adjustment`), signed, with the document it comes
+  `transfer_out`, `count_adjustment`, `tracking_change`), signed, with the
+  lot for a part with batch or serial numbers, the document it comes
   from, the user, the time and the balance after it. The BEFORE INSERT
   trigger `stock_movements_apply` locks the location, refuses an archived
   one, updates the balance and flags it when it goes below zero. Rows are
@@ -335,6 +339,53 @@ record is always taken from the logged-in session, never from the request.
 - Transfers (`POST /workshop/transfers`, `Idempotency-Key` as for
   receipts) move stock between two active locations: two ledger rows in
   one transaction. The source may go below zero and is then flagged.
+
+#### Batches, serial numbers and best-before dates (`lots.py`, `lots_service.py`)
+
+- A part's `tracking` is `none`, `batch` or `serial`; with either of the
+  last two, `tracks_best_before` makes a date required for every new lot
+  received or counted. A part with serial numbers is counted in whole
+  units. All of it is optional per part: an untracked part works as
+  before.
+- `stock_lots` are the part's batches and serial numbers, unique per part
+  compared without case (`normalized_number`), with an optional
+  `best_before`. The number follows the article number's character rule.
+  A known lot keeps its date: a different one is refused (409), a lot
+  without one gets the date given.
+- `stock_lot_balances` hold the stock per lot and location. The ledger
+  trigger requires a lot on every movement of a tracked part (and refuses
+  one on an untracked part), keeps the lot balance, flags the location
+  when a lot goes below zero, and refuses a serial number twice at one
+  location. The guard `stock_lot_balances_guard` refuses any other change.
+- Receipts name their lots (`lots`: number, quantity, best-before; they
+  must add up to the quantity). Serial numbers are one unit each.
+- Withdrawals and transfers may name lots; for batches left out the
+  backend picks **first expired first** (FEFO): lots in stock at the
+  location by best-before date (no date last), then age. Expired lots
+  (`best_before` before today in `WORKSHOP_TIMEZONE`) are never picked
+  automatically; any rest is taken from the last lot picked, which then
+  goes below zero and is flagged. With no lot to pick the answer is 409
+  "Give the batch number"; serial numbers must always be named.
+- Returns give back lots from the work order (`lots`, optional when the
+  order holds the part from one lot only). The work order's lines list the
+  lots on it, net of returns.
+- Counts of a tracked part are of one lot at one location
+  (`lot_number`, `best_before` for a lot not known yet); the expected
+  quantity is the lot's balance. Approval sets the lot balance and is
+  refused if it changed, or the part's tracking changed, since the count.
+  The location's flag is cleared only when no lot there is below zero.
+- `POST /workshop/parts/{id}/tracking` changes the tracking with
+  `tracking_change` movements under one `part_tracking_changes` document:
+  from none, `lots` names the lots of the stock at every location (they
+  must add up to each balance; refused while a balance is below zero or
+  flagged); back to none, the lots are merged; batch and serial can only
+  be swapped while no lot holds stock.
+- `GET /workshop/parts/{id}/lots` (first expired first, with balances per
+  location; `include_empty` for old lots), `GET /workshop/stock-lots`
+  (`number` to find a scanned batch or serial number in any part,
+  `expires_before` for lots in stock expiring by a date) and
+  `PATCH /workshop/stock-lots/{id}` to correct a best-before date.
+  `GET /workshop/stock-movements` filters on `lot_id`.
 
 #### Reconciliations and review (`reconciliation_service.py`)
 
@@ -366,6 +417,8 @@ record is always taken from the logged-in session, never from the request.
 | Receipt | `user_id` | `created_at` |
 | Withdrawal, return | `user_id` (plus the work order and location) | `created_at` |
 | Transfer | `user_id` (plus both locations) | `created_at` |
+| Batch or serial number | `stock_lots.created_by`; every movement of it in the ledger | `created_at` |
+| Tracking change | `part_tracking_changes.user_id`, and the audit log | `created_at` |
 | Every stock change | `stock_movements.user_id` (NULL only for opening balances from the migration) | `created_at`, ordered by `sequence` |
 | Location created, archived | `created_by`, `archived_by` | `created_at`, `archived_at` |
 | Reconciliation, count | `created_by` (NULL for old rows) | `created_at` |
@@ -390,7 +443,8 @@ requires.
 | POST | `/workshop/work-orders`, `/workshop/work-orders/{id}/reopen` | `MANAGE_WORK_ORDERS` |
 | POST | `/workshop/work-orders/{id}/invoiced` | `INVOICE` |
 | POST | `/workshop/customers`, `/workshop/machines` | `MANAGE_REGISTRY` |
-| POST, PATCH | `/workshop/parts`, `/workshop/parts/{id}`, `/aliases`, `/primary-number`, `/numbers/{number_id}/retire` | `MANAGE_PARTS` |
+| POST, PATCH | `/workshop/parts`, `/workshop/parts/{id}`, `/aliases`, `/primary-number`, `/numbers/{number_id}/retire`, `/tracking` | `MANAGE_PARTS` |
+| PATCH | `/workshop/stock-lots/{id}` | `MANAGE_PARTS` |
 | POST | `/workshop/receipts` (requires `Idempotency-Key`) | `RECEIVE_GOODS` |
 | POST, PATCH | `/workshop/locations`, `/workshop/locations/{id}`, `/{id}/default`, `/{id}/archive` | `MANAGE_PARTS` |
 | POST | `/workshop/transfers` (requires `Idempotency-Key`) | `MOVE_STOCK` |
@@ -449,6 +503,13 @@ after login) and gets the error above.
   (`PartAdder`: scan with `BarcodeScanner`, loaded on first use, type a
   code or search), work text with autosave and dictation, "Klar". For the
   office it adds the assignee, the invoice basis and its actions.
+- Batches and serial numbers in the job flow: batches are taken first
+  expired first without a question. Serial numbers are asked for
+  (`LotPrompt`: those in the van are one tap each, any other is typed or
+  scanned), and a batch is asked for only when the backend answers that
+  none can be picked. A scanned GS1 code (GTIN with batch, serial number,
+  date or count) finds the part by its GTIN and names the lot. The lines
+  show the lots on the order; the minus button returns them.
 - Pure helpers in `jobLogic.ts`, tested in `tests/jobs.test.ts`.
 - Loading data, the same in every page (lint enforces most of it):
   - `apiRequest` is defined outside `App`, so its identity never changes
@@ -499,6 +560,22 @@ after login) and gets the error above.
 - `WithdrawalsTab` and `ReceiptsTab` confirm a registration with the new
   stock at the location, and list every registration with its location
   and who made it. A receipt can go straight onto an open work order.
+- Batches and serial numbers (`lots.ts` and `gs1.ts`, pure and tested in
+  `tests/lots.test.ts`):
+  - `LotFields` is the batch or serial number part of the receipt,
+    withdrawal, transfer and count forms; `lotRequest` turns it into the
+    request. Withdrawals and transfers default to first expired first and
+    preview what will be taken; serial numbers are ticked or typed, and
+    their count is the quantity.
+  - `usePartLots` loads a part's lots (`LotLoaderContext` from
+    `WorkshopPage`) and loads them again whenever the part is reloaded.
+  - `PartLotsSection` on the part card lists the lots per location with
+    expiry badges, corrects a date, and changes the tracking
+    (`trackingRequest` checks that the lots add up per location).
+  - The overview lists lots in stock that expire within 30 days or have
+    expired; the parts list marks tracked parts and their earliest date.
+  - `PartPicker` reads a scanned GS1 code: it selects the part by its
+    GTIN and fills in the batch, serial number, date and quantity.
 - `ReconciliationsTab` lists pending, approved and rejected counts with
   "Registrerad av" and "Granskad av". It asks for confirmation before a
   review is sent, stating the new stock and the difference for an
@@ -512,7 +589,7 @@ after login) and gets the error above.
 ## 4. Database and migrations
 
 The schema is built by migrations only. The chain has a single head,
-`a3c9e5f17b42`:
+`b6f1d3a8c2e9`:
 
 ```text
 <base> -> 0f1501a3b94c  create tenants and users
@@ -531,7 +608,8 @@ The schema is built by migrations only. The chain has a single head,
        -> 2d7a9c41e8b3  add refresh tokens and login attempts
        -> 6b3e0f2c9a71  add audit log and user role check
        -> 8c1d5a7e3f20  add part register fields, barcodes and decimal quantities
-       -> a3c9e5f17b42  add stock locations, balances per location, transfers and the stock ledger (head)
+       -> a3c9e5f17b42  add stock locations, balances per location, transfers and the stock ledger
+       -> b6f1d3a8c2e9  add stock lots: batches, serial numbers and best-before dates (head)
 ```
 
 - `0f1501a3b94c` creates `tenants` and `users`, which the removed
@@ -598,6 +676,15 @@ The schema is built by migrations only. The chain has a single head,
   otherwise it puts the total back on the part (the location becomes the
   code of the part's location) and **permanently deletes locations, vans,
   transfers and the ledger**.
+- `b6f1d3a8c2e9` adds `tracking` and `tracks_best_before` to `parts`
+  (every existing part gets `none`), `stock_lots`, `stock_lot_balances`,
+  `part_tracking_changes`, the lot on ledger rows and counts, and the new
+  ledger trigger. Existing stock is not changed. Its preflight aborts if
+  `stock_lots` exists. **Its downgrade refuses while a count of a lot is
+  pending**; otherwise it restores the old trigger, removes the
+  tracking-change rows (they add up to zero per location, so no balance
+  changes) and **permanently deletes every batch, serial number,
+  best-before date and tracking setting**. Balances per location stay.
 - After `alembic upgrade head`, `alembic check` reports no differences
   between the migrations and the models.
 
@@ -749,8 +836,15 @@ whoever merges:
 9. **Opening balances from the move to locations have no user.** Stock
    that existed before `a3c9e5f17b42` is one `opening_balance` row per
    part without a user; everything after it is recorded with its user.
-10. **No batches, serial numbers or best-before dates yet.** They come with
-   a later step, with first-expiry-first-out picking.
+10. **Batches and serial numbers: two checks are left to the backend or
+   to real scanners.**
+   - The parts list holds balances per location, not per lot, so the
+     approve button of a count of one lot is not disabled when the lot's
+     balance has changed since; the backend refuses the approval (409).
+   - GS1 codes are tested as typed or sent by a hand scanner (with the
+     `]C1`/`]d2` prefix, the GS separator or the bracketed form). What the
+     camera reader returns for GS1 DataMatrix and GS1-128 depends on the
+     device and has not been tested on real packages.
 11. **AI does not use workshop data.** The AI assistant answers from
    uploaded PDF documents only.
 12. There is no ERP integration yet (Pyramid comes in a later step).

@@ -1,4 +1,4 @@
-import type { PartBalance } from "../workshop/types";
+import type { DocumentLot, PartBalance, Tracking } from "../workshop/types";
 
 // Mirrors the job flow in backend/app/workshop/schemas.py. Decimals arrive
 // as strings in JSON.
@@ -51,6 +51,8 @@ export type JobLine = {
   quantity: number;
   unit_price: string;
   amount: string;
+  // Batches and serial numbers on the order, net of returns.
+  lots?: DocumentLot[];
 };
 
 export type MachineHistoryEntry = {
@@ -92,6 +94,8 @@ export type StockPart = {
   aliases?: string[];
   // A scan of a package barcode means `factor` units.
   barcodes?: { code: string; package: string | null; factor: number }[];
+  tracking?: Tracking;
+  tracks_best_before?: boolean;
 };
 
 export type Person = { id: string; email: string };

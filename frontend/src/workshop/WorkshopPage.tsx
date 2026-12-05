@@ -16,6 +16,7 @@ import type {
   PartBarcodeCreate,
   PartCreate,
   PartNumber,
+  PartTrackingChange,
   PartUpdate,
   PartWithdrawal,
   PartWithdrawalCreate,
@@ -26,6 +27,7 @@ import type {
   StockLocation,
   StockLocationCreate,
   StockLocationUpdate,
+  StockLot,
   StockMovement,
   StockReceipt,
   StockReceiptCreate,
@@ -49,6 +51,8 @@ import OverviewTab, { type OverviewTarget } from "./OverviewTab";
 import LocationsTab, { type LocationActions } from "./LocationsTab";
 import TransfersTab from "./TransfersTab";
 import type { MovementFilter } from "./StockHistory";
+import { LotLoaderContext } from "./partLots";
+import { EXPIRY_WARNING_DAYS, addDays, todayIso } from "./lots";
 
 type Tab = "overview" | OverviewTarget | "receipts" | "transfers";
 
@@ -61,7 +65,8 @@ type Resource =
   | "locations"
   | "transfers"
   | "technicians"
-  | "users";
+  | "users"
+  | "expiringLots";
 
 const ENDPOINTS: Record<Resource, string> = {
   workOrders: "/workshop/work-orders",
@@ -73,7 +78,19 @@ const ENDPOINTS: Record<Resource, string> = {
   transfers: "/workshop/transfers",
   technicians: "/workshop/technicians",
   users: "/workshop/users",
+  expiringLots: "/workshop/stock-lots",
 };
+
+// Lots in stock whose best-before date has passed or is near, for the
+// overview; asked for with today's date, so loaded with the parts.
+function resourceUrl(resource: Resource): string {
+  if (resource !== "expiringLots") return ENDPOINTS[resource];
+  const params = new URLSearchParams({
+    expires_before: addDays(todayIso(), EXPIRY_WARNING_DAYS),
+    limit: "200",
+  });
+  return `${ENDPOINTS.expiringLots}?${params}`;
+}
 
 const ALL_RESOURCES: Resource[] = [
   "workOrders",
@@ -85,6 +102,7 @@ const ALL_RESOURCES: Resource[] = [
   "transfers",
   "technicians",
   "users",
+  "expiringLots",
 ];
 
 type WorkshopData = {
@@ -99,6 +117,7 @@ type WorkshopData = {
   technicians: WorkshopUserIdentity[];
   // Users referenced in the records, for showing who did what.
   users: WorkshopUserIdentity[];
+  expiringLots: StockLot[];
 };
 
 const EMPTY_DATA: WorkshopData = {
@@ -111,6 +130,7 @@ const EMPTY_DATA: WorkshopData = {
   transfers: [],
   technicians: [],
   users: [],
+  expiringLots: [],
 };
 
 type WorkshopPageProps = {
@@ -146,7 +166,7 @@ function WorkshopPage({ apiRequest, currentUser }: WorkshopPageProps) {
 
   async function fetchResources(api: ApiRequest, resources: Resource[]) {
     const results = await Promise.all(
-      resources.map((resource) => api(ENDPOINTS[resource]))
+      resources.map((resource) => api(resourceUrl(resource)))
     );
     return Object.fromEntries(
       resources.map((resource, index) => [resource, results[index]])
@@ -155,8 +175,11 @@ function WorkshopPage({ apiRequest, currentUser }: WorkshopPageProps) {
 
   async function refresh(...resources: Resource[]) {
     try {
-      // A new record may reference a user that is not in the directory yet.
-      const withUsers = Array.from(new Set<Resource>([...resources, "users"]));
+      // A new record may reference a user that is not in the directory
+      // yet; stock changes can change which lots expire where.
+      const withUsers = Array.from(
+        new Set<Resource>([...resources, "users", ...(resources.includes("parts") ? ["expiringLots" as const] : [])]),
+      );
       const updates = await fetchResources(apiRequest, withUsers);
       setData((previous) => ({ ...previous, ...updates }));
     } catch (err) {
@@ -248,17 +271,19 @@ function WorkshopPage({ apiRequest, currentUser }: WorkshopPageProps) {
 
   // As for receipts, the key identifies one logical transfer.
   async function createTransfer(payload: StockTransferCreate, idempotencyKey: string) {
+    let transfer: StockTransfer;
     try {
-      await apiRequest(ENDPOINTS.transfers, {
+      transfer = (await apiRequest(ENDPOINTS.transfers, {
         method: "POST",
         headers: { "Idempotency-Key": idempotencyKey },
         body: JSON.stringify(payload),
-      });
+      })) as StockTransfer;
     } catch (err) {
       await refresh("parts", "locations");
       throw err;
     }
     await refresh("transfers", "parts");
+    return transfer;
   }
 
   // Part number history. Every change reloads the parts afterwards, also on
@@ -325,20 +350,38 @@ function WorkshopPage({ apiRequest, currentUser }: WorkshopPageProps) {
       (await apiRequest(
         `${ENDPOINTS.parts}/${partId}/image?v=${encodeURIComponent(imageFile)}`,
       )) as Blob,
+    lots: {
+      changeTracking: (partId: string, data: PartTrackingChange) =>
+        changePart(`${ENDPOINTS.parts}/${partId}/tracking`, { method: "POST", body: JSON.stringify(data) }),
+      updateLot: (lotId: string, bestBefore: string | null) =>
+        changePart(`/workshop/stock-lots/${lotId}`, {
+          method: "PATCH",
+          body: JSON.stringify({ best_before: bestBefore }),
+        }),
+    },
   };
 
+  // The batches or serial numbers of a part, for the stock forms and the
+  // part card (usePartLots).
+  async function loadLots(partId: string) {
+    return (await apiRequest(`${ENDPOINTS.parts}/${partId}/lots`)) as StockLot[];
+  }
+
   async function createWithdrawal(payload: PartWithdrawalCreate) {
+    let withdrawal: PartWithdrawal;
     try {
-      await apiRequest(ENDPOINTS.withdrawals, {
+      withdrawal = (await apiRequest(ENDPOINTS.withdrawals, {
         method: "POST",
         body: JSON.stringify(payload),
-      });
+      })) as PartWithdrawal;
     } catch (err) {
-      // E.g. 409 insufficient stock: show the current stock next to the error.
+      // E.g. 409 when a batch must be named: show the current stock next
+      // to the error.
       await refresh("parts");
       throw err;
     }
     await refresh("withdrawals", "parts");
+    return withdrawal;
   }
 
   // The key identifies one logical receipt: the tab sends the same key when
@@ -448,6 +491,7 @@ function WorkshopPage({ apiRequest, currentUser }: WorkshopPageProps) {
       {loading ? (
         <p>Hämtar verkstadsdata...</p>
       ) : (
+        <LotLoaderContext.Provider value={loadLots}>
         <UserDirectoryContext.Provider value={userDirectory}>
           <div hidden={tab !== "overview"}>
             <OverviewTab
@@ -457,6 +501,7 @@ function WorkshopPage({ apiRequest, currentUser }: WorkshopPageProps) {
               locations={data.locations}
               withdrawals={data.withdrawals}
               reconciliations={data.reconciliations}
+              expiringLots={data.expiringLots}
               currentUser={currentUser}
               onNavigate={setTab}
             />
@@ -562,6 +607,7 @@ function WorkshopPage({ apiRequest, currentUser }: WorkshopPageProps) {
             />
           </div>
         </UserDirectoryContext.Provider>
+        </LotLoaderContext.Provider>
       )}
     </div>
   );

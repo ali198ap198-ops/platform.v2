@@ -72,6 +72,21 @@ describe("describeEntry", () => {
     );
   });
 
+  it("describes batches, serial numbers and best-before corrections", () => {
+    assert.equal(
+      describeEntry(entry("reconciliation.approved", { lot: "OL20-2604", counted: "0", expected: "1", difference: "-1" })),
+      "Godkände en räkning av OL20-2604: 0 räknade mot 1 i systemet (-1)",
+    );
+    assert.equal(
+      describeEntry(entry("part.tracking_changed", { article_number: "20-1001", from: "none", to: "batch", tracks_best_before: true })),
+      "Ändrade spårningen på 20-1001 från ingen spårning till batchnummer, med bäst före-datum",
+    );
+    assert.equal(
+      describeEntry(entry("stock_lot.changed", { article_number: "20-1001", lot: "DOT4-2611", best_before_from: null, best_before_to: "2027-01-14" })),
+      "Rättade bäst före för DOT4-2611 (20-1001) från inget till 2027-01-14",
+    );
+  });
+
   it("describes every action the filters offer", () => {
     for (const group of AUDIT_FILTERS) {
       for (const action of group.actions) {

@@ -1,4 +1,5 @@
-import { ApiError } from "../api";
+// The .ts extension lets `node --test` load this module directly.
+import { ApiError } from "../api.ts";
 
 // Swedish translations of the Workshop backend's error messages
 // (backend/app/workshop/service.py and router.py). Unknown messages are
@@ -98,7 +99,51 @@ const BACKEND_MESSAGES: Record<string, string> = {
   "A bin must be on a shelf": "Ett fack ska ligga på en hylla.",
   "Idempotency-Key has already been used for a different transfer":
     "Flytten krockade med en tidigare registrering. Kontrollera listan och försök igen.",
+  // Batches and serial numbers (backend/app/workshop/lots.py and the
+  // services that use it).
+  "Lot not found": "Batchen eller serienumret hittades inte.",
+  "The part is not tracked per batch or serial number":
+    "Artikeln spåras inte per batch eller serienummer. Ange inget batch- eller serienummer.",
+  "Give the serial number of every unit": "Ange serienumret för varje enhet.",
+  "Give the batch number: no batch of the part within its best-before date is in stock at the location":
+    "Ange batchnumret: det finns ingen batch inom bäst före-datum på platsen.",
+  "Give the batch number of the goods": "Ange batchnumret som står på förpackningen.",
+  "A serial number is one unit": "Ett serienummer är en enhet.",
+  "The serial number is already at the location": "Serienumret finns redan på platsen.",
+  "Give the batch or serial number counted": "Ange batch- eller serienumret som räknades.",
+  "Give the batches or serial numbers returned: the work order holds the part from more than one":
+    "Ange vilka batcher eller serienummer som lämnas tillbaka: ordern har artikeln från flera.",
+  "The part already has this tracking": "Artikeln har redan den spårningen.",
+  "Count the part first: its stock at a location is below zero or flagged for a count":
+    "Räkna artikeln först: saldot på en plats är under noll eller flaggat för inventering.",
+  "Batch and serial numbers can only be swapped while the part has no stock in lots":
+    "Batch- och serienummer kan bara bytas när artikeln saknar saldo i batcher eller serienummer.",
+  "The part has no stock at a location in the list": "Artikeln har inget saldo på en av platserna i listan.",
+  "A part with serial numbers is counted in whole units":
+    "En artikel med serienummer räknas i hela enheter.",
+  "Best-before dates need batch or serial numbers":
+    "Bäst före-datum kräver batch- eller serienummer.",
 };
+
+// Messages with a batch or serial number, a date, a location or a quantity
+// in them. Quantities come as "2.5"; shown as "2,5".
+const PATTERN_MESSAGES: [RegExp, (match: RegExpExecArray) => string][] = [
+  [/^(.+) is listed twice$/, (match) => `${match[1]} finns två gånger i listan.`],
+  [/^Give the best-before date of (.+)$/, (match) => `Ange bäst före-datum för ${match[1]}.`],
+  [
+    /^(.+) already has the best-before date (\d{4}-\d{2}-\d{2})$/,
+    (match) => `${match[1]} har redan bäst före ${match[2]}. Kontrollera datumet.`,
+  ],
+  [/^Serial number (.+) is already in stock$/, (match) => `Serienumret ${match[1]} finns redan i lager.`],
+  [
+    /^Only (-?[\d.]+) of (.+) is on the work order$/,
+    (match) => `Det finns bara ${match[1].replace(".", ",")} av ${match[2]} på ordern.`,
+  ],
+  [
+    /^The lots at (.+) must add up to its stock of (-?[\d.]+)$/,
+    (match) => `Batcherna på ${match[1]} ska tillsammans bli saldot där, ${match[2].replace(".", ",")}.`,
+  ],
+];
 
 // 422 validation messages (pydantic) the forms can still meet, by a part
 // of the message.
@@ -111,6 +156,24 @@ const VALIDATION_MESSAGES: [string, string][] = [
   [
     "Name must not contain",
     "Namnet får inte innehålla tabbar, radbrytningar, osynliga tecken eller specialmellanslag.",
+  ],
+  [
+    "Batch or serial number must not contain",
+    "Batch- och serienummer får inte innehålla tabbar, radbrytningar, osynliga tecken eller specialmellanslag.",
+  ],
+  [
+    "The quantities of the batches or serial numbers must add up to the quantity",
+    "Antalen per batch eller serienummer ska tillsammans bli antalet.",
+  ],
+  [
+    "The stock of a part with batch or serial numbers is entered with a receipt that names them",
+    "En artikel med batch- eller serienummer får sitt saldo genom en inleverans som anger dem.",
+  ],
+  ["A part with serial numbers is counted in whole units", "En artikel med serienummer räknas i hela enheter."],
+  ["Best-before dates need batch or serial numbers", "Bäst före-datum kräver batch- eller serienummer."],
+  [
+    "Lots are only given when the part gets batch or serial numbers",
+    "Batcher anges bara när artikeln får batch- eller serienummer.",
   ],
 ];
 
@@ -145,6 +208,10 @@ export function translateBackendMessage(message: string): string {
   if (message in BACKEND_MESSAGES) return BACKEND_MESSAGES[message];
   const onOrder = /^Only (-?[\d.]+) of this part is on the work order$/.exec(message);
   if (onOrder) return `Det finns bara ${onOrder[1].replace(".", ",")} av artikeln på ordern.`;
+  for (const [pattern, translate] of PATTERN_MESSAGES) {
+    const match = pattern.exec(message);
+    if (match) return translate(match);
+  }
   if (message.startsWith("Only the office can change")) {
     return "Bara kontoret kan ändra tekniker, uppdrag och timmar.";
   }
