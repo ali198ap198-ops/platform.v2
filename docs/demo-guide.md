@@ -36,7 +36,6 @@ något körs:
 
 ```sh
 export DATABASE_URL=postgresql+psycopg://localhost/workshop_demo
-python create_tables.py
 alembic upgrade head
 ```
 
@@ -90,8 +89,6 @@ PYTHONPATH=. python ~/skapa_demomiljo.py
 "Kundmiljö: Demoverkstad (…)".
 
 `PYTHONPATH=.` behövs eftersom skriptet ligger utanför `backend/`.
-`create_test_user.py` i repot räcker inte för demon: den användaren saknar
-kundmiljö och nekas därför åtkomst till Workshop.
 
 ### 1.5 Starta servrarna
 

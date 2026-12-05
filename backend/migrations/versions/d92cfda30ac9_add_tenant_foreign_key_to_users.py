@@ -1,7 +1,7 @@
 """add tenant foreign key to users
 
 Revision ID: d92cfda30ac9
-Revises: 
+Revises: 0f1501a3b94c
 Create Date: 2026-11-19 21:05:47.116967
 
 """
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = 'd92cfda30ac9'
-down_revision: Union[str, Sequence[str], None] = None
+down_revision: Union[str, Sequence[str], None] = '0f1501a3b94c'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
