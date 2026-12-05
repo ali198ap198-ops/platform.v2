@@ -107,6 +107,7 @@ def create_user(
     else:
         raise _forbidden("Du saknar behörighet att skapa användare.")
 
+    actor_id = UUID(user.user_id)
     try:
         return user_service.create_user(
             db=db,
@@ -114,6 +115,7 @@ def create_user(
             password=data.password,
             role=data.role,
             tenant_id=tenant_id,
+            actor_id=actor_id,
         )
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
@@ -164,7 +166,9 @@ def update_user_role(
             )
 
     # The role is read on every request, so it takes effect at once.
-    return user_service.update_user_role(db=db, user=target, role=data.role)
+    return user_service.update_user_role(
+        db=db, user=target, role=data.role, actor_id=UUID(user.user_id),
+    )
 
 
 @router.patch("/{user_id}/status", response_model=UserResponse)
@@ -185,7 +189,9 @@ def update_user_status(
 
     if not data.is_active:
         session_service.revoke_all(db, target.id)
-    return user_service.update_user_status(db=db, user=target, is_active=data.is_active)
+    return user_service.update_user_status(
+        db=db, user=target, is_active=data.is_active, actor_id=UUID(user.user_id),
+    )
 
 
 @router.post("/{user_id}/password", status_code=204)
@@ -210,4 +216,6 @@ def reset_user_password(
         raise HTTPException(status_code=422, detail=problem)
 
     session_service.revoke_all(db, target.id)
-    user_service.set_password(db=db, user=target, password=data.new_password)
+    user_service.set_password(
+        db=db, user=target, password=data.new_password, actor_id=UUID(user.user_id),
+    )

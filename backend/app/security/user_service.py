@@ -2,6 +2,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.audit.service import AuditAction, record
 from app.security.models import UserDB
 from app.security.password import hash_password
 from app.security.permissions import UserRole
@@ -16,7 +17,11 @@ class UserService:
         password: str,
         role: UserRole,
         tenant_id=None,
+        actor_id=None,
+        via: str | None = None,
     ) -> UserDB:
+        """A new user. actor_id is who created it; None for a server
+        command or script, which `via` names."""
 
         normalized_email = email.strip().lower()
 
@@ -38,6 +43,12 @@ class UserService:
 
         try:
             db.add(user)
+            db.flush()
+            details = {"email": user.email, "role": user.role}
+            if via:
+                details["via"] = via
+            record(db, AuditAction.USER_CREATED, tenant_id=tenant_id, actor_id=actor_id,
+                   entity_type="user", entity_id=user.id, details=details)
             db.commit()
             db.refresh(user)
 
@@ -81,8 +92,13 @@ class UserService:
         db: Session,
         user: UserDB,
         role: UserRole,
+        actor_id,
     ) -> UserDB:
-        user.role = role.value
+        if user.role != role.value:
+            record(db, AuditAction.USER_ROLE_CHANGED, tenant_id=user.tenant_id,
+                   actor_id=actor_id, entity_type="user", entity_id=user.id,
+                   details={"email": user.email, "from": user.role, "to": role.value})
+            user.role = role.value
         db.commit()
         db.refresh(user)
         return user
@@ -93,14 +109,23 @@ class UserService:
         db: Session,
         user: UserDB,
         is_active: bool,
+        actor_id,
     ) -> UserDB:
-        user.is_active = is_active
+        if user.is_active != is_active:
+            action = AuditAction.USER_ACTIVATED if is_active else AuditAction.USER_DEACTIVATED
+            record(db, action, tenant_id=user.tenant_id, actor_id=actor_id,
+                   entity_type="user", entity_id=user.id, details={"email": user.email})
+            user.is_active = is_active
         db.commit()
         db.refresh(user)
         return user
 
-    def set_password(self, db: Session, user: UserDB, password: str) -> None:
+    def set_password(self, db: Session, user: UserDB, password: str, actor_id) -> None:
+        """A new password set by an administrator."""
         user.hashed_password = hash_password(password)
+        record(db, AuditAction.USER_PASSWORD_RESET, tenant_id=user.tenant_id,
+               actor_id=actor_id, entity_type="user", entity_id=user.id,
+               details={"email": user.email})
         db.commit()
 
     def list_users(self, db: Session) -> list[UserDB]:

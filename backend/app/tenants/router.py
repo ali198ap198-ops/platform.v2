@@ -23,7 +23,7 @@ def create_tenant(
     db: Session = Depends(get_db),
     user: CurrentUser = Depends(platform_admin),
 ):
-    tenant = tenant_service.create_tenant(db, data)
+    tenant = tenant_service.create_tenant(db, data, actor_id=UUID(user.user_id))
 
     return {
         "message": "Kundmiljö skapad",

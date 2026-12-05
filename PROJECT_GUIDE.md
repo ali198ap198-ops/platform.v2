@@ -51,6 +51,7 @@ backend/
                          throttling), auth_router.py (/auth),
                          users_router.py (/users)
     tenants/             tenant model and router (/tenants)
+    audit/               audit log: model, record(), router (/audit-log)
     conversations/       conversations, messages and router (/ai/chat, /conversations)
     services/            Ollama client, AI router, knowledge base (documents,
                          chunks, RAG) with router (/knowledge/documents)
@@ -163,7 +164,28 @@ true.
   - One access log line per request with method, path, status and
     duration. An unhandled error is logged with its stack trace and
     answers 500 with the request id, never with the error text.
-- User management, roles and permissions (see Roles below).
+- User management, roles and permissions (see Roles below). The database
+  accepts only the six roles (`ck_users_role`).
+- Audit log (`app/audit/`, table `audit_log`):
+  - `record()` adds an entry to the caller's transaction, so the change and
+    its entry are saved together or not at all. A refused or failed change
+    leaves no entry.
+  - Recorded: tenant created; user created, role changed, deactivated,
+    activated, password set by an administrator, own password changed; a
+    copied refresh token detected; part price changed; billed hours
+    adjusted, work order reopened, marked invoiced; stock count approved or
+    rejected (expected, counted, difference, who counted).
+  - Each entry has the time, tenant, the user who did it (none for
+    `python -m app.manage`, whose entries say `"via": "kommandorad"`), the
+    thing changed, the details (old and new value), and the request's
+    `X-Request-ID`. Passwords are never written.
+  - A trigger refuses UPDATE and DELETE on `audit_log`.
+  - `GET /audit-log` (`MANAGE_USERS`): newest first, `limit` up to 200,
+    `before` for older pages, and filters `action` (repeatable),
+    `entity_type`, `entity_id`. A customer administrator sees their own
+    tenant; a platform administrator sees all, or one with `tenant_id`.
+    The frontend page "Ändringslogg" (`src/audit/`) shows it to
+    administrators.
 - Multi-tenancy with tenant isolation for conversations and documents.
 - AI chat via Ollama with conversation history.
 - PDF upload, text extraction, indexing, RAG search, document list and
@@ -383,7 +405,7 @@ after login) and gets the error above.
 ## 4. Database and migrations
 
 The schema is built by migrations only. The chain has a single head,
-`2d7a9c41e8b3`:
+`6b3e0f2c9a71`:
 
 ```text
 <base> -> 0f1501a3b94c  create tenants and users
@@ -399,7 +421,8 @@ The schema is built by migrations only. The chain has a single head,
        -> c8f3a6d2e7b1  add stock_receipts
        -> e4b7c2a9d1f6  add technician job flow
        -> 1c6e0b7d4a52  drop duplicate users tenant foreign key
-       -> 2d7a9c41e8b3  add refresh tokens and login attempts (head)
+       -> 2d7a9c41e8b3  add refresh tokens and login attempts
+       -> 6b3e0f2c9a71  add audit log and user role check (head)
 ```
 
 - `0f1501a3b94c` creates `tenants` and `users`, which the removed
@@ -442,6 +465,10 @@ The schema is built by migrations only. The chain has a single head,
   tables. Its preflight aborts if either table already
   exists. **Downgrading it signs every user out** and deletes the login
   history used for throttling.
+- `6b3e0f2c9a71` adds `audit_log` with its append-only trigger and the
+  CHECK `ck_users_role`. Its preflight aborts if `audit_log` exists or a
+  user has a role outside the six. **Downgrading it permanently deletes
+  the audit log.**
 - After `alembic upgrade head`, `alembic check` reports no differences
   between the migrations and the models.
 
@@ -523,14 +550,14 @@ Frontend:
 cd frontend && npm run lint && npm test && npm run build
 ```
 
-Baseline on 2026-12-05 (branch `feat/drift`):
+Baseline on 2026-12-05 (branch `feat/andringslogg`):
 
-- Backend: ruff passes; 440 tests pass with `-m "not ollama"`.
+- Backend: ruff passes; 462 tests pass with `-m "not ollama"`.
 - Frontend: type check and build pass. Lint passes with 14 warnings about
   effects in `App.tsx` and `src/jobs/` (the frontend split will remove
-  them). All 106 tests pass (logic tests for sessions, roles and the
-  permission table, part search, user labels, the overview, receipts,
-  review confirmation and the job flow).
+  them). All 114 tests pass (logic tests for sessions, roles and the
+  permission table, the audit log texts, part search, user labels, the
+  overview, receipts, review confirmation and the job flow).
 
 ### 5.5 CI
 

@@ -51,6 +51,7 @@ En guide för att demonstrera och testa Workshop finns i [`docs/demo-guide.md`](
 ### 1.3 Plattform och AI
 
 - Inloggning med kortlivad åtkomsttoken (15 minuter) och en roterande förnyelsetoken i en httpOnly-cookie, så att man förblir inloggad i 30 dagar utan att token ligger i webbläsarens lagring. Upprepade felaktiga inloggningar pausas per e-postadress och per IP-adress. Lösenord är minst 12 tecken. Byte av eget lösenord, ett nytt lösenord från administratören och en avaktivering loggar ut användaren överallt.
+- Ändringslogg: vem som skapat och ändrat användare, roller och lösenord, ändrat priser och timmar, fakturerat och godkänt räkningar, och när. Loggen sparas i samma transaktion som ändringen och kan inte ändras i efterhand. Administratörer ser den under "Ändringslogg".
 - Hälsokontroller (`/health` och `/health/ready`), strukturerad loggning med request-id och säkerhetshuvuden på alla svar. I produktion vägrar servern starta om hemligheter, cookie-inställningar eller CORS inte är satta.
 - Strikt separering av data mellan företag (multi-tenancy).
 - AI-assistent och dokumentsökning (RAG) över uppladdade PDF-dokument, med lokal AI-bearbetning via Ollama.

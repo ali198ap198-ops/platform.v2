@@ -121,3 +121,21 @@ def test_existing_slug_or_name_is_refused(db_session, capsys):
     assert "som heter verkstaden ab" in errors
     assert len(db_session.scalars(select(TenantDB)).all()) == 1
     assert len(users(db_session)) == 1
+
+
+def test_commands_are_recorded_in_the_audit_log(db_session):
+    from app.audit.models import AuditLogDB
+
+    assert run(["create-platform-admin", "--email", "it@example.se"]) == 0
+    assert run(["create-tenant", "--name", "Verkstaden AB", "--slug", "verkstaden",
+                "--admin-email", "chef@verkstaden.se"]) == 0
+
+    log = db_session.scalars(select(AuditLogDB).order_by(AuditLogDB.created_at)).all()
+    assert [(e.action, e.actor_id, e.details.get("via")) for e in log] == [
+        ("user.created", None, "kommandorad"),
+        ("tenant.created", None, "kommandorad"),
+        ("user.created", None, "kommandorad"),
+    ]
+    tenant = db_session.scalar(select(TenantDB))
+    assert log[1].tenant_id == log[2].tenant_id == tenant.id
+    assert log[2].details["email"] == "chef@verkstaden.se"

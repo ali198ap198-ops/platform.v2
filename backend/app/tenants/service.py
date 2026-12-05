@@ -5,6 +5,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.audit.service import AuditAction, record
 from app.tenants.models import Tenant, TenantCreate
 from app.tenants.db_models import TenantDB
 
@@ -15,6 +16,7 @@ class TenantService:
         self,
         db: Session,
         data: TenantCreate,
+        actor_id: UUID | None,
     ) -> Tenant:
 
         existing_slug = db.scalar(
@@ -47,6 +49,10 @@ class TenantService:
         db.add(tenant)
 
         try:
+            db.flush()
+            record(db, AuditAction.TENANT_CREATED, tenant_id=tenant.id, actor_id=actor_id,
+                   entity_type="tenant", entity_id=tenant.id,
+                   details={"name": tenant.name, "slug": tenant.slug})
             db.commit()
             db.refresh(tenant)
         except IntegrityError as error:

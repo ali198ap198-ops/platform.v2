@@ -15,12 +15,14 @@ deadlock that still occurs becomes 409 via _number_transaction.
 import uuid
 
 from contextlib import contextmanager
+from decimal import Decimal
 
 from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session, selectinload
 
+from app.audit.service import AuditAction, record
 from app.workshop.common import (
     CONCURRENCY_SQLSTATES,
     CONCURRENT_CHANGE,
@@ -109,6 +111,10 @@ def _retire(number: PartNumberDB, user_id: uuid.UUID | None) -> None:
     number.retired_by = user_id
 
 
+
+def _money(value) -> str:
+    return f"{Decimal(value):.2f}"
+
 class PartsService:
 
     @staticmethod
@@ -171,9 +177,11 @@ class PartsService:
         ).all()
 
     @staticmethod
-    def update_part(db: Session, tenant_id: uuid.UUID, part_id: uuid.UUID, data) -> PartDB:
+    def update_part(db: Session, tenant_id: uuid.UUID, part_id: uuid.UUID, data,
+                    user_id: uuid.UUID) -> PartDB:
         """Name, description, price and shelf location. Numbers and stock
-        have their own operations with their own history."""
+        have their own operations with their own history; a price change is
+        recorded in the audit log."""
         try:
             part = lock_part(db, tenant_id, part_id)
             fields = data.model_fields_set
@@ -181,7 +189,15 @@ class PartsService:
                 part.name = data.name
             if "description" in fields:
                 part.description = data.description
-            if "unit_price" in fields and data.unit_price is not None:
+            if (
+                "unit_price" in fields
+                and data.unit_price is not None
+                and data.unit_price != part.unit_price
+            ):
+                record(db, AuditAction.PART_PRICE_CHANGED, tenant_id=tenant_id,
+                       actor_id=user_id, entity_type="part", entity_id=part.id,
+                       details={"article_number": part.article_number,
+                                "from": _money(part.unit_price), "to": _money(data.unit_price)})
                 part.unit_price = data.unit_price
             if "location" in fields:
                 part.location = data.location or None

@@ -73,7 +73,7 @@ def test_customer_admin_cannot_create_tenant(client):
     from app.security.permissions import UserRole
 
     client.app.dependency_overrides[get_current_user] = lambda: CurrentUser(
-        user_id="test-customer-admin",
+        user_id="44444444-4444-4444-4444-444444444444",
         role=UserRole.CUSTOMER_ADMIN,
         tenant_id="11111111-1111-1111-1111-111111111111",
     )
@@ -87,8 +87,18 @@ def test_platform_admin_can_create_and_read_tenant(client):
     from app.security.dependencies import get_current_user, CurrentUser
     from app.security.permissions import UserRole
 
+    from conftest import TestingSessionLocal
+    from app.audit.models import AuditLogDB
+    from app.security.user_service import user_service
+
+    with TestingSessionLocal() as db:
+        admin_id = user_service.create_user(
+            db=db, email="platform@example.com", password="TestPassword123!",
+            role=UserRole.PLATFORM_ADMIN,
+        ).id
+
     client.app.dependency_overrides[get_current_user] = lambda: CurrentUser(
-        user_id="test-platform-admin",
+        user_id=str(admin_id),
         role=UserRole.PLATFORM_ADMIN,
         tenant_id=None,
     )
@@ -96,6 +106,11 @@ def test_platform_admin_can_create_and_read_tenant(client):
     created = client.post("/tenants", json={"name": "Verkstad", "slug": "verkstad"})
     assert created.status_code == 200
     tenant_id = created.json()["tenant"]["id"]
+
+    with TestingSessionLocal() as db:
+        entry = db.query(AuditLogDB).filter(AuditLogDB.action == "tenant.created").one()
+        assert (str(entry.tenant_id), entry.actor_id) == (tenant_id, admin_id)
+        assert entry.details == {"name": "Verkstad", "slug": "verkstad"}
 
     listed = client.get("/tenants")
     assert [t["id"] for t in listed.json()] == [tenant_id]
@@ -167,7 +182,7 @@ def test_customer_admin_cannot_create_platform_admin(client):
     from app.security.permissions import UserRole
 
     client.app.dependency_overrides[get_current_user] = lambda: CurrentUser(
-        user_id="test-customer-admin",
+        user_id="44444444-4444-4444-4444-444444444444",
         role=UserRole.CUSTOMER_ADMIN,
         tenant_id="customer-1",
     )
@@ -203,7 +218,7 @@ def test_customer_admin_user_is_always_created_in_own_tenant(
     another_tenant_id = "22222222-2222-2222-2222-222222222222"
 
     client.app.dependency_overrides[get_current_user] = lambda: CurrentUser(
-        user_id="test-customer-admin",
+        user_id="44444444-4444-4444-4444-444444444444",
         role=UserRole.CUSTOMER_ADMIN,
         tenant_id=customer_tenant_id,
     )
@@ -300,7 +315,7 @@ def test_platform_admin_can_create_technician_with_valid_tenant(
     )
 
     client.app.dependency_overrides[get_current_user] = lambda: CurrentUser(
-        user_id="platform-admin",
+        user_id="55555555-5555-5555-5555-555555555555",
         role=UserRole.PLATFORM_ADMIN,
         tenant_id=None,
     )
@@ -354,7 +369,7 @@ def test_customer_admin_can_update_user_role(client, monkeypatch):
         lambda db, user_id: user,
     )
 
-    def fake_update_user_role(db, user, role):
+    def fake_update_user_role(db, user, role, actor_id):
         user.role = role.value
         return user
 

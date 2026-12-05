@@ -215,9 +215,10 @@ def test_customer_admin_can_create_the_new_roles_but_not_another_admin(client):
         db.add(tenant)
         db.commit()
         tenant_id = tenant.id
+        admin_id = create_user(db, tenant_id, role=ADMIN.value).id
 
     client.app.dependency_overrides[get_current_user] = lambda: CurrentUser(
-        user_id=str(uuid.uuid4()), role=ADMIN, tenant_id=str(tenant_id),
+        user_id=str(admin_id), role=ADMIN, tenant_id=str(tenant_id),
     )
 
     for role in TENANT_MANAGED_ROLES:

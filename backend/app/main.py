@@ -3,6 +3,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.audit.router import router as audit_router
 from app.conversations.router import router as conversations_router
 from app.core import middleware
 from app.core.config import settings
@@ -45,6 +46,7 @@ def create_app() -> FastAPI:
         auth_router,
         users_router,
         tenants_router,
+        audit_router,
         workshop_router,
         conversations_router,
         knowledge_router,

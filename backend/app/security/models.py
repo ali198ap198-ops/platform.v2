@@ -1,15 +1,33 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, UniqueConstraint
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    String,
+    UniqueConstraint,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
+from app.security.permissions import UserRole
 from app.tenants.db_models import TenantDB
+
+
+# The roles the database accepts; the same list as UserRole.
+USER_ROLE_CHECK = "role IN ({})".format(
+    ", ".join(f"'{role.value}'" for role in UserRole)
+)
 
 class UserDB(Base):
     __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint(USER_ROLE_CHECK, name="ck_users_role"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
