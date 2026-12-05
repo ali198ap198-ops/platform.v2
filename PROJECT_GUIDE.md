@@ -403,9 +403,9 @@ after login) and gets the error above.
 - `WorkshopPage` ("Lager" in the menu) with the tabs Översikt,
   Materialuttag, Arbetsordrar, Artiklar, Inleverans and Avstämning. Forms are shown only to roles that may use them; the lists
   are shown to every workshop role.
-- `OverviewTab`: counters and short lists for open work orders, parts with
-  low stock (at or below a fixed threshold of 5; there is no reorder level
-  per part), pending reconciliations and the latest withdrawals.
+- `OverviewTab`: counters and short lists for open work orders, parts
+  below their minimum level (`min_level` on the part card) or at or below
+  zero, pending reconciliations and the latest withdrawals.
 - `PartPicker` searches current numbers, aliases and names.
   - Enter selects only an unambiguous active match.
   - Retired numbers are shown as history and can never be selected.

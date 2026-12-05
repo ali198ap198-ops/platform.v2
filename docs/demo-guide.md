@@ -141,8 +141,8 @@ Logga in som `admin@example.com` och gå till fliken **Artiklar**.
 
 | Steg | Gör så här | Förväntat resultat |
 |---|---|---|
-| 3.1 | Fyll i Artikelnummer `OF-100`, Namn `Oljefilter`, Startsaldo `3` och klicka **Skapa artikel**. | "Artikel OF-100 skapades med saldo 3." Artikeln syns i listan "Artiklar och lagersaldo". |
-| 3.2 | Skapa `LF-200` `Luftfilter` med Startsaldo `10`. | "Artikel LF-200 skapades med saldo 10." |
+| 3.1 | Fyll i Artikelnummer `OF-100`, Namn `Oljefilter`, Startsaldo `3` och klicka **Skapa artikel**. | "Artikel OF-100 skapades med saldo 3 st." Artikeln syns i listan "Artiklar och lagersaldo". |
+| 3.2 | Skapa `LF-200` `Luftfilter` med Startsaldo `10`. | "Artikel LF-200 skapades med saldo 10 st." |
 | 3.3 | Klicka **Hantera nummer** på raden för OF-100. Skriv `OLJ-100` under Aliasnummer och klicka **Lägg till alias**. | "Aliaset OLJ-100 lades till. Artikeln kan nu hittas på numret." |
 | 3.4 | Skriv `OF-101` under Nytt primärnummer, låt "Behåll OF-100 som aktivt alias" vara ikryssad och klicka **Byt primärnummer**. | En bekräftelse visas först. Klicka **Bekräfta**: "Primärnumret är nu OF-101. OF-100 behölls som alias." |
 | 3.5 | Titta på historiken i panelen. | OF-100 visas som pensionerat primärnummer, och OLJ-100, OF-100 och OF-101 som aktiva. Varje rad har datum och "Ändrad av". |
@@ -158,9 +158,9 @@ Fliken **Inleverans**.
 
 | Steg | Gör så här | Förväntat resultat |
 |---|---|---|
-| 4.1 | Sök `OF-101` och tryck Enter. Ange Antal `10` och Referens `FS-1001`. | Under formuläret: "Registrerat saldo 3, efter inleverans 13." |
-| 4.2 | Klicka **Registrera inleverans**. | "Inlevererat: 10 st OF-101 Oljefilter. Aktuellt saldo: 13." Inleveransen visas överst i "Registrerade inleveranser" med referensen och "Registrerad av: Du". |
-| 4.3 | Ange Antal `0`. | "Antalet måste vara ett heltal större än 0." och knappen är inaktiv. |
+| 4.1 | Sök `OF-101` och tryck Enter. Ange Antal `10` och Referens `FS-1001`. | Under formuläret: "Registrerat saldo 3 st, efter inleverans 13 st." |
+| 4.2 | Klicka **Registrera inleverans**. | "Inlevererat: 10 st OF-101 Oljefilter. Aktuellt saldo: 13 st." Inleveransen visas överst i "Registrerade inleveranser" med referensen och "Registrerad av: Du". |
+| 4.3 | Ange Antal `0`. | "Ange ett heltal större än 0 (st)." och knappen är inaktiv. |
 
 ### 4.4 Skydd mot dubbelregistrering (valfritt, tekniskt)
 
@@ -200,7 +200,7 @@ Logga ut och logga in som `tekniker@example.com`. Gå till fliken **Materialutta
 |---|---|---|
 | 5.1 | Välj arbetsorder `AO-2026-001 – Service bil 12`. | Sökfältet för artikel aktiveras. |
 | 5.2 | Sök på aliaset `OLJ-100` och tryck Enter. | Artikeln OF-101 Oljefilter väljs, och fokus flyttas till Antal. |
-| 5.3 | Ange Antal `2` och klicka **Registrera uttag**. | "Registrerat: 2 st OF-101 Oljefilter på arbetsorder AO-2026-001. Aktuellt saldo: 11." |
+| 5.3 | Ange Antal `2` och klicka **Registrera uttag**. | "Registrerat: 2 st OF-101 Oljefilter på arbetsorder AO-2026-001. Aktuellt saldo: 11 st." |
 | 5.4 | Försök ta ut fler än saldot, till exempel `50`. | Varning om att antalet överstiger saldot. Om uttaget skickas avvisas det, och saldot ändras inte. |
 | 5.5 | Gå till flikarna **Inleverans**, **Avstämning** och **Artiklar**. | Teknikern ser listorna, men inga formulär för inleverans, avstämning eller ny artikel. |
 
@@ -212,10 +212,10 @@ Logga in som `admin@example.com` och gå till fliken **Avstämning**.
 
 | Steg | Gör så här | Förväntat resultat |
 |---|---|---|
-| 6.1 | Sök `OF-101`, ange Faktiskt antal `9`. | "Registrerat saldo 11, räknat 9: differens -2." |
+| 6.1 | Sök `OF-101`, ange Faktiskt antal `9`. | "Registrerat saldo 11 st, räknat 9 st: differens -2." |
 | 6.2 | Klicka **Registrera avstämning**. | "Räkningen för OF-101 registrerades och väntar på granskning. Lagret är oförändrat." Fliken visar "Avstämning (1)", och Översikt visar en väntande avstämning. |
 | 6.3 | Klicka **Godkänn** på raden. | Inget sparas än. En bekräftelse visas under raden: "Godkänn avstämningen för OF-101? Lagersaldot ändras från 11 till 9 (differens -2). Beslutet kan inte ångras." |
-| 6.4 | Klicka **Bekräfta godkännande**. | "Avstämningen godkändes. Lagersaldot för OF-101 är nu 9." Raden flyttas till "Godkända" med "Granskad av" och tidpunkt. |
+| 6.4 | Klicka **Bekräfta godkännande**. | "Avstämningen godkändes. Lagersaldot för OF-101 är nu 9 st." Raden flyttas till "Godkända" med "Granskad av" och tidpunkt. |
 | 6.5 | **Avbryt** och Esc | Öppna en bekräftelse och klicka **Avbryt** eller tryck Esc: inget skickas. |
 
 ### 6.6 Spärr när saldot har ändrats sedan räkningen
@@ -254,7 +254,7 @@ innan skaparen började sparas visas som "Okänd (före spårning)".
 - **Rättning:** en felaktig inleverans eller ett felaktigt uttag kan inte
   rättas eller ångras som sådant, bara via en avstämning.
 - **Arbetsordrar:** de kan inte avslutas, och alla har status "Öppen".
-- **Lågt lagersaldo:** gränsen är fast 5 för alla artiklar.
+- **Lågt lagersaldo:** visas bara för artiklar som har en miniminivå på artikelkortet, och för artiklar med saldo 0 eller lägre.
 - **Startsaldo:** det sparas inte som en egen spårbar händelse.
 - **AI:** AI-assistenten svarar bara utifrån uppladdade PDF-dokument, inte
   utifrån verkstadsdata.
