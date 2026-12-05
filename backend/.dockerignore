@@ -1,0 +1,16 @@
+.venv
+venv
+**/__pycache__
+**/*.py[cod]
+.pytest_cache
+.ruff_cache
+.env
+.env.*
+storage
+tests
+create_demo_data.py
+requirements-dev.txt
+pytest.ini
+ruff.toml
+Dockerfile
+.dockerignore

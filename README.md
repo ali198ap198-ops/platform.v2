@@ -84,7 +84,8 @@ AI är ett stöd för att tolka data som redan är tillförlitligt registrerad. 
 │   ├── tests/                 pytest
 │   ├── create_demo_data.py    demoföretag för utveckling
 │   ├── ruff.toml              lintregler (`ruff check .`)
-│   └── requirements.txt
+│   ├── requirements.txt       paket som servern behöver
+│   └── requirements-dev.txt   plus test- och lintverktyg
 ├── frontend/
 │   ├── src/                   React-appen; Workshop-vyerna i src/workshop/
 │   ├── tests/
@@ -108,7 +109,7 @@ Krav: Python 3.13, PostgreSQL 17 och Node.js 22. Ollama behövs bara för AI-fun
 ```sh
 cd backend
 python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 ```
 
 1. Konfiguration: `backend/.env` är valfri lokalt. `backend/app/core/config.py` har standardvärden för utveckling:
@@ -158,6 +159,10 @@ Det skapar företaget "Demoverkstad" med påhittade kunder, maskiner, artiklar (
 - `admin@demo.se`: administratör för Demoverkstad.
 
 Skriptet vägrar köra om Demoverkstad redan finns, och bara med `ENVIRONMENT=development` (standard).
+
+### Driftsättning
+
+Produktion körs med Docker Compose på en egen server: Caddy med automatisk HTTPS, API, PostgreSQL och dagliga säkerhetskopior. All konfiguration står i `.env` (mall: `.env.example`). Hela proceduren, med första användarna, uppdateringar och återställning, står i [`docs/drift.md`](docs/drift.md).
 
 ### Kontroller
 

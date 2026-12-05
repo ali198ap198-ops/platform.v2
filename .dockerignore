@@ -1,0 +1,12 @@
+.git
+.github
+**/.env
+**/.env.*
+backups
+backend
+docs
+frontend/node_modules
+frontend/dist
+frontend/dist-demo
+frontend/tests
+**/.DS_Store
