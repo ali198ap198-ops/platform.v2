@@ -7,7 +7,7 @@ Base.metadata directly.
 
 from app.conversations.models import ConversationDB, MessageDB
 from app.database import Base
-from app.security.models import UserDB
+from app.security.models import LoginAttemptDB, RefreshTokenDB, UserDB
 from app.services.knowledge.models import KnowledgeChunkDB, KnowledgeDocumentDB
 from app.tenants.db_models import TenantDB
 from app.workshop.models import (
@@ -26,6 +26,8 @@ from app.workshop.models import (
 MODELS = (
     TenantDB,
     UserDB,
+    RefreshTokenDB,
+    LoginAttemptDB,
     ConversationDB,
     MessageDB,
     KnowledgeDocumentDB,

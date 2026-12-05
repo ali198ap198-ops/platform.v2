@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, ChevronLeft, Copy, MapPin, Mic, Minus, Pause, Phone, Play, Plus, RotateCcw } from "lucide-react";
 import { workshopErrorMessage } from "../workshop/messages";
 import type { ApiRequest, WorkshopUser } from "../workshop/types";
+import { can, worksInTheField } from "../roles";
 import PartAdder from "./PartAdder";
 import {
   STATUS_LABELS,
@@ -71,8 +72,10 @@ function JobView({
   const saveTimer = useRef<number | undefined>(undefined);
   const startedOnce = useRef(false);
 
-  const isAdmin = currentUser.role === "customer_admin";
-  const canWork = currentUser.role === "technician" || isAdmin;
+  // The office plans and closes jobs; people in the field work them.
+  const isOffice = can(currentUser.role, "manage_work_orders");
+  const canWork = can(currentUser.role, "work_on_jobs");
+  const canInvoice = can(currentUser.role, "invoice");
 
   const load = useCallback(async () => {
     const data = (await apiRequest(`/workshop/work-orders/${jobId}`)) as JobDetail;
@@ -93,7 +96,7 @@ function JobView({
         const mineOrFree = job.assigned_to === null || job.assigned_to === currentUser.id;
         if (
           !startedOnce.current &&
-          currentUser.role === "technician" &&
+          worksInTheField(currentUser.role) &&
           job.status === "open" &&
           mineOrFree
         ) {
@@ -194,7 +197,7 @@ function JobView({
   const job = detail.work_order;
   const closed = isClosed(job.status);
   const mine = job.assigned_to === null || job.assigned_to === currentUser.id;
-  const mayWork = canWork && (isAdmin || mine) && !closed;
+  const mayWork = canWork && (isOffice || mine) && !closed;
   const seconds = elapsedSeconds(job, now);
   const machine = detail.machine;
   const customer = detail.customer;
@@ -276,7 +279,7 @@ function JobView({
           </p>
         )}
 
-        {isAdmin && technicians && !closed && (
+        {isOffice && technicians && !closed && (
           <label className="job-field">
             <span>Tekniker</span>
             <select
@@ -447,7 +450,7 @@ function JobView({
             {job.invoiced_at ? `, fakturerad ${job.invoiced_at.slice(0, 10)}` : ""}.
           </p>
 
-          {isAdmin && job.status === "completed" && (
+          {isOffice && job.status === "completed" && (
             <>
               <label className="job-field">
                 <span>Debiterade timmar (ändra vid behov)</span>
@@ -504,20 +507,22 @@ function JobView({
                 >
                   <Copy size={18} /> Kopiera underlag
                 </button>
-                <button
-                  type="button"
-                  className="button primary"
-                  disabled={busy}
-                  onClick={() =>
-                    act(
-                      () => apiRequest(`/workshop/work-orders/${job.id}/invoiced`, { method: "POST" }),
-                      "Kunde inte markera som fakturerad.",
-                      "Markerad som fakturerad.",
-                    )
-                  }
-                >
-                  <Check size={18} /> Markera fakturerad
-                </button>
+                {canInvoice && (
+                  <button
+                    type="button"
+                    className="button primary"
+                    disabled={busy}
+                    onClick={() =>
+                      act(
+                        () => apiRequest(`/workshop/work-orders/${job.id}/invoiced`, { method: "POST" }),
+                        "Kunde inte markera som fakturerad.",
+                        "Markerad som fakturerad.",
+                      )
+                    }
+                  >
+                    <Check size={18} /> Markera fakturerad
+                  </button>
+                )}
                 <button
                   type="button"
                   className="button ghost"

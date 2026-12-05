@@ -121,11 +121,14 @@ tabeller kan scrollas i sidled på smala skärmar.
 | Användare | Roll | Kan i Workshop |
 |---|---|---|
 | `admin@example.com` | Kundadministratör (`customer_admin`) | Allt: arbetsordrar, artiklar och nummer, inleveranser, uttag, avstämningar och granskning |
-| `tekniker@example.com` | Tekniker (`technician`) | Se allt och registrera uttag |
+| `tekniker@example.com` | Tekniker (`technician`) | Se allt, ta jobb och registrera uttag och returer |
 | `lasare@example.com` | Läsare (`viewer`) | Se allt, men inte ändra något |
 
-En plattformsadministratör (`platform_admin`) har ingen åtkomst till
-verkstadsdata och behövs inte i demon.
+Det finns också rollerna kontor (`office`: arbetsordrar, kunder, maskinkort,
+inleverans och fakturering) och lagermedarbetare (`warehouse`: artiklar,
+inleverans, räkning och granskning av avstämningar samt uttag). Skapa dem på
+samma sätt om du vill visa dem. En plattformsadministratör (`platform_admin`)
+har ingen åtkomst till verkstadsdata och behövs inte i demon.
 
 Den inloggade användarens roll visas uppe till höger, bredvid e-postadressen,
 till exempel "Tekniker". Alla workshop-roller landar på **Verkstad → Översikt**

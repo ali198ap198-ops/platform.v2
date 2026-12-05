@@ -1,3 +1,5 @@
+import type { UserRole } from "../roles";
+
 // Mirrors backend/app/workshop/schemas.py. UUIDs and datetimes arrive as
 // strings in JSON.
 
@@ -146,5 +148,5 @@ export type WorkshopUserIdentity = {
 
 export type WorkshopUser = {
   id: string;
-  role: "platform_admin" | "customer_admin" | "technician" | "viewer";
+  role: UserRole;
 };

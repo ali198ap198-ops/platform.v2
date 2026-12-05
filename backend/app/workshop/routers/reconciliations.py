@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.workshop import schemas
-from app.workshop.dependencies import WorkshopActor, manager, viewer
+from app.workshop.dependencies import WorkshopActor, count_approver, stock_counter, viewer
 from app.workshop.reconciliation_service import reconciliation_service
 
 
@@ -20,7 +20,7 @@ router = APIRouter(prefix="/reconciliations")
 def create_reconciliation(
     data: schemas.ReconciliationCreate,
     db: Session = Depends(get_db),
-    actor: WorkshopActor = Depends(manager),
+    actor: WorkshopActor = Depends(stock_counter),
 ):
     return reconciliation_service.create_reconciliation(
         db=db, tenant_id=actor.tenant_id, user_id=actor.user_id, data=data,
@@ -43,7 +43,7 @@ def review_reconciliation(
     reconciliation_id: uuid.UUID,
     data: schemas.ReconciliationReview,
     db: Session = Depends(get_db),
-    actor: WorkshopActor = Depends(manager),
+    actor: WorkshopActor = Depends(count_approver),
 ):
     return reconciliation_service.review_reconciliation(
         db=db,

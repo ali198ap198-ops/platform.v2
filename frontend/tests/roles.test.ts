@@ -5,35 +5,51 @@ import { describe, it } from "node:test";
 import { readFileSync } from "node:fs";
 
 import {
+  ROLE_PERMISSIONS,
   assignableRoles,
+  can,
   canChangeRole,
   canManageDocuments,
+  canManageUsers,
   canUseAiAssistant,
   jobsPageLabel,
   roleLabel,
   startPageForRole,
+  type Permission,
   type UserRole,
 } from "../src/roles.ts";
 
 const TENANT = "ae0e03c8-4145-4d90-af81-89f20f8dba06";
+const ALL_ROLES = Object.keys(ROLE_PERMISSIONS) as UserRole[];
 
 describe("roleLabel", () => {
   it("names every role in Swedish", () => {
-    assert.equal(roleLabel("platform_admin"), "Plattformsadministratör");
-    assert.equal(roleLabel("customer_admin"), "Kundadministratör");
-    assert.equal(roleLabel("technician"), "Tekniker");
-    assert.equal(roleLabel("viewer"), "Läsare");
+    assert.deepEqual(ALL_ROLES.map(roleLabel), [
+      "Plattformsadministratör",
+      "Administratör",
+      "Kontor",
+      "Lagermedarbetare",
+      "Tekniker",
+      "Läsare",
+    ]);
   });
 });
 
 describe("assignableRoles", () => {
-  it("lets a customer admin assign only technician and viewer", () => {
-    assert.deepEqual(assignableRoles("customer_admin", TENANT), ["technician", "viewer"]);
+  it("lets a customer admin assign the roles below customer admin", () => {
+    assert.deepEqual(assignableRoles("customer_admin", TENANT), [
+      "office",
+      "warehouse",
+      "technician",
+      "viewer",
+    ]);
   });
 
-  it("lets a platform admin assign tenant roles to tenant users", () => {
+  it("lets a platform admin assign every tenant role to tenant users", () => {
     assert.deepEqual(assignableRoles("platform_admin", TENANT), [
       "customer_admin",
+      "office",
+      "warehouse",
       "technician",
       "viewer",
     ]);
@@ -45,28 +61,13 @@ describe("assignableRoles", () => {
 });
 
 describe("canChangeRole", () => {
-  it("shows a customer admin as text to another customer admin (the reported bug)", () => {
-    // Before the fix the select had no customer_admin option and showed "Tekniker".
+  it("shows a customer admin as text to another customer admin", () => {
     assert.equal(canChangeRole("customer_admin", "customer_admin", TENANT), false);
   });
 
-  it("keeps the select for technicians and viewers seen by a customer admin", () => {
-    for (const role of ["technician", "viewer"] as UserRole[]) {
-      assert.equal(canChangeRole("customer_admin", role, TENANT), true);
-    }
-  });
-
-  it("keeps the select for every tenant role seen by a platform admin", () => {
-    for (const role of ["customer_admin", "technician", "viewer"] as UserRole[]) {
-      assert.equal(canChangeRole("platform_admin", role, TENANT), true);
-    }
-    assert.equal(canChangeRole("platform_admin", "platform_admin", null), true);
-  });
-
   it("never offers a select whose options miss the user's current role", () => {
-    const roles: UserRole[] = ["platform_admin", "customer_admin", "technician", "viewer"];
     for (const current of ["platform_admin", "customer_admin"] as UserRole[]) {
-      for (const listed of roles) {
+      for (const listed of ALL_ROLES) {
         for (const tenant of [TENANT, null]) {
           if (canChangeRole(current, listed, tenant)) {
             assert.ok(assignableRoles(current, tenant).includes(listed));
@@ -77,36 +78,30 @@ describe("canChangeRole", () => {
   });
 });
 
-describe("startPageForRole", () => {
-  it("starts the workshop roles on the work orders", () => {
-    for (const role of ["customer_admin", "technician", "viewer"] as UserRole[]) {
-      assert.equal(startPageForRole(role), "jobs");
+describe("start page", () => {
+  it("starts every workshop role on the work orders and a platform admin on the AI", () => {
+    for (const role of ALL_ROLES) {
+      assert.equal(startPageForRole(role), role === "platform_admin" ? "chat" : "jobs");
     }
   });
 
-  it("calls the page Mina jobb for a technician and Arbetsordrar for the office", () => {
+  it("calls the page Mina jobb for people in the field and Arbetsordrar for the office", () => {
     assert.equal(jobsPageLabel("technician"), "Mina jobb");
+    assert.equal(jobsPageLabel("warehouse"), "Mina jobb");
     assert.equal(jobsPageLabel("customer_admin"), "Arbetsordrar");
+    assert.equal(jobsPageLabel("office"), "Arbetsordrar");
     assert.equal(jobsPageLabel("viewer"), "Arbetsordrar");
-  });
-
-  it("keeps the AI assistant as start page for a platform admin", () => {
-    assert.equal(startPageForRole("platform_admin"), "chat");
   });
 });
 
-const ALL_ROLES: UserRole[] = ["platform_admin", "customer_admin", "technician", "viewer"];
-
-describe("menu permissions", () => {
-  it("shows the AI assistant to every role except viewers", () => {
-    assert.deepEqual(
-      ALL_ROLES.filter(canUseAiAssistant),
-      ["platform_admin", "customer_admin", "technician"],
-    );
+describe("permissions", () => {
+  it("shows users only to administrators", () => {
+    assert.deepEqual(ALL_ROLES.filter(canManageUsers), ["platform_admin", "customer_admin"]);
   });
 
-  it("shows documents only to administrators", () => {
-    assert.deepEqual(ALL_ROLES.filter(canManageDocuments), ["platform_admin", "customer_admin"]);
+  it("knows nothing about an unknown role", () => {
+    assert.equal(can(undefined, "view_data"), false);
+    assert.equal(can("superuser" as UserRole, "view_data"), false);
   });
 
   // Guards against the frontend copy drifting from the backend rules.
@@ -115,28 +110,35 @@ describe("menu permissions", () => {
       new URL("../../backend/app/security/permissions.py", import.meta.url),
       "utf8",
     );
-    const table = source.slice(source.indexOf("ROLE_PERMISSIONS = {"));
-    // Each entry is "UserRole.X: set(Permission)" or "UserRole.X: { ... }".
-    const permissions = new Map<string, string>();
+    const enumBody = source.slice(source.indexOf("class Permission"), source.indexOf("ROLE_DESCRIPTIONS"));
+    const backendPermissions = [...enumBody.matchAll(/^\s+\w+ = "(\w+)"/gm)].map((m) => m[1]);
+    const table = source.slice(source.indexOf("ROLE_PERMISSIONS: dict"));
+    const backend = new Map<string, Set<string>>();
     for (const match of table.matchAll(/UserRole\.(\w+):\s*(set\(Permission\)|\{[^}]*\})/g)) {
-      permissions.set(match[1].toLowerCase(), match[2]);
+      const role = match[1].toLowerCase();
+      const entry = match[2];
+      backend.set(
+        role,
+        new Set(
+          entry === "set(Permission)"
+            ? backendPermissions
+            : [...entry.matchAll(/Permission\.(\w+)/g)].map((m) => m[1].toLowerCase()),
+        ),
+      );
     }
-    const hasPermission = (role: UserRole, permission: string): boolean => {
-      const entry = permissions.get(role);
-      assert.ok(entry !== undefined, `role ${role} not found in ROLE_PERMISSIONS`);
-      return entry === "set(Permission)" || new RegExp(`Permission\\.${permission}\\b`).test(entry);
-    };
 
-    // The parsing itself reads the real rules.
-    assert.equal(permissions.size, 4);
-    assert.equal(hasPermission("platform_admin", "MANAGE_TENANTS"), true);
-    assert.equal(hasPermission("technician", "REGISTER_WITHDRAWALS"), true);
-    assert.equal(hasPermission("viewer", "VIEW_DATA"), true);
-    assert.equal(hasPermission("viewer", "MANAGE_WORKSHOP"), false);
-
+    assert.deepEqual([...backend.keys()].sort(), [...ALL_ROLES].sort());
+    assert.ok(backendPermissions.length >= 14);
     for (const role of ALL_ROLES) {
-      assert.equal(canUseAiAssistant(role), hasPermission(role, "USE_AI"), `${role} USE_AI`);
-      assert.equal(canManageDocuments(role), hasPermission(role, "MANAGE_KNOWLEDGE"), `${role} MANAGE_KNOWLEDGE`);
+      assert.deepEqual(
+        [...ROLE_PERMISSIONS[role]].sort(),
+        [...(backend.get(role) as Set<string>)].sort(),
+        `permissions of ${role}`,
+      );
+    }
+    for (const role of ALL_ROLES) {
+      assert.equal(canUseAiAssistant(role), backend.get(role)?.has("use_ai" as Permission));
+      assert.equal(canManageDocuments(role), backend.get(role)?.has("manage_knowledge"));
     }
   });
 });

@@ -52,7 +52,13 @@ def require_workshop_permission(permission: Permission):
     return checker
 
 
-# The permission levels used by the workshop endpoints.
+# One dependency per permission, named after what it allows.
 viewer = require_workshop_permission(Permission.VIEW_DATA)
-worker = require_workshop_permission(Permission.REGISTER_WITHDRAWALS)
-manager = require_workshop_permission(Permission.MANAGE_WORKSHOP)
+job_worker = require_workshop_permission(Permission.WORK_ON_JOBS)
+work_order_manager = require_workshop_permission(Permission.MANAGE_WORK_ORDERS)
+invoicer = require_workshop_permission(Permission.INVOICE)
+registry_manager = require_workshop_permission(Permission.MANAGE_REGISTRY)
+parts_manager = require_workshop_permission(Permission.MANAGE_PARTS)
+goods_receiver = require_workshop_permission(Permission.RECEIVE_GOODS)
+stock_counter = require_workshop_permission(Permission.COUNT_STOCK)
+count_approver = require_workshop_permission(Permission.APPROVE_COUNTS)

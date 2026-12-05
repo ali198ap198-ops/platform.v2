@@ -1,3 +1,19 @@
+"""Roles and what each role may do.
+
+The backend is the authority; the frontend mirrors ROLE_PERMISSIONS in
+frontend/src/roles.ts only to hide what a role cannot use.
+
+Tenant roles, from most to least access:
+- customer_admin  Administratör: everything in the company, including users.
+- office          Kontor: plans and assigns work orders, invoicing, customers
+                  and machine cards, goods receipts.
+- warehouse       Lagermedarbetare: parts and numbers, goods receipts,
+                  returns and stock counts, and approving others' counts.
+- technician      Tekniker: own and unassigned jobs, time, material.
+- viewer          Läsare: reads workshop data.
+platform_admin runs the platform and has no tenant; it is denied
+workshop data explicitly (see app/workshop/dependencies.py).
+"""
 
 from enum import Enum
 
@@ -5,6 +21,8 @@ from enum import Enum
 class UserRole(str, Enum):
     PLATFORM_ADMIN = "platform_admin"
     CUSTOMER_ADMIN = "customer_admin"
+    OFFICE = "office"
+    WAREHOUSE = "warehouse"
     TECHNICIAN = "technician"
     VIEWER = "viewer"
 
@@ -16,19 +34,32 @@ class Permission(str, Enum):
     USE_AI = "use_ai"
     MANAGE_KNOWLEDGE = "manage_knowledge"
     MANAGE_INTEGRATIONS = "manage_integrations"
-    MANAGE_WORKSHOP = "manage_workshop"
-    REGISTER_WITHDRAWALS = "register_withdrawals"
+    # Work on a job: clock, work text, withdrawals and returns.
+    WORK_ON_JOBS = "work_on_jobs"
+    # Create, plan, assign and reopen work orders; adjust billed hours.
+    MANAGE_WORK_ORDERS = "manage_work_orders"
+    INVOICE = "invoice"
+    # Customers and machine cards.
+    MANAGE_REGISTRY = "manage_registry"
+    # Parts, their numbers, prices and shelves.
+    MANAGE_PARTS = "manage_parts"
+    RECEIVE_GOODS = "receive_goods"
+    COUNT_STOCK = "count_stock"
+    APPROVE_COUNTS = "approve_counts"
 
 
 ROLE_DESCRIPTIONS = {
-    UserRole.PLATFORM_ADMIN: "Central plattformsadministratör",
-    UserRole.CUSTOMER_ADMIN: "Kundadministratör",
+    UserRole.PLATFORM_ADMIN: "Plattformsadministratör",
+    UserRole.CUSTOMER_ADMIN: "Administratör",
+    UserRole.OFFICE: "Kontor",
+    UserRole.WAREHOUSE: "Lagermedarbetare",
     UserRole.TECHNICIAN: "Tekniker",
-    UserRole.VIEWER: "Läsbehörighet",
+    UserRole.VIEWER: "Läsare",
 }
 
-
-ROLE_PERMISSIONS = {
+# Written out role by role (no set arithmetic): frontend/tests/roles.test.ts
+# reads this table to check that the frontend's copy matches it.
+ROLE_PERMISSIONS: dict[UserRole, set[Permission]] = {
     UserRole.PLATFORM_ADMIN: set(Permission),
 
     UserRole.CUSTOMER_ADMIN: {
@@ -37,14 +68,40 @@ ROLE_PERMISSIONS = {
         Permission.USE_AI,
         Permission.MANAGE_KNOWLEDGE,
         Permission.MANAGE_INTEGRATIONS,
-        Permission.MANAGE_WORKSHOP,
-        Permission.REGISTER_WITHDRAWALS,
+        Permission.WORK_ON_JOBS,
+        Permission.MANAGE_WORK_ORDERS,
+        Permission.INVOICE,
+        Permission.MANAGE_REGISTRY,
+        Permission.MANAGE_PARTS,
+        Permission.RECEIVE_GOODS,
+        Permission.COUNT_STOCK,
+        Permission.APPROVE_COUNTS,
+    },
+
+    UserRole.OFFICE: {
+        Permission.VIEW_DATA,
+        Permission.USE_AI,
+        Permission.MANAGE_WORK_ORDERS,
+        Permission.INVOICE,
+        Permission.MANAGE_REGISTRY,
+        Permission.RECEIVE_GOODS,
+        Permission.MANAGE_INTEGRATIONS,
+    },
+
+    UserRole.WAREHOUSE: {
+        Permission.VIEW_DATA,
+        Permission.USE_AI,
+        Permission.WORK_ON_JOBS,
+        Permission.MANAGE_PARTS,
+        Permission.RECEIVE_GOODS,
+        Permission.COUNT_STOCK,
+        Permission.APPROVE_COUNTS,
     },
 
     UserRole.TECHNICIAN: {
         Permission.VIEW_DATA,
         Permission.USE_AI,
-        Permission.REGISTER_WITHDRAWALS,
+        Permission.WORK_ON_JOBS,
     },
 
     UserRole.VIEWER: {
@@ -52,10 +109,24 @@ ROLE_PERMISSIONS = {
     },
 }
 
+# Roles a customer administrator may give users in their own company.
+TENANT_MANAGED_ROLES = {
+    UserRole.OFFICE,
+    UserRole.WAREHOUSE,
+    UserRole.TECHNICIAN,
+    UserRole.VIEWER,
+}
+
+# Roles that can be given a job.
+ASSIGNABLE_ROLES = {UserRole.TECHNICIAN, UserRole.WAREHOUSE, UserRole.CUSTOMER_ADMIN}
+
 
 def has_permission(
-    role: UserRole,
+    role: UserRole | str,
     permission: Permission,
 ) -> bool:
+    try:
+        role = UserRole(role)
+    except ValueError:
+        return False
     return permission in ROLE_PERMISSIONS.get(role, set())
-

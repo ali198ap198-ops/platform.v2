@@ -39,7 +39,10 @@ type ReconciliationsTabProps = {
   parts: Part[];
   partsById: Map<string, Part>;
   currentUser: WorkshopUser;
-  canManage: boolean;
+  /** COUNT_STOCK: may register a count. */
+  canCount: boolean;
+  /** APPROVE_COUNTS: may approve or reject a count. */
+  mayReview: boolean;
   onCreate: (data: ReconciliationCreate) => Promise<void>;
   onReview: (id: string, decision: ReviewDecision) => Promise<void>;
 };
@@ -59,7 +62,8 @@ function ReconciliationsTab({
   parts,
   partsById,
   currentUser,
-  canManage,
+  canCount,
+  mayReview,
   onCreate,
   onReview,
 }: ReconciliationsTabProps) {
@@ -165,7 +169,7 @@ function ReconciliationsTab({
 
   return (
     <>
-      {canManage && (
+      {canCount && (
         <form className="user-create-card" onSubmit={handleSubmit}>
           <h2>Registrera lageravstämning</h2>
           <p className="part-picker-hint">
@@ -235,9 +239,9 @@ function ReconciliationsTab({
         const reviewed = section.status !== "pending";
         // Columns in the pending table, for the warning and confirmation rows
         // that span it: Registrerad, Registrerad av, Artikel, Förväntat,
-        // Räknat, Differens, Kommentar, Status, plus Åtgärd for managers.
+        // Räknat, Differens, Kommentar, Status, plus Åtgärd for approvers.
         // Update this when a column is added or removed.
-        const fullWidth = canManage ? 9 : 8;
+        const fullWidth = mayReview ? 9 : 8;
 
         return (
           <div className="users-list-section workshop-detail" key={section.status}>
@@ -261,7 +265,7 @@ function ReconciliationsTab({
                       <th>Kommentar</th>
                       <th>Status</th>
                       {reviewed && <th>Granskad av</th>}
-                      {!reviewed && canManage && <th>Åtgärd</th>}
+                      {!reviewed && mayReview && <th>Åtgärd</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -316,7 +320,7 @@ function ReconciliationsTab({
                                 </div>
                               </td>
                             )}
-                            {!reviewed && canManage && (
+                            {!reviewed && mayReview && (
                               <td>
                                 <div className="user-row-actions reconciliation-actions">
                                   <button

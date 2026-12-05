@@ -27,6 +27,7 @@ import type {
   WorkshopUserIdentity,
 } from "./types";
 import { workshopErrorMessage } from "./messages";
+import { can } from "../roles";
 import { buildUserDirectory, indexById } from "./utils";
 import { UserDirectoryContext } from "./userDirectory";
 import WorkOrdersTab from "./WorkOrdersTab";
@@ -81,9 +82,13 @@ type WorkshopPageProps = {
 
 function WorkshopPage({ apiRequest, currentUser }: WorkshopPageProps) {
   // Mirrors backend permissions; the backend remains the authority.
-  const canManage = currentUser.role === "customer_admin";
-  const canWithdraw =
-    currentUser.role === "customer_admin" || currentUser.role === "technician";
+  const canPlanJobs = can(currentUser.role, "manage_work_orders");
+  const canManageParts = can(currentUser.role, "manage_parts");
+  const canReceive = can(currentUser.role, "receive_goods");
+  const canCount = can(currentUser.role, "count_stock");
+  const canApprove = can(currentUser.role, "approve_counts");
+  const canWithdraw = can(currentUser.role, "work_on_jobs");
+  const managesStock = canManageParts || canReceive || canCount;
 
   const [tab, setTab] = useState<Tab>("overview");
   const [data, setData] = useState<WorkshopData>(EMPTY_DATA);
@@ -285,8 +290,8 @@ function WorkshopPage({ apiRequest, currentUser }: WorkshopPageProps) {
         <div>
           <h1>Verkstad</h1>
           <p>
-            {canManage
-              ? "Hantera arbetsordrar, artiklar, materialuttag, inleveranser och lageravstämningar."
+            {managesStock
+              ? "Hantera artiklar, materialuttag, inleveranser och lageravstämningar."
               : canWithdraw
                 ? "Registrera materialuttag och se lagersaldo."
                 : "Se arbetsordrar, lagersaldo, uttag, inleveranser och avstämningar."}
@@ -359,7 +364,7 @@ function WorkshopPage({ apiRequest, currentUser }: WorkshopPageProps) {
               withdrawals={data.withdrawals}
               partsById={partsById}
               currentUser={currentUser}
-              canManage={canManage}
+              canManage={canPlanJobs}
               onCreate={createWorkOrder}
             />
           </div>
@@ -368,7 +373,7 @@ function WorkshopPage({ apiRequest, currentUser }: WorkshopPageProps) {
             <PartsTab
               parts={data.parts}
               currentUser={currentUser}
-              canManage={canManage}
+              canManage={canManageParts}
               onCreate={createPart}
               numberActions={{
                 load: loadPartNumbers,
@@ -385,7 +390,7 @@ function WorkshopPage({ apiRequest, currentUser }: WorkshopPageProps) {
               partsById={partsById}
               receipts={data.receipts}
               currentUser={currentUser}
-              canManage={canManage}
+              canManage={canReceive}
               onCreate={createReceipt}
             />
           </div>
@@ -396,7 +401,8 @@ function WorkshopPage({ apiRequest, currentUser }: WorkshopPageProps) {
               parts={data.parts}
               partsById={partsById}
               currentUser={currentUser}
-              canManage={canManage}
+              canCount={canCount}
+              mayReview={canApprove}
               onCreate={createReconciliation}
               onReview={reviewReconciliation}
             />

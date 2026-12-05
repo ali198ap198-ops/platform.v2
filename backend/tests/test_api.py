@@ -15,7 +15,7 @@ def test_root_endpoint(client):
 
     data = response.json()
 
-    assert data["platform"] == "AI Platform"
+    assert data["platform"] == "Fältkoll"
     assert data["status"] == "running"
 
 def test_login_endpoint(client):

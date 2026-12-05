@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.security.models import UserDB
-from app.security.permissions import UserRole
+from app.security.permissions import ASSIGNABLE_ROLES, Permission, has_permission
 from app.workshop.common import (
     CLOSED_STATUSES,
     WORK_ORDER_CLOSED,
@@ -29,7 +29,6 @@ from app.workshop.common import (
     now,
 )
 from app.workshop.models import CustomerDB, MachineDB, PartDB, WorkOrderDB
-from app.workshop.registry_service import ASSIGNABLE_ROLES
 from app.workshop.stock_service import net_quantities
 
 
@@ -40,6 +39,8 @@ SECONDS_PER_QUARTER = 900
 
 # Fields on a work order that only the office may change.
 OFFICE_FIELDS = {"description", "assigned_to", "billed_hours"}
+
+_ASSIGNABLE = {role.value for role in ASSIGNABLE_ROLES}
 
 
 def billable_hours(seconds: int) -> Decimal:
@@ -70,7 +71,7 @@ def _check_assignee(db: Session, tenant_id: uuid.UUID, user_id: uuid.UUID | None
     user = db.scalar(
         select(UserDB).where(UserDB.id == user_id, UserDB.tenant_id == tenant_id)
     )
-    if not user or not user.is_active or user.role not in ASSIGNABLE_ROLES:
+    if not user or not user.is_active or user.role not in _ASSIGNABLE:
         raise HTTPException(
             status_code=422,
             detail="The assignee must be an active technician in your company",
@@ -78,7 +79,8 @@ def _check_assignee(db: Session, tenant_id: uuid.UUID, user_id: uuid.UUID | None
 
 
 def _is_office(role: str) -> bool:
-    return role == UserRole.CUSTOMER_ADMIN.value
+    """Plans and assigns work orders, so may act on anyone's job."""
+    return has_permission(role, Permission.MANAGE_WORK_ORDERS)
 
 
 def _check_may_work_on(work_order: WorkOrderDB, user_id: uuid.UUID, role: str) -> None:
@@ -158,6 +160,11 @@ class WorkOrderService:
             fields = data.model_fields_set
             office_fields = OFFICE_FIELDS & fields
 
+            if not (_is_office(role) or has_permission(role, Permission.WORK_ON_JOBS)):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="You cannot change work orders",
+                )
             if office_fields and not _is_office(role):
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,

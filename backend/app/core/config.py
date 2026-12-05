@@ -1,4 +1,19 @@
-from pydantic_settings import BaseSettings, SettingsConfigDict
+"""Application settings, read from the environment and backend/.env.
+
+Development runs with the defaults below. In production
+(ENVIRONMENT=production) the application refuses to start unless the
+secrets and origins are set explicitly: see Settings.check_production.
+"""
+
+from typing import Annotated, Literal
+
+from pydantic import Field, model_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+
+DEVELOPMENT_JWT_SECRET = "development-only-change-this-secret-0123456789"
+DEVELOPMENT_DATABASE_URL = "postgresql+psycopg://localhost/ai_platform"
+MIN_SECRET_LENGTH = 32
 
 
 class Settings(BaseSettings):
@@ -9,28 +24,90 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    APP_NAME: str = "AI Platform"
-    APP_VERSION: str = "0.1.0"
+    APP_NAME: str = "Fältkoll"
+    APP_VERSION: str = "0.2.0"
 
-    ENVIRONMENT: str = "development"
+    ENVIRONMENT: Literal["development", "test", "production"] = "development"
 
-    DEPLOYMENT_MODE: str = "customer_local"
+    DATABASE_URL: str = DEVELOPMENT_DATABASE_URL
+    TEST_DATABASE_URL: str = "postgresql+psycopg://localhost/ai_platform_test"
 
-    AI_PROVIDER: str = "ollama"
+    JWT_SECRET_KEY: str = DEVELOPMENT_JWT_SECRET
+    # Short-lived access token in the Authorization header; long-lived,
+    # rotating refresh token in an httpOnly cookie.
+    ACCESS_TOKEN_MINUTES: int = Field(default=15, ge=1, le=60)
+    REFRESH_TOKEN_DAYS: int = Field(default=30, ge=1, le=90)
+    # Secure cookies are only sent over HTTPS. Off for local http only.
+    COOKIE_SECURE: bool = False
+
+    # Path prefix under which the reverse proxy serves the API ("/api" in
+    # the Docker setup, empty when the API is reached directly).
+    API_ROOT_PATH: str = ""
+
+    # Browser origins allowed to call the API, comma separated.
+    CORS_ORIGINS: Annotated[list[str], NoDecode] = ["http://localhost:5173"]
+
+    # Failed logins before a pause, per e-mail address and per IP address,
+    # within LOGIN_WINDOW_MINUTES.
+    LOGIN_MAX_FAILURES_PER_EMAIL: int = Field(default=5, ge=1)
+    LOGIN_MAX_FAILURES_PER_IP: int = Field(default=20, ge=1)
+    LOGIN_WINDOW_MINUTES: int = Field(default=15, ge=1)
+    # Number of reverse proxies in front of the API whose X-Forwarded-For
+    # is trusted to give the client's IP address. 0 when exposed directly.
+    TRUSTED_PROXY_HOPS: int = Field(default=0, ge=0, le=5)
+
+    LOG_LEVEL: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    LOG_FORMAT: Literal["json", "text"] = "text"
+
+    # The interactive API documentation (/docs). Off in production.
+    API_DOCS: bool = True
 
     OLLAMA_BASE_URL: str = "http://localhost:11434"
     OLLAMA_MODEL: str = "llama3.1:8b"
 
-    JWT_SECRET_KEY: str = "development-only-change-this-secret"
-
-    DATABASE_URL: str = "postgresql+psycopg://localhost/ai_platform"
-
-    TEST_DATABASE_URL: str = "postgresql+psycopg://localhost/ai_platform_test"
-
-    DEBUG: bool = True
-
     # Labour rate per hour, excluding VAT, on the invoice basis.
-    WORKSHOP_HOURLY_RATE: float = 895.0
+    WORKSHOP_HOURLY_RATE: float = Field(default=895.0, ge=0)
+
+    @model_validator(mode="before")
+    @classmethod
+    def split_origins(cls, values):
+        origins = values.get("CORS_ORIGINS") if isinstance(values, dict) else None
+        if isinstance(origins, str):
+            values["CORS_ORIGINS"] = [
+                origin.strip().rstrip("/") for origin in origins.split(",") if origin.strip()
+            ]
+        return values
+
+    @model_validator(mode="after")
+    def check_production(self):
+        if self.ENVIRONMENT != "production":
+            return self
+
+        problems = []
+        if (
+            self.JWT_SECRET_KEY == DEVELOPMENT_JWT_SECRET
+            or len(self.JWT_SECRET_KEY) < MIN_SECRET_LENGTH
+        ):
+            problems.append(
+                f"JWT_SECRET_KEY must be set to a random value of at least "
+                f"{MIN_SECRET_LENGTH} characters"
+            )
+        if self.DATABASE_URL == DEVELOPMENT_DATABASE_URL:
+            problems.append("DATABASE_URL must be set")
+        if not self.COOKIE_SECURE:
+            problems.append("COOKIE_SECURE must be true (the site runs on HTTPS)")
+        if not self.CORS_ORIGINS or any(
+            origin == "*" or not origin.startswith("https://")
+            for origin in self.CORS_ORIGINS
+        ):
+            problems.append("CORS_ORIGINS must list the site's https:// origins")
+        if self.API_DOCS:
+            problems.append("API_DOCS must be false")
+
+        if problems:
+            raise ValueError("Invalid production configuration: " + "; ".join(problems))
+
+        return self
 
 
 settings = Settings()
