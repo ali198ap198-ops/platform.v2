@@ -29,5 +29,8 @@ class Settings(BaseSettings):
 
     DEBUG: bool = True
 
+    # Labour rate per hour, excluding VAT, on the invoice basis.
+    WORKSHOP_HOURLY_RATE: float = 895.0
+
 
 settings = Settings()
