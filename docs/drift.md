@@ -21,7 +21,8 @@ väg ut till internet. Backend körs som en vanlig användare, med skrivskyddat
 filsystem utom `/app/storage` och utan extra rättigheter.
 
 Data ligger i Docker-volymer: `faltkoll_db` (databasen), `faltkoll_files`
-(uppladdade filer), `faltkoll_caddy_data` (certifikaten). Säkerhetskopiorna
+(uppladdade filer: artikelbilder, foton på arbetsordrar och dokument),
+`faltkoll_caddy_data` (certifikaten). Säkerhetskopiorna
 hamnar i mappen `BACKUP_PATH` på servern.
 
 ## 2. Krav på servern

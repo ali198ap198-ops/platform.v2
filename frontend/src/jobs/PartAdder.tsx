@@ -1,5 +1,7 @@
-import { Suspense, lazy, useCallback, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useEffectEvent, useState } from "react";
 import { ScanBarcode } from "lucide-react";
+import { EMPTY_WEDGE, feedKey, isTypingTarget } from "./scannerInput";
+import { scanFeedback } from "./scanFeedback";
 // The barcode reader is large: load it the first time someone scans.
 const BarcodeScanner = lazy(() => import("./BarcodeScanner"));
 import { findParts, formatMoney, partForCode, type CodeMatch } from "./jobLogic";
@@ -36,8 +38,9 @@ type Props = {
   where?: (part: StockPart) => { label: string; quantity: number } | null;
 };
 
-// Find a part by scanning, typing a code (a hand scanner types the code and
-// presses Enter) or searching by name or shelf. A package barcode adds its
+// Find a part by scanning with the camera or a hand scanner, typing a code
+// or searching by name or shelf. Every scan is confirmed by a beep and a
+// buzz. A package barcode adds its
 // number of units at once. Parts sold by the litre or metre ask for the
 // amount first; pieces are added one at a time.
 function PartAdder({ parts, onPick, placeholder, busy, where }: Props) {
@@ -81,11 +84,16 @@ function PartAdder({ parts, onPick, placeholder, busy, where }: Props) {
     [parts, choose],
   );
 
+  // A scanned code: from the camera, or from a hand or Bluetooth scanner.
   const handleCode = useCallback(
     (code: string) => {
       setScanning(false);
-      if (chooseGs1(code)) return;
+      if (chooseGs1(code)) {
+        scanFeedback(true);
+        return;
+      }
       const match = partForCode(parts, code);
+      scanFeedback(Boolean(match));
       if (match) {
         choose(match.part, fixedQuantity(match));
       } else {
@@ -96,6 +104,27 @@ function PartAdder({ parts, onPick, placeholder, busy, where }: Props) {
     [parts, choose, chooseGs1],
   );
   const closeScanner = useCallback(() => setScanning(false), []);
+
+  // A hand scanner types into whatever has focus. Into the search field it
+  // is handled like typing; anywhere else on the page the fast burst of
+  // keys ending in Enter is taken as a scan.
+  const wedgeCode = useEffectEvent((code: string) => {
+    if (!busy && !scanning) handleCode(code);
+  });
+  useEffect(() => {
+    let state = EMPTY_WEDGE;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey || isTypingTarget(event.target)) return;
+      const result = feedKey(state, event.key, event.timeStamp);
+      state = result.state;
+      if (result.code) {
+        event.preventDefault();
+        wedgeCode(result.code);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const amountValue = measuring ? parseQuantity(amount, measuring) : null;
 
@@ -111,11 +140,19 @@ function PartAdder({ parts, onPick, placeholder, busy, where }: Props) {
           onKeyDown={(event) => {
             if (event.key !== "Enter") return;
             event.preventDefault();
-            if (chooseGs1(query)) return;
+            if (chooseGs1(query)) {
+              scanFeedback(true);
+              return;
+            }
             const match = partForCode(parts, query);
-            if (match) choose(match.part, fixedQuantity(match));
-            else if (hits.length === 1) choose(hits[0]);
-            else if (query.trim() && hits.length === 0) setNotice("Ingen artikel med den koden.");
+            if (match) {
+              scanFeedback(true);
+              choose(match.part, fixedQuantity(match));
+            } else if (hits.length === 1) choose(hits[0]);
+            else if (query.trim() && hits.length === 0) {
+              scanFeedback(false);
+              setNotice("Ingen artikel med den koden.");
+            }
           }}
           placeholder={placeholder ?? "Skanna, skriv kod eller sök, t.ex. broms"}
           inputMode="search"

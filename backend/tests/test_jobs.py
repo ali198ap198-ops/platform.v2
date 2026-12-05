@@ -7,12 +7,13 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
+from sqlalchemy import select
 
 from conftest import TestingSessionLocal
 
 from app.security.permissions import UserRole
 from app.workshop.work_order_service import billable_hours
-from app.workshop.models import PartDB, WorkOrderDB
+from app.workshop.models import PartDB, WorkSessionDB
 
 from test_workshop import act_as, create_tenant, create_user
 
@@ -92,10 +93,14 @@ def make_order(as_, machine_id=None, assigned_to=None, **extra):
 
 
 def shift_clock(work_order_id, seconds):
-    """Pretend the running clock was started `seconds` ago."""
+    """Pretend the running work session was started `seconds` ago."""
     with TestingSessionLocal() as db:
-        order = db.get(WorkOrderDB, uuid.UUID(work_order_id))
-        order.timer_started_at = datetime.now(timezone.utc) - timedelta(seconds=seconds)
+        session = db.scalar(select(WorkSessionDB).where(
+            WorkSessionDB.work_order_id == uuid.UUID(work_order_id),
+            WorkSessionDB.started_at.is_not(None),
+            WorkSessionDB.ended_at.is_(None),
+        ))
+        session.started_at = datetime.now(timezone.utc) - timedelta(seconds=seconds)
         db.commit()
 
 

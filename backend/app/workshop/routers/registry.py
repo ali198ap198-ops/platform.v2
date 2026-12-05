@@ -1,9 +1,12 @@
+import uuid
+
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.workshop import schemas
 from app.workshop.dependencies import WorkshopActor, registry_manager, viewer
+from app.workshop.field_service import field_service
 from app.workshop.registry_service import registry_service
 
 
@@ -50,6 +53,17 @@ def create_machine(
     actor: WorkshopActor = Depends(registry_manager),
 ):
     return registry_service.create_machine(db, actor.tenant_id, data)
+
+
+@router.get("/machines/{machine_id}/history", response_model=list[schemas.MachineHistoryEntry])
+def get_machine_history(
+    machine_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(viewer),
+):
+    """The machine's completed jobs, newest first, with the parts fitted
+    and the photos taken."""
+    return field_service.history(db, actor.tenant_id, machine_id)
 
 
 @router.get("/technicians", response_model=list[schemas.WorkshopUserIdentity])

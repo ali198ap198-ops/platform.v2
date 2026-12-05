@@ -149,6 +149,18 @@ const BACKEND_MESSAGES: Record<string, string> = {
     "Platsen räknas i en pågående inventering. Godkänn eller avbryt den först.",
   "You registered this count. Someone else must approve it.":
     "Du registrerade räkningen. Någon annan måste godkänna den.",
+  // The clock, travel and photos (backend/app/workshop/work_order_service.py
+  // and field_service.py).
+  "The clock on this work order runs for someone else. Pause it first.":
+    "Klockan på jobbet går redan för någon annan. Den måste pausas först.",
+  "Your clock was started on another job at the same time. Try again.":
+    "Din klocka startades på ett annat jobb samtidigt. Försök igen.",
+  "Travel can be changed until the job is completed. The office can reopen it.":
+    "Restid och resor kan ändras tills jobbet är klart. Kontoret kan öppna jobbet igen.",
+  "Only the one who added it, or the office, can remove it":
+    "Bara den som lade till den, eller kontoret, kan ta bort den.",
+  "Charge not found": "Raden hittades inte. Den kan redan vara borttagen.",
+  "Photo not found": "Fotot hittades inte. Det kan redan vara borttaget.",
 };
 
 // Messages with a batch or serial number, a date, a location or a quantity

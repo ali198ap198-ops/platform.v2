@@ -112,7 +112,11 @@ committed.
 | `LOG_FORMAT` | `text` | `text`, or `json` for one JSON object per line |
 | `API_DOCS` | `true` | Interactive API docs at `/docs`; must be `false` in production |
 | `OLLAMA_BASE_URL`, `OLLAMA_MODEL` | local | Local Ollama server and chat model |
+| `STORAGE_DIR` | `storage` | Uploaded files: part images, work order photos, knowledge documents. In the Docker setup a volume that the backup includes |
 | `WORKSHOP_HOURLY_RATE` | `895` | Labour rate per hour excluding VAT on the invoice basis |
+| `WORKSHOP_TRAVEL_RATE` | empty | Price per hour of travel time excluding VAT; empty bills travel at `WORKSHOP_HOURLY_RATE` |
+| `WORKSHOP_CALLOUT_FEE` | empty | Price per call-out (framkörning) excluding VAT; empty leaves the rows unpriced ("pris saknas") |
+| `WORKSHOP_MILEAGE_RATE` | empty | Price per kilometre excluding VAT; empty leaves the rows unpriced |
 | `WORKSHOP_TIMEZONE` | `Europe/Stockholm` | The workshop's time zone (IANA name): what "today" is when a batch counts as expired; checked at start |
 
 With `ENVIRONMENT=production` the backend refuses to start, and names every
@@ -211,17 +215,66 @@ record is always taken from the logged-in session, never from the request.
 - A work order can point at a machine (`machines`, machine number unique per
   tenant, owned by a `customers` row) and be assigned to a technician or
   admin of the tenant.
+- The office plans a job with a `priority` (`low`, `normal`, `high`,
+  `urgent`; default `normal`) and an optional `planned_date`, when
+  creating it or later with PATCH.
 - Status: `open` -> `in_progress` <-> `paused` -> `completed` -> `invoiced`.
   `start` assigns the job to the user if it is free; a technician may not
   work on a job assigned to someone else (403). `complete` stops the clock
-  and sets `billed_hours` to every started quarter (at least 0.25).
-  The office can adjust hours while `completed`, `reopen` it, or mark it
-  `invoiced`. Withdrawals, returns and receipts to a closed order give 409.
+  and sets `billed_hours` to every started quarter of the time worked (at
+  least 0.25). The office can adjust hours while `completed`, `reopen` it,
+  or mark it `invoiced`. Withdrawals, returns and receipts to a closed
+  order give 409.
+- The clock is a list of work sessions (`work_sessions`), see below.
+  Opening a job never starts it; "Påbörja" does.
 - `GET /workshop/work-orders/{id}` returns customer, machine, the machine's
-  closed jobs (history), priced lines (withdrawals minus returns), hours,
-  labour, parts and total. The hourly rate is `WORKSHOP_HOURLY_RATE`.
+  closed jobs (history), the work sessions, travel rows, photos, priced
+  lines (withdrawals minus returns), hours, labour, travel, parts and
+  total. The hourly rate is `WORKSHOP_HOURLY_RATE`.
 - Unused material goes back with `POST /workshop/returns` (never more than
   is on the order).
+
+#### Field service: clock, travel, photos and machine history (`work_order_service.py`, `field_service.py`)
+
+- **Work sessions.** `start` opens a session for the caller and `pause` or
+  `complete` ends it, so a job paused over several days keeps every
+  stretch of work, with who worked and when, to the second. The time
+  worked is the sum of the sessions (`seconds` of finished ones, up to
+  now for the running one).
+  - A person has at most one running clock: starting a job pauses the
+    caller's clock on another job first. Both jobs are locked in id order.
+  - A job has at most one running session. Starting a job whose clock runs
+    for someone else gives 409; the office or that person pauses it first.
+  - Two partial unique indexes in the database enforce both rules, also
+    under concurrent starts (409 "Try again").
+  - Time worked before sessions existed is one session without user or
+    start (from the migration).
+- **Travel and call-outs** (`work_order_charges`): travel time in hours
+  (quarter hours, at most 24 on a row), call-outs (whole numbers, at most
+  10) and mileage in kilometres (one decimal, at most 5 000), with an
+  optional note. They are priced when the work order is read:
+  `WORKSHOP_TRAVEL_RATE` (else the hourly rate), `WORKSHOP_CALLOUT_FEE`
+  and `WORKSHOP_MILEAGE_RATE`. A row without a price is left out of the
+  total and counted in `unpriced_charges`; the invoice basis says "pris
+  saknas" on it.
+- **Photos** (`work_order_photos`): kind `damage`, `nameplate`,
+  `finished` or `other`, with an optional caption. JPEG, PNG or WebP up to
+  15 MB, turned upright, scaled to at most 2048 px (a nameplate stays
+  readable) and stored as WebP without metadata under
+  `STORAGE_DIR/work-order-photos/<tenant>/`. The photo row also points at
+  the order's machine, so the machine card shows it. A file is written
+  before its row and removed if the row cannot be saved; a removed
+  photo's file is deleted after the commit. Files are served only through
+  the API, to logged-in users of the tenant.
+- Who may add and remove them: technicians on their own and unassigned
+  jobs, the office on any job (the same rule as the work text). Only the
+  person who added a row or photo, or the office, removes it, and the
+  removal is in the audit log. Travel is changed until the job is
+  completed (then the office reopens it); photos until it is invoiced.
+- **Machine history** (`GET /workshop/machines/{id}/history`, and in the
+  work order): the machine's completed and invoiced jobs, newest first,
+  with the work text, who completed it, the parts fitted (withdrawn minus
+  returned) and the photos.
 
 #### Parts and part numbers (`parts_service.py`)
 
@@ -488,6 +541,10 @@ to `counting` for a recount, or `cancelled` from either open status.
 | Reconciliation, review | `reviewed_by` | `reviewed_at` |
 | Stock count | `created_by`, `submitted_by`, `approved_by` or `cancelled_by` | the matching `_at` |
 | Stock count entry, unknown goods | `user_id`; `resolved_by` for unknowns | `created_at`; `resolved_at` |
+| Work session | `work_sessions.user_id` (NULL only for time worked before sessions were recorded) | `started_at`, `ended_at`, `seconds` |
+| Travel, call-out, mileage row | `user_id`; removal in the audit log | `created_at` |
+| Photo | `user_id`; removal in the audit log | `created_at` |
+| Work order completed, invoiced | `completed_by`, `invoiced_by` | `completed_at`, `invoiced_at` |
 
 Work orders and parts themselves have no creator field; a part's creator
 is the `created_by` of its first primary number.
@@ -502,8 +559,10 @@ requires.
 | Method | Path | Permission |
 |---|---|---|
 | GET | every `/workshop/...` list and detail | `VIEW_DATA` |
-| PATCH | `/workshop/work-orders/{id}` | `VIEW_DATA`, then checked in the service: description, assignee and billed hours need `MANAGE_WORK_ORDERS`; the work text needs `MANAGE_WORK_ORDERS` or `WORK_ON_JOBS`, and without `MANAGE_WORK_ORDERS` only on your own or an unassigned job |
+| PATCH | `/workshop/work-orders/{id}` | `VIEW_DATA`, then checked in the service: description, assignee, priority, planned date and billed hours need `MANAGE_WORK_ORDERS`; the work text needs `MANAGE_WORK_ORDERS` or `WORK_ON_JOBS`, and without `MANAGE_WORK_ORDERS` only on your own or an unassigned job |
 | POST | `/workshop/work-orders/{id}/start`, `/pause`, `/complete` | `WORK_ON_JOBS` |
+| POST, DELETE | `/workshop/work-orders/{id}/charges`, `/charges/{charge_id}`, `/photos`, `/photos/{photo_id}` | `WORK_ON_JOBS` or `MANAGE_WORK_ORDERS`, then checked in the service: technicians only on their own or an unassigned job; removing only your own unless office |
+| GET | `/workshop/work-orders/{id}/photos/{photo_id}`, `/workshop/machines/{id}/history` | `VIEW_DATA` |
 | POST | `/workshop/withdrawals`, `/workshop/returns` | `WORK_ON_JOBS` |
 | POST | `/workshop/work-orders`, `/workshop/work-orders/{id}/reopen` | `MANAGE_WORK_ORDERS` |
 | POST | `/workshop/work-orders/{id}/invoiced` | `INVOICE` |
@@ -534,9 +593,9 @@ and a frontend test fails if the two differ.
 | Role (label) | Workshop | AI assistant (`USE_AI`) | Documents (`MANAGE_KNOWLEDGE`) | Users (`MANAGE_USERS`) |
 |---|---|---|---|---|
 | `viewer` (Läsare) | Read everything | No | No | No |
-| `technician` (Tekniker) | Read; take jobs, run the clock, work text, withdrawals and returns, moving stock (loading their van) | Yes | No | No |
-| `warehouse` (Lagermedarbetare) | Read; parts, numbers and locations, receipts, transfers, counts (not their approval), withdrawals and returns | Yes | No | No |
-| `office` (Kontor) | Read; create, plan, reopen and invoice work orders, customers and machines, receipts, integrations | Yes | No | No |
+| `technician` (Tekniker) | Read; take jobs, run the clock, work text, travel and photos, withdrawals and returns, moving stock (loading their van) | Yes | No | No |
+| `warehouse` (Lagermedarbetare) | Read; parts, numbers and locations, receipts, transfers, counts (not their approval), jobs like a technician, withdrawals and returns | Yes | No | No |
+| `office` (Kontor) | Read; create, plan (priority, planned day, assignee), reopen and invoice work orders, correct travel and photos on any job, customers and machines, receipts, integrations | Yes | No | No |
 | `customer_admin` (Administratör) | Everything above, and approving counts | Yes | Yes | Own tenant; creates office, warehouse, technician and viewer users, changes their role, deactivates them and sets new passwords |
 | `platform_admin` | Denied | No, see below | No, see below | All tenants |
 
@@ -566,11 +625,28 @@ after login) and gets the error above.
   (`MyJobsPage`) for a technician, "Arbetsordrar" (`OfficePage`) for an
   admin or viewer. The stock pages are under "Lager". On phones the pages
   are a tab bar at the bottom.
+- "Mina jobb" groups the technician's jobs: running now, today, upcoming
+  (by planned day), without a planned day, free jobs and recently done.
+  Within a group the most urgent come first; a planned day that has
+  passed shows in red (`myJobs`, `plannedDayText`).
 - `JobView` is the work order on site: contact links, machine card with
-  history, the clock (auto-start for a technician on a new job), parts
-  (`PartAdder`: scan with `BarcodeScanner`, loaded on first use, type a
-  code or search), work text with autosave and dictation, "Klar". For the
-  office it adds the assignee, the invoice basis and its actions.
+  history (`MachineHistory`: work, parts and photos of earlier jobs), the
+  clock (`JobClock`: "Påbörja", "Pausa", "Fortsätt" and the list of work
+  sessions; opening a job does not start it), parts (`PartAdder`), work
+  text with autosave and dictation, travel (`JobCharges`), photos
+  (`JobPhotos`: the phone's camera through a file input, kind and
+  caption; photos are fetched with the login and shown full size on a
+  tap) and "Klar". For the office it adds priority, planned day, the
+  assignee, the invoice basis with travel rows (unpriced ones flagged) and
+  its actions.
+- Parts on site (`PartAdder`): scan with the camera (`BarcodeScanner`,
+  loaded on first use, with a torch button where the camera has one),
+  a hand or Bluetooth scanner (it types like a keyboard; a fast burst
+  ending in Enter outside a text field is taken as a code,
+  `scannerInput.ts`), type a code or search. A found code gives a short
+  high beep and buzz, an unknown one a low double beep and double buzz
+  (`scanFeedback.ts`). "Ta material från" picks the location; the default is the technician's van, else
+  the part's shelf.
 - Batches and serial numbers in the job flow: batches are taken first
   expired first without a question. Serial numbers are asked for
   (`LotPrompt`: those in the van are one tap each, any other is typed or
@@ -671,7 +747,7 @@ after login) and gets the error above.
 ## 4. Database and migrations
 
 The schema is built by migrations only. The chain has a single head,
-`d4e8a2c6f1b3`:
+`e5c3a9d7b1f4`:
 
 ```text
 <base> -> 0f1501a3b94c  create tenants and users
@@ -692,7 +768,8 @@ The schema is built by migrations only. The chain has a single head,
        -> 8c1d5a7e3f20  add part register fields, barcodes and decimal quantities
        -> a3c9e5f17b42  add stock locations, balances per location, transfers and the stock ledger
        -> b6f1d3a8c2e9  add stock lots: batches, serial numbers and best-before dates
-       -> d4e8a2c6f1b3  add stock counts (head)
+       -> d4e8a2c6f1b3  add stock counts
+       -> e5c3a9d7b1f4  add field service: work sessions, travel, photos, priority, planned date (head)
 ```
 
 - `0f1501a3b94c` creates `tenants` and `users`, which the removed
@@ -779,6 +856,18 @@ The schema is built by migrations only. The chain has a single head,
   reconciliations, so the ledger and every balance stay as they are, and
   **the counts, their entries, rounds, reasons and unknown goods are
   permanently deleted**.
+- `e5c3a9d7b1f4` adds `work_sessions`, `work_order_charges` and
+  `work_order_photos`, and `priority` (existing orders get `normal`) and
+  `planned_date` on `work_orders`. It moves the clock into sessions: the
+  time already worked on an order becomes one session without user or
+  start, and a running clock becomes a running session of the order's
+  assignee; then `timer_started_at` and `worked_seconds` are dropped. Its
+  preflight aborts if `work_sessions` exists, a running clock has no
+  assignee, or one user has clocks running on more than one order. Its
+  downgrade puts the time worked back on the order (the sum of the
+  finished sessions, and the start of a running one) and **permanently
+  deletes who worked when, travel, call-outs, mileage, the photo records,
+  priorities and planned days** (photo files stay on disk).
 - After `alembic upgrade head`, `alembic check` reports no differences
   between the migrations and the models.
 
@@ -946,6 +1035,17 @@ whoever merges:
 11. **AI does not use workshop data.** The AI assistant answers from
    uploaded PDF documents only.
 12. There is no ERP integration yet (Pyramid comes in a later step).
+13. **Scanner and camera features depend on the device.**
+   - The torch button appears only where the browser exposes the camera's
+     torch (Chrome on Android does; Safari on iPhone does not).
+   - Vibration works where the browser supports it (not on iPhone); the
+     beep plays only after the user has tapped or typed on the page, as
+     browsers require.
+   - A hand scanner is recognised by its speed (keys at most 60 ms apart,
+     ending with Enter). One set to type slowly, or without Enter, is not
+     recognised outside the code field; typing into the field still works.
+14. **Photos and travel need a connection.** Work without a connection
+   comes in the offline step.
 
 ## 7. Development rules
 

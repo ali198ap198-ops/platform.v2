@@ -72,8 +72,8 @@ def shop(client):
 
 def _call(shop, role, method, path, body=None, headers=None):
     client = shop["as_"](role)
-    if method == "get":
-        return client.get(path, headers=headers)
+    if method in ("get", "delete"):
+        return getattr(client, method)(path, headers=headers)
     return getattr(client, method)(path, json=body, headers=headers)
 
 
@@ -251,6 +251,36 @@ CASES = {
     "cancel a stock count": (
         {ADMIN, WAREHOUSE},
         lambda s: ("post", f"/workshop/stock-counts/{uuid.uuid4()}/cancel", None),
+    ),
+    "plan a work order": (
+        {ADMIN, OFFICE},
+        lambda s: ("patch", f"/workshop/work-orders/{s['new_order']()['id']}",
+                   {"priority": "urgent", "planned_date": "2026-12-07"}),
+    ),
+    "register travel": (
+        {ADMIN, OFFICE, WAREHOUSE, TECH},
+        lambda s: ("post", f"/workshop/work-orders/{s['new_order']()['id']}/charges",
+                   {"kind": "mileage", "quantity": 12}),
+    ),
+    "remove travel": (
+        {ADMIN, OFFICE, WAREHOUSE, TECH},
+        lambda s: ("delete", f"/workshop/work-orders/{s['new_order']()['id']}/charges/{uuid.uuid4()}", None),
+    ),
+    "add a photo": (
+        {ADMIN, OFFICE, WAREHOUSE, TECH},
+        lambda s: ("post", f"/workshop/work-orders/{s['new_order']()['id']}/photos", None),
+    ),
+    "remove a photo": (
+        {ADMIN, OFFICE, WAREHOUSE, TECH},
+        lambda s: ("delete", f"/workshop/work-orders/{s['new_order']()['id']}/photos/{uuid.uuid4()}", None),
+    ),
+    "view a photo": (
+        set(TENANT_ROLES),
+        lambda s: ("get", f"/workshop/work-orders/{s['new_order']()['id']}/photos/{uuid.uuid4()}", None),
+    ),
+    "machine history": (
+        set(TENANT_ROLES),
+        lambda s: ("get", f"/workshop/machines/{s['machine']['id']}/history", None),
     ),
 }
 

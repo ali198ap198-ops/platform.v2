@@ -79,12 +79,15 @@ def get_current_user(
     return user_from_token(credentials.credentials, db)
 
 
-def require_permission(permission: Permission):
+def require_permission(permission: Permission, *alternatives: Permission):
+    """Require `permission`, or any one of `alternatives`."""
+    accepted = (permission, *alternatives)
+
     def permission_checker(
         user: CurrentUser = Depends(get_current_user),
     ) -> CurrentUser:
 
-        if not has_permission(user.role, permission):
+        if not any(has_permission(user.role, each) for each in accepted):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Du saknar behörighet för denna åtgärd.",

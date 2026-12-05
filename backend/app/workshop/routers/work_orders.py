@@ -1,17 +1,20 @@
 import uuid
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, File, Form, Response, UploadFile, status
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.workshop import schemas
+from app.workshop import part_images, schemas
 from app.workshop.dependencies import (
     WorkshopActor,
     invoicer,
+    job_editor,
     job_worker,
     viewer,
     work_order_manager,
 )
+from app.workshop.field_service import field_service
 from app.workshop.work_order_service import work_order_service
 
 
@@ -114,3 +117,85 @@ def mark_work_order_invoiced(
     actor: WorkshopActor = Depends(invoicer),
 ):
     return work_order_service.mark_invoiced(db, actor.tenant_id, work_order_id, actor.user_id)
+
+
+# -------------------------
+# Travel and call-outs, photos
+# -------------------------
+
+@router.post(
+    "/{work_order_id}/charges",
+    response_model=schemas.WorkOrderChargeResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def add_charge(
+    work_order_id: uuid.UUID,
+    data: schemas.WorkOrderChargeCreate,
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(job_editor),
+):
+    """Travel time (hours), a call-out or mileage (kilometres)."""
+    return field_service.add_charge(db, actor.tenant_id, work_order_id, actor.user_id, actor.role, data)
+
+
+@router.delete("/{work_order_id}/charges/{charge_id}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_charge(
+    work_order_id: uuid.UUID,
+    charge_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(job_editor),
+):
+    field_service.remove_charge(db, actor.tenant_id, work_order_id, charge_id, actor.user_id, actor.role)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/{work_order_id}/photos",
+    response_model=schemas.WorkOrderPhotoResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def add_photo(
+    work_order_id: uuid.UUID,
+    file: UploadFile = File(description="A JPEG, PNG or WebP image, at most 15 MB"),
+    kind: schemas.PhotoKind = Form(default="other"),
+    caption: str | None = Form(default=None, max_length=500),
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(job_editor),
+):
+    """A photo of the job. It is stored upright, at most 2048 pixels on the
+    longest side, as WebP and without metadata (no GPS position)."""
+    content = file.file.read(part_images.MAX_UPLOAD_BYTES + 1)
+    return field_service.add_photo(
+        db, actor.tenant_id, work_order_id, actor.user_id, actor.role, kind, caption, content,
+    )
+
+
+@router.get(
+    "/{work_order_id}/photos/{photo_id}",
+    response_class=FileResponse,
+    responses={200: {"content": {part_images.CONTENT_TYPE: {}}}},
+)
+def get_photo(
+    work_order_id: uuid.UUID,
+    photo_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(viewer),
+):
+    path = field_service.photo_file(db, actor.tenant_id, work_order_id, photo_id)
+    # A photo never changes; a new one gets a new id.
+    return FileResponse(
+        path,
+        media_type=part_images.CONTENT_TYPE,
+        headers={"Cache-Control": "private, max-age=31536000, immutable", "Content-Disposition": "inline"},
+    )
+
+
+@router.delete("/{work_order_id}/photos/{photo_id}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_photo(
+    work_order_id: uuid.UUID,
+    photo_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(job_editor),
+):
+    field_service.remove_photo(db, actor.tenant_id, work_order_id, photo_id, actor.user_id, actor.role)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

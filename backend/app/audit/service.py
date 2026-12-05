@@ -33,6 +33,8 @@ class AuditAction(str, Enum):
     WORK_ORDER_HOURS_ADJUSTED = "work_order.hours_adjusted"
     WORK_ORDER_REOPENED = "work_order.reopened"
     WORK_ORDER_INVOICED = "work_order.invoiced"
+    WORK_ORDER_CHARGE_REMOVED = "work_order.charge_removed"
+    WORK_ORDER_PHOTO_REMOVED = "work_order.photo_removed"
     RECONCILIATION_APPROVED = "reconciliation.approved"
     RECONCILIATION_REJECTED = "reconciliation.rejected"
     STOCK_COUNT_RECOUNT_REQUESTED = "stock_count.recount_requested"

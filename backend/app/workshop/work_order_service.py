@@ -23,23 +23,33 @@ from app.security.permissions import ASSIGNABLE_ROLES, Permission, has_permissio
 from app.workshop.common import (
     CLOSED_STATUSES,
     WORK_ORDER_CLOSED,
+    check_may_work_on,
     commit,
     conflict,
     get_work_order,
+    is_office,
     not_found,
     now,
 )
-from app.workshop.models import CustomerDB, MachineDB, PartDB, StockLotDB, WorkOrderDB
+from app.workshop.models import (
+    CustomerDB,
+    MachineDB,
+    PartDB,
+    StockLotDB,
+    WorkOrderDB,
+    WorkSessionDB,
+)
+from app.workshop.field_service import charge_rows, charges_of, machine_history, photos_of
 from app.workshop.stock_service import net_lot_quantities, net_quantities
 
 
 WORK_ORDER_EXISTS = "Work order already exists"
-NOT_YOUR_JOB = "The work order is assigned to another technician"
 FIRST_ORDER_NUMBER = 1001
 SECONDS_PER_QUARTER = 900
 
 # Fields on a work order that only the office may change.
-OFFICE_FIELDS = {"description", "assigned_to", "billed_hours"}
+OFFICE_FIELDS = {"description", "assigned_to", "billed_hours", "priority", "planned_date"}
+CLOCK_RUNS_FOR_SOMEONE_ELSE = "The clock on this work order runs for someone else. Pause it first."
 
 _ASSIGNABLE = {role.value for role in ASSIGNABLE_ROLES}
 
@@ -51,18 +61,32 @@ def billable_hours(seconds: int) -> Decimal:
 
 
 def elapsed_seconds(work_order: WorkOrderDB, at: datetime | None = None) -> int:
-    """Finished intervals plus the running one, if the clock runs."""
-    seconds = work_order.worked_seconds or 0
-    if work_order.timer_started_at is not None:
-        at = at or now()
-        seconds += max(0, int((at - work_order.timer_started_at).total_seconds()))
+    """Finished sessions plus the running one, if the clock runs."""
+    seconds = work_order.worked_seconds
+    started = work_order.timer_started_at
+    if started is not None:
+        seconds += max(0, int(((at or now()) - started).total_seconds()))
     return seconds
 
 
-def _stop_clock(work_order: WorkOrderDB) -> None:
-    if work_order.timer_started_at is not None:
-        work_order.worked_seconds = elapsed_seconds(work_order)
-        work_order.timer_started_at = None
+def _end_session(session: WorkSessionDB) -> None:
+    session.ended_at = max(now(), session.started_at)
+    session.seconds = int((session.ended_at - session.started_at).total_seconds())
+
+
+def _stop_clock(db: Session, work_order: WorkOrderDB) -> None:
+    """End the work order's running session, whoever runs it."""
+    running = db.scalar(
+        select(WorkSessionDB).where(
+            WorkSessionDB.tenant_id == work_order.tenant_id,
+            WorkSessionDB.work_order_id == work_order.id,
+            WorkSessionDB.started_at.is_not(None),
+            WorkSessionDB.ended_at.is_(None),
+        ).with_for_update()
+    )
+    if running is not None:
+        _end_session(running)
+        db.flush()
 
 
 def _check_assignee(db: Session, tenant_id: uuid.UUID, user_id: uuid.UUID | None) -> None:
@@ -77,19 +101,6 @@ def _check_assignee(db: Session, tenant_id: uuid.UUID, user_id: uuid.UUID | None
             status_code=422,
             detail="The assignee must be an active technician in your company",
         )
-
-
-def _is_office(role: str) -> bool:
-    """Plans and assigns work orders, so may act on anyone's job."""
-    return has_permission(role, Permission.MANAGE_WORK_ORDERS)
-
-
-def _check_may_work_on(work_order: WorkOrderDB, user_id: uuid.UUID, role: str) -> None:
-    """A technician works on their own jobs and on unassigned ones."""
-    if _is_office(role):
-        return
-    if work_order.assigned_to is not None and work_order.assigned_to != user_id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=NOT_YOUR_JOB)
 
 
 def _next_order_number(db: Session, tenant_id: uuid.UUID) -> str:
@@ -152,6 +163,8 @@ class WorkOrderService:
             description=data.description,
             machine_id=data.machine_id,
             assigned_to=data.assigned_to,
+            priority=data.priority,
+            planned_date=data.planned_date,
         )
         db.add(work_order)
         # The pre-check above gives a friendly error in the common case;
@@ -172,17 +185,17 @@ class WorkOrderService:
             fields = data.model_fields_set
             office_fields = OFFICE_FIELDS & fields
 
-            if not (_is_office(role) or has_permission(role, Permission.WORK_ON_JOBS)):
+            if not (is_office(role) or has_permission(role, Permission.WORK_ON_JOBS)):
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail="You cannot change work orders",
                 )
-            if office_fields and not _is_office(role):
+            if office_fields and not is_office(role):
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail="Only the office can change " + ", ".join(sorted(office_fields)),
                 )
-            _check_may_work_on(work_order, user_id, role)
+            check_may_work_on(work_order, user_id, role)
 
             if "work_text" in fields:
                 if work_order.status == "invoiced":
@@ -190,6 +203,12 @@ class WorkOrderService:
                 work_order.work_text = data.work_text
             if "description" in fields:
                 work_order.description = data.description
+            if "priority" in fields:
+                if data.priority is None:
+                    raise HTTPException(status_code=422, detail="priority must be one of low, normal, high, urgent")
+                work_order.priority = data.priority
+            if "planned_date" in fields:
+                work_order.planned_date = data.planned_date
             if "assigned_to" in fields:
                 _check_assignee(db, tenant_id, data.assigned_to)
                 work_order.assigned_to = data.assigned_to
@@ -211,20 +230,53 @@ class WorkOrderService:
     @staticmethod
     def start(db: Session, tenant_id: uuid.UUID, work_order_id: uuid.UUID,
               user_id: uuid.UUID, role: str) -> WorkOrderDB:
-        """Start or resume the clock. An unassigned job becomes the caller's."""
+        """Start or resume the clock: a new work session of the caller. An
+        unassigned job becomes the caller's. A clock the caller has running
+        on another job is paused first, since one person works on one job
+        at a time."""
         try:
-            work_order = get_work_order(db, tenant_id, work_order_id, lock=True)
-            _check_may_work_on(work_order, user_id, role)
+            elsewhere = db.scalar(
+                select(WorkSessionDB.work_order_id).where(
+                    WorkSessionDB.tenant_id == tenant_id,
+                    WorkSessionDB.user_id == user_id,
+                    WorkSessionDB.started_at.is_not(None),
+                    WorkSessionDB.ended_at.is_(None),
+                    WorkSessionDB.work_order_id != work_order_id,
+                )
+            )
+            # Both jobs are locked in id order, so two starts never wait
+            # on each other.
+            locked = {
+                order_id: get_work_order(db, tenant_id, order_id, lock=True)
+                for order_id in sorted({work_order_id, elsewhere} - {None})
+            }
+            work_order = locked[work_order_id]
+            check_may_work_on(work_order, user_id, role)
             if work_order.status in CLOSED_STATUSES:
                 raise conflict(WORK_ORDER_CLOSED)
 
+            running = work_order.running_session
+            if running is not None and running.user_id != user_id:
+                raise conflict(CLOCK_RUNS_FOR_SOMEONE_ELSE)
+            if elsewhere is not None:
+                other = locked[elsewhere]
+                _stop_clock(db, other)
+                if other.status == "in_progress":
+                    other.status = "paused"
+
             if work_order.assigned_to is None:
                 work_order.assigned_to = user_id
-            if work_order.timer_started_at is None:
-                work_order.timer_started_at = now()
+            if running is None:
+                db.add(WorkSessionDB(
+                    tenant_id=tenant_id, work_order_id=work_order.id,
+                    user_id=user_id, started_at=now(),
+                ))
             work_order.status = "in_progress"
 
-            return _save(db, work_order)
+            commit(db, unique_constraint="uq_work_sessions_running_user",
+                   duplicate_detail="Your clock was started on another job at the same time. Try again.")
+            db.refresh(work_order)
+            return work_order
         except Exception:
             db.rollback()
             raise
@@ -234,11 +286,11 @@ class WorkOrderService:
               user_id: uuid.UUID, role: str) -> WorkOrderDB:
         try:
             work_order = get_work_order(db, tenant_id, work_order_id, lock=True)
-            _check_may_work_on(work_order, user_id, role)
+            check_may_work_on(work_order, user_id, role)
             if work_order.status in CLOSED_STATUSES:
                 raise conflict(WORK_ORDER_CLOSED)
 
-            _stop_clock(work_order)
+            _stop_clock(db, work_order)
             work_order.status = "paused"
 
             return _save(db, work_order)
@@ -252,11 +304,11 @@ class WorkOrderService:
         """Stop the clock and hand the job over for invoicing."""
         try:
             work_order = get_work_order(db, tenant_id, work_order_id, lock=True)
-            _check_may_work_on(work_order, user_id, role)
+            check_may_work_on(work_order, user_id, role)
             if work_order.status in CLOSED_STATUSES:
                 raise conflict("The work order is already completed")
 
-            _stop_clock(work_order)
+            _stop_clock(db, work_order)
             if data.work_text is not None:
                 work_order.work_text = data.work_text
             work_order.billed_hours = billable_hours(work_order.worked_seconds)
@@ -323,25 +375,7 @@ class WorkOrderService:
                     CustomerDB.id == machine.customer_id, CustomerDB.tenant_id == tenant_id,
                 )
             )
-            earlier = db.scalars(
-                select(WorkOrderDB)
-                .where(
-                    WorkOrderDB.tenant_id == tenant_id,
-                    WorkOrderDB.machine_id == machine.id,
-                    WorkOrderDB.id != work_order.id,
-                    WorkOrderDB.status.in_(CLOSED_STATUSES),
-                )
-                .order_by(WorkOrderDB.completed_at.desc().nulls_last())
-            ).all()
-            history = [
-                {
-                    "work_order_id": w.id,
-                    "order_number": w.order_number,
-                    "completed_at": w.completed_at,
-                    "text": w.work_text or w.description,
-                }
-                for w in earlier
-            ]
+            history = machine_history(db, tenant_id, machine.id, exclude=work_order.id)
 
         net = net_quantities(db, tenant_id, work_order.id)
         parts = {
@@ -394,14 +428,34 @@ class WorkOrderService:
             })
         lines.sort(key=lambda line: line["name"].lower())
 
+        at = now()
+        sessions = [
+            {
+                "id": session.id,
+                "user_id": session.user_id,
+                "started_at": session.started_at,
+                "ended_at": session.ended_at,
+                "seconds": (
+                    max(0, int((at - session.started_at).total_seconds())) if session.running
+                    else session.seconds
+                ),
+            }
+            for session in work_order.sessions
+        ]
+        charges = charge_rows(charges_of(db, tenant_id, work_order.id))
+        photos = photos_of(db, tenant_id, [work_order.id]).get(work_order.id, [])
+
         rate = Decimal(str(settings.WORKSHOP_HOURLY_RATE))
         hours = (
             Decimal(work_order.billed_hours)
             if work_order.billed_hours is not None
-            else billable_hours(elapsed_seconds(work_order))
+            else billable_hours(elapsed_seconds(work_order, at))
         )
         parts_amount = sum((line["amount"] for line in lines), Decimal("0"))
         labor_amount = hours * rate
+        charges_amount = sum(
+            (charge["amount"] for charge in charges if charge["amount"] is not None), Decimal("0"),
+        )
 
         return {
             "work_order": work_order,
@@ -409,11 +463,16 @@ class WorkOrderService:
             "machine": machine,
             "machine_history": history,
             "lines": lines,
+            "sessions": sessions,
+            "charges": charges,
+            "photos": photos,
             "hourly_rate": rate,
             "hours": hours,
             "labor_amount": labor_amount,
             "parts_amount": parts_amount,
-            "total_amount": labor_amount + parts_amount,
+            "charges_amount": charges_amount,
+            "unpriced_charges": sum(1 for charge in charges if charge["amount"] is None),
+            "total_amount": labor_amount + parts_amount + charges_amount,
         }
 
 

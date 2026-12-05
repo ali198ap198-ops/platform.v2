@@ -5,10 +5,12 @@ a warehouse worker, two technicians, customers, machine cards, parts with
 prices and barcodes, batches with best-before dates (one of them expired)
 and serial numbers, a main warehouse with zones and shelves, a service van
 per technician loaded from the warehouse (first expired first), a few
-work orders, and a stock count of zone B that the warehouse worker has
-counted (two differences and an unknown item) and that waits for the
-administrator's approval, so the whole flow can be tried at once. All
-data is made up.
+work orders with priorities and planned days (today, tomorrow and not
+planned), an invoiced brake job on the Scania so its machine card has
+history (work, travel and a part from the van), and a stock count of zone
+B that the warehouse worker has counted (two differences and an unknown
+item) and that waits for the administrator's approval, so the whole flow
+can be tried at once. All data is made up.
 
 Run after `alembic upgrade head`:
 
@@ -32,6 +34,7 @@ from app.security.permissions import UserRole
 from app.security.user_service import user_service
 from app.tenants.db_models import TenantDB
 from app.workshop import ledger, lots, schemas
+from app.workshop.field_service import field_service
 from app.workshop.locations_service import ensure_default_location
 from app.workshop.models import (
     CustomerDB,
@@ -43,9 +46,11 @@ from app.workshop.models import (
     StockLocationDB,
     StockLotDB,
     StockTransferDB,
-    WorkOrderDB,
+    WorkSessionDB,
 )
 from app.workshop.stock_count_service import stock_count_service
+from app.workshop.stock_service import stock_service
+from app.workshop.work_order_service import work_order_service
 
 
 SLUG = "demoverkstad"
@@ -139,12 +144,56 @@ COUNT_DIFFERENCES = {
 COUNT_UNKNOWN = ("11A", "Blå hydraulslang utan etikett, ca 3 m", "3")
 
 # machine, description, technician
+# machine, description, technician, priority, planned day (days from
+# today, None for not planned). Numbered from 1001.
 ORDERS = [
-    ("MK-0877", "Gnissel från bromsar fram. Kontrollera skivor och belägg.", "patrik@demo.se"),
-    ("MK-1310", "Läckage hydraulik vid trepunktslyft.", "patrik@demo.se"),
-    ("MK-0951", "Service 90 000 km och byt glödlampa halvljus vänster.", "sara@demo.se"),
-    ("MK-1042", "Varningslampa luftfilter lyser.", None),
+    ("MK-0877", "Gnissel från bromsar fram. Kontrollera skivor och belägg.", "patrik@demo.se", "high", 0),
+    ("MK-1310", "Läckage hydraulik vid trepunktslyft.", "patrik@demo.se", "normal", 1),
+    ("MK-0951", "Service 90 000 km och byt glödlampa halvljus vänster.", "sara@demo.se", "normal", 0),
+    ("MK-1042", "Varningslampa luftfilter lyser.", None, "low", None),
+    ("MK-1042", "Skopan sjunker när maskinen står. Kunden står still.", None, "urgent", 0),
 ]
+
+# An earlier job on the Scania, done and invoiced, for its machine card.
+EARLIER_JOB = {
+    "order_number": "1000",
+    "machine": "MK-0877",
+    "technician": "patrik@demo.se",
+    "description": "Bromsbelägg fram slitna enligt besiktningen.",
+    "part": ("10-4415", "1"),
+    "travel": ("0.5", "Industrivägen 4 tur och retur"),
+    "minutes": 72,
+    "work_text": "Bytt bromsbelägg fram. Skivorna mätta till 26,2 mm, inom gränsen.",
+}
+
+
+def _earlier_job(db, tenant_id: uuid.UUID, technician: uuid.UUID, office: uuid.UUID,
+                 machine_id: uuid.UUID, part_id: uuid.UUID) -> None:
+    """The earlier brake job, through the same services as the app: the
+    technician starts the clock, takes the part from the van, registers
+    the travel and finishes; the office marks it invoiced. Only the start
+    of the work session is moved back, so the job took a while."""
+    job = EARLIER_JOB
+    order = work_order_service.create_work_order(db, tenant_id, schemas.WorkOrderCreate(
+        order_number=job["order_number"], description=job["description"],
+        machine_id=machine_id, assigned_to=technician,
+    ))
+    work_order_service.start(db, tenant_id, order.id, technician, UserRole.TECHNICIAN.value)
+    stock_service.create_withdrawal(db, tenant_id, technician, schemas.PartWithdrawalCreate(
+        part_id=part_id, work_order_id=order.id, quantity=Decimal(job["part"][1]),
+    ))
+    hours, note = job["travel"]
+    field_service.add_charge(db, tenant_id, order.id, technician, UserRole.TECHNICIAN.value,
+                             schemas.WorkOrderChargeCreate(kind="travel_time", quantity=Decimal(hours),
+                                                           note=note))
+    session = db.scalar(select(WorkSessionDB).where(
+        WorkSessionDB.work_order_id == order.id, WorkSessionDB.ended_at.is_(None),
+    ))
+    session.started_at -= timedelta(minutes=job["minutes"])
+    db.commit()
+    work_order_service.complete(db, tenant_id, order.id, technician, UserRole.TECHNICIAN.value,
+                                schemas.WorkOrderComplete(work_text=job["work_text"]))
+    work_order_service.mark_invoiced(db, tenant_id, order.id, office)
 
 
 def _count_zone_b(db, tenant_id: uuid.UUID, counter: uuid.UUID, zone_id: uuid.UUID,
@@ -311,14 +360,15 @@ def main() -> None:
                     transfer_id=moved.id, lot_id=lot.id if lot else None,
                 )
 
-        for index, (machine, text, technician) in enumerate(ORDERS):
-            db.add(WorkOrderDB(
-                tenant_id=tenant.id, order_number=str(1001 + index),
-                description=text, machine_id=machines[machine].id,
-                assigned_to=users[technician].id if technician else None,
-            ))
-
         db.commit()
+        for index, (machine, text, technician, priority, planned_in) in enumerate(ORDERS):
+            work_order_service.create_work_order(db, tenant.id, schemas.WorkOrderCreate(
+                order_number=str(1001 + index), description=text, machine_id=machines[machine].id,
+                assigned_to=users[technician].id if technician else None, priority=priority,
+                planned_date=today + timedelta(days=planned_in) if planned_in is not None else None,
+            ))
+        _earlier_job(db, tenant.id, users[EARLIER_JOB["technician"]].id, office,
+                     machines[EARLIER_JOB["machine"]].id, parts[EARLIER_JOB["part"][0]].id)
         _count_zone_b(db, tenant.id, warehouse_worker, zones["B"].id, places[COUNT_UNKNOWN[0]].id)
     except Exception:
         db.rollback()

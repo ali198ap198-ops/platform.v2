@@ -19,8 +19,9 @@ class WorkshopActor:
     role: str
 
 
-def require_workshop_permission(permission: Permission):
-    """Require `permission` and a tenant-bound workshop user.
+def require_workshop_permission(permission: Permission, *alternatives: Permission):
+    """Require `permission` (or one of `alternatives`) and a tenant-bound
+    workshop user.
 
     Platform administrators hold every permission globally, but workshop
     data is tenant data: they are denied explicitly so these endpoints
@@ -28,7 +29,7 @@ def require_workshop_permission(permission: Permission):
     """
 
     def checker(
-        user: CurrentUser = Depends(require_permission(permission)),
+        user: CurrentUser = Depends(require_permission(permission, *alternatives)),
     ) -> WorkshopActor:
 
         if user.role == UserRole.PLATFORM_ADMIN:
@@ -55,6 +56,9 @@ def require_workshop_permission(permission: Permission):
 # One dependency per permission, named after what it allows.
 viewer = require_workshop_permission(Permission.VIEW_DATA)
 job_worker = require_workshop_permission(Permission.WORK_ON_JOBS)
+# Travel and photos on a job: whoever works on jobs, and the office that
+# corrects them before invoicing. The service checks whose job it is.
+job_editor = require_workshop_permission(Permission.WORK_ON_JOBS, Permission.MANAGE_WORK_ORDERS)
 work_order_manager = require_workshop_permission(Permission.MANAGE_WORK_ORDERS)
 invoicer = require_workshop_permission(Permission.INVOICE)
 registry_manager = require_workshop_permission(Permission.MANAGE_REGISTRY)

@@ -1,7 +1,10 @@
 // The audit log (GET /audit-log, backend/app/audit): who changed users,
-// roles, passwords, prices, hours, invoicing, stock count approvals, and
-// how parts are traced (batches, serial numbers, best-before dates).
+// roles, passwords, prices, hours, invoicing, removed travel rows and
+// photos, stock count approvals, and how parts are traced (batches, serial
+// numbers, best-before dates).
 
+import { CHARGE_LABELS, formatCharge, PHOTO_KIND_LABELS } from "../jobs/jobLogic.ts";
+import type { ChargeKind, PhotoKind } from "../jobs/types";
 import { roleLabel, type UserRole } from "../roles.ts";
 
 export type AuditEntry = {
@@ -36,7 +39,13 @@ export const AUDIT_FILTERS: ReadonlyArray<{ label: string; actions: readonly str
   { label: "Priser", actions: ["part.price_changed"] },
   {
     label: "Arbetsordrar och fakturering",
-    actions: ["work_order.hours_adjusted", "work_order.reopened", "work_order.invoiced"],
+    actions: [
+      "work_order.hours_adjusted",
+      "work_order.reopened",
+      "work_order.invoiced",
+      "work_order.charge_removed",
+      "work_order.photo_removed",
+    ],
   },
   {
     label: "Inventering",
@@ -84,6 +93,13 @@ function signed(value: unknown): string {
   return `${number > 0 ? "+" : ""}${swedishNumber(value)}`;
 }
 
+// Travel rows and photos can be removed by the office as well as by whoever
+// added them; say so when it was someone else's.
+function addedByOther(entry: AuditEntry): string {
+  const by = entry.details.added_by;
+  return typeof by === "string" && by !== entry.actor_id ? ", tillagd av en annan användare" : "";
+}
+
 // One sentence in Swedish describing what was done.
 export function describeEntry(entry: AuditEntry): string {
   const d = entry.details;
@@ -115,6 +131,16 @@ export function describeEntry(entry: AuditEntry): string {
       return `Öppnade order ${text(d.order_number)} igen`;
     case "work_order.invoiced":
       return `Markerade order ${text(d.order_number)} som fakturerad (${swedishNumber(d.billed_hours)} h)`;
+    case "work_order.charge_removed": {
+      const kind = d.kind as ChargeKind;
+      const row = kind in CHARGE_LABELS ? `${CHARGE_LABELS[kind]} ${formatCharge(kind, text(d.quantity))}` : text(d.kind);
+      return `Tog bort raden ${row} från order ${text(d.order_number)}${addedByOther(entry)}`;
+    }
+    case "work_order.photo_removed": {
+      const kind = d.kind as PhotoKind;
+      const label = kind in PHOTO_KIND_LABELS ? PHOTO_KIND_LABELS[kind].toLowerCase() : text(d.kind);
+      return `Tog bort ett foto (${label}) från order ${text(d.order_number)}${addedByOther(entry)}`;
+    }
     case "reconciliation.approved":
     case "reconciliation.rejected": {
       const verb = entry.action === "reconciliation.approved" ? "Godkände" : "Avslog";

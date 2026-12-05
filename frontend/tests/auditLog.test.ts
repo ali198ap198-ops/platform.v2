@@ -50,6 +50,21 @@ describe("describeEntry", () => {
     );
   });
 
+  it("describes removed travel rows and photos, and whose they were", () => {
+    const removed = (action: string, details: Record<string, unknown>) => ({
+      ...entry(action, details),
+      actor_id: "u-office",
+    });
+    assert.equal(
+      describeEntry(removed("work_order.charge_removed", { order_number: "1001", kind: "mileage", quantity: "84.50", added_by: "u-office" })),
+      "Tog bort raden Milersättning 84,5 km från order 1001",
+    );
+    assert.equal(
+      describeEntry(removed("work_order.photo_removed", { order_number: "1001", kind: "nameplate", added_by: "u-tech" })),
+      "Tog bort ett foto (typskylt) från order 1001, tillagd av en annan användare",
+    );
+  });
+
   it("shows the sign of a count difference", () => {
     assert.match(
       describeEntry(entry("reconciliation.approved", { counted: 9, expected: 7, difference: 2 })),
