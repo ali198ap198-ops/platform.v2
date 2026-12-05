@@ -36,16 +36,29 @@ work order** (the Workshop module):
 ```text
 backend/
   app/
-    main.py              auth, users, tenants, AI chat, conversations, knowledge endpoints
+    main.py              create_app(): middleware and one router per domain
+    all_models.py        every ORM model; `metadata` for Alembic and tests
     core/config.py       settings (pydantic-settings, reads backend/.env)
+    core/system_router.py  GET / and GET /health
     database.py          engine, SessionLocal, Base, get_db
-    security/            JWT, passwords, roles and permissions
-    tenants/             tenant model
-    conversations/       conversations and messages
-    services/            Ollama client, AI router, knowledge base (documents, chunks, RAG)
-    workshop/            Workshop module: models, schemas, service, router, part_number_rules
+    security/            JWT, passwords, roles and permissions;
+                         auth_router.py (/auth), users_router.py (/users)
+    tenants/             tenant model and router (/tenants)
+    conversations/       conversations, messages and router (/ai/chat, /conversations)
+    services/            Ollama client, AI router, knowledge base (documents,
+                         chunks, RAG) with router (/knowledge/documents)
+    workshop/            Workshop module, see "Workshop backend" below
+      common.py            transactions, 409 translation, part and work order locks
+      dependencies.py      WorkshopActor: tenant, user and role of the caller
+      work_order_service.py  work orders, clock, completion, invoice basis
+      parts_service.py     parts, primary numbers and aliases
+      stock_service.py     withdrawals, receipts, returns
+      reconciliation_service.py  stock counts and their review
+      registry_service.py  customers, machine cards, technicians, user identities
+      routers/             one router per area, all under /workshop
   migrations/            Alembic
-  tests/                 pytest
+  tests/                 pytest (every warning is an error, see pytest.ini)
+  ruff.toml              lint rules: `ruff check .`
   create_tables.py       creates the base tables (tenants, users); see 5.2
 .github/workflows/ci.yml  CI (see 5.5)
 frontend/
@@ -84,7 +97,7 @@ logged-in user's tenant, and composite foreign keys `(id, tenant_id)` stop
 records from referring to another tenant's data. The user recorded on a
 record is always taken from the logged-in session, never from the request.
 
-#### Work orders and the job flow (`jobs_service.py`)
+#### Work orders and the job flow (`work_order_service.py`)
 
 - Create and list. The order number is unique per tenant; when it is left
   out the next free number is used (from 1001).
@@ -103,7 +116,7 @@ record is always taken from the logged-in session, never from the request.
 - Unused material goes back with `POST /workshop/returns` (never more than
   is on the order).
 
-#### Parts and part numbers
+#### Parts and part numbers (`parts_service.py`)
 
 - Create (article number, name, optional description, start stock) and
   list. Stock can never become negative (database CHECK).
@@ -121,7 +134,7 @@ record is always taken from the logged-in session, never from the request.
     (`part_number_rules.py`);
   - conflicts return 409.
 
-#### Receipts (inleverans)
+#### Receipts (inleverans) (`stock_service.py`)
 
 - Material received into stock, linked to part, user and time, with an
   optional free-text reference (max 100 characters) such as a delivery note
@@ -145,7 +158,7 @@ record is always taken from the logged-in session, never from the request.
     retry after a network error cannot register it twice, and creates a
     new key after success or when the entered receipt changes.
 
-#### Withdrawals
+#### Withdrawals (`stock_service.py`)
 
 - Linked to part, work order, user and time. Stock is decreased atomically
   under a row lock. A withdrawal beyond stock is **not** refused (the
@@ -154,7 +167,7 @@ record is always taken from the logged-in session, never from the request.
   reconciliation clears the flag.
 - Withdrawals are never changed or deleted.
 
-#### Reconciliations and review
+#### Reconciliations and review (`reconciliation_service.py`)
 
 - **Count:** the expected quantity is read under a row lock and the counted
   quantity is recorded, with an optional comment and the user who
@@ -373,8 +386,12 @@ npm run dev
 Backend, against a dedicated test database:
 
 ```sh
-cd backend && pytest -m "not ollama"
+cd backend && ruff check . && pytest -m "not ollama"
 ```
+
+- `pytest.ini` turns every warning into an error, so the suite stays at
+  zero warnings. Use a `JWT_SECRET_KEY` of at least 32 bytes locally;
+  PyJWT warns about shorter keys.
 
 - Without `-m`, the two tests that call a real Ollama server also run.
 - The tests run `create_all`/`drop_all` against `TEST_DATABASE_URL`, so it
@@ -402,9 +419,10 @@ GitHub Actions (`.github/workflows/ci.yml`) runs on every pull request and
 on pushes to `main`:
 
 - **Backend**, on Python 3.13 with a throwaway PostgreSQL 17:
-  1. `create_tables.py`, then `alembic upgrade head` on an empty database;
-  2. `alembic check`;
-  3. `pytest -m "not ollama"`.
+  1. `ruff check .`;
+  2. `create_tables.py`, then `alembic upgrade head` on an empty database;
+  3. `alembic check`;
+  4. `pytest -m "not ollama"` (warnings fail the run).
 - **Frontend**, on Node 22: `npm ci`, lint, test and build.
 
 A pull request must be green in CI before it is merged. This is a

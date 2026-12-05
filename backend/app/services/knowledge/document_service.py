@@ -179,7 +179,7 @@ class DocumentService:
             db.commit()
             db.refresh(document)
 
-        except Exception:
+        except Exception as error:
             db.rollback()
 
             document = db.scalar(
@@ -196,7 +196,7 @@ class DocumentService:
             raise HTTPException(
                 status_code=503,
                 detail="Dokumentet kunde inte indexeras.",
-            )
+            ) from error
 
         return document
 

@@ -28,7 +28,11 @@ class KnowledgeSearchService:
         chunks = list(db.scalars(statement).all())
 
         def cosine_similarity(a: list[float], b: list[float]) -> float:
-            dot_product = sum(x * y for x, y in zip(a, b))
+            # A chunk embedded by another model cannot be compared.
+            if len(a) != len(b):
+                return 0.0
+
+            dot_product = sum(x * y for x, y in zip(a, b, strict=True))
             norm_a = sum(x * x for x in a) ** 0.5
             norm_b = sum(y * y for y in b) ** 0.5
 

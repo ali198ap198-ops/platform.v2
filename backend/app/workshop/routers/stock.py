@@ -1,0 +1,98 @@
+import uuid
+
+from fastapi import APIRouter, Depends, Header, Response, status
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.workshop import schemas
+from app.workshop.dependencies import WorkshopActor, manager, viewer, worker
+from app.workshop.stock_service import stock_service
+
+
+router = APIRouter()
+
+
+@router.post(
+    "/withdrawals",
+    response_model=schemas.PartWithdrawalResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_withdrawal(
+    data: schemas.PartWithdrawalCreate,
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(worker),
+):
+    return stock_service.create_withdrawal(
+        db=db, tenant_id=actor.tenant_id, user_id=actor.user_id, data=data,
+    )
+
+
+@router.get("/withdrawals", response_model=list[schemas.PartWithdrawalResponse])
+def get_withdrawals(
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(viewer),
+):
+    return stock_service.get_withdrawals(db=db, tenant_id=actor.tenant_id)
+
+
+@router.post(
+    "/receipts",
+    response_model=schemas.StockReceiptResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_receipt(
+    data: schemas.StockReceiptCreate,
+    response: Response,
+    idempotency_key: uuid.UUID = Header(
+        alias="Idempotency-Key",
+        description=(
+            "UUID chosen by the client for one logical receipt. Send the "
+            "same key when retrying the same receipt; use a new key for "
+            "every new receipt."
+        ),
+    ),
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(manager),
+):
+    """Register a goods receipt, at most once per Idempotency-Key.
+
+    201: created. 200 with `Idempotent-Replayed: true`: the same request was
+    already registered; the original receipt is returned and stock is not
+    changed again. 409: the key was already used for a different receipt.
+    422: the header is missing or not a UUID.
+    """
+    receipt, created = stock_service.create_receipt(
+        db=db,
+        tenant_id=actor.tenant_id,
+        user_id=actor.user_id,
+        idempotency_key=idempotency_key,
+        data=data,
+    )
+
+    if not created:
+        response.status_code = status.HTTP_200_OK
+        response.headers["Idempotent-Replayed"] = "true"
+
+    return receipt
+
+
+@router.get("/receipts", response_model=list[schemas.StockReceiptResponse])
+def get_receipts(
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(viewer),
+):
+    return stock_service.get_receipts(db=db, tenant_id=actor.tenant_id)
+
+
+@router.post(
+    "/returns",
+    response_model=schemas.PartReturnResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_return(
+    data: schemas.PartReturnCreate,
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(worker),
+):
+    """Return unused material from a work order to stock."""
+    return stock_service.create_return(db, actor.tenant_id, actor.user_id, data)

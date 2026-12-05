@@ -5,30 +5,12 @@ from sqlalchemy import pool
 
 from alembic import context
 
-from app.conversations.models import ConversationDB, MessageDB
-
-from app.services.knowledge.models import (
-    KnowledgeDocumentDB,
-    KnowledgeChunkDB,
-)
-
-from app.workshop.models import (
-    WorkOrderDB,
-    PartDB,
-    PartNumberDB,
-    PartWithdrawalDB,
-    ReconciliationDB,
-    StockReceiptDB,
-    CustomerDB,
-    MachineDB,
-    PartReturnDB,
-)
+from app.all_models import metadata
+from app.core.config import settings
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
 config = context.config
-
-from app.core.config import settings
 
 config.set_main_option(
     "sqlalchemy.url",
@@ -40,16 +22,8 @@ config.set_main_option(
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-# add your model's MetaData object here
-# for 'autogenerate' support
-# from myapp import mymodel
-# target_metadata = mymodel.Base.metadata
-from app.database import Base
-
-from app.tenants.db_models import TenantDB
-from app.security.models import UserDB
-
-target_metadata = Base.metadata
+# Every model's table, for 'alembic check' and autogenerate.
+target_metadata = metadata
 
 # other values from the config, defined by the needs of env.py,
 # can be acquired:

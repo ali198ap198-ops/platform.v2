@@ -11,7 +11,7 @@ import pytest
 from conftest import TestingSessionLocal
 
 from app.security.permissions import UserRole
-from app.workshop.jobs_service import billable_hours
+from app.workshop.work_order_service import billable_hours
 from app.workshop.models import PartDB, WorkOrderDB
 
 from test_workshop import act_as, create_tenant, create_user

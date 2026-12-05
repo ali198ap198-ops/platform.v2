@@ -41,9 +41,9 @@ class UserService:
             db.commit()
             db.refresh(user)
 
-        except IntegrityError:
+        except IntegrityError as error:
             db.rollback()
-            raise ValueError("Användaren kunde inte skapas. Kontrollera e-postadress och kundmiljö.")
+            raise ValueError("Användaren kunde inte skapas. Kontrollera e-postadress och kundmiljö.") from error
 
         return user
 
@@ -99,34 +99,15 @@ class UserService:
         db.refresh(user)
         return user
 
+    def list_users(self, db: Session) -> list[UserDB]:
+        return list(db.scalars(select(UserDB).order_by(UserDB.email)).all())
+
     def get_user_by_id(
         self,
         db: Session,
         user_id,
     ) -> UserDB | None:
         return db.get(UserDB, user_id)
-
-    def update_user_role(
-        self,
-        db: Session,
-        user: UserDB,
-        role: UserRole,
-    ) -> UserDB:
-        user.role = role.value
-        db.commit()
-        db.refresh(user)
-        return user
-
-    def update_user_status(
-        self,
-        db: Session,
-        user: UserDB,
-        is_active: bool,
-    ) -> UserDB:
-        user.is_active = is_active
-        db.commit()
-        db.refresh(user)
-        return user
 
 
 user_service = UserService()

@@ -1,7 +1,6 @@
-from app.database import Base, engine
-from app.tenants.db_models import TenantDB
-from app.security.models import UserDB
+from app.all_models import metadata
+from app.database import engine
 
-Base.metadata.create_all(bind=engine)
+metadata.create_all(bind=engine)
 
 print("Databastabeller skapade!")

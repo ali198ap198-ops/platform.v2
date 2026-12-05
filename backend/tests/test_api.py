@@ -46,13 +46,13 @@ def test_login_rejects_wrong_password(client):
 
     assert response.status_code == 401
 
-def test_admin_endpoint_rejects_unauthenticated_user(client):
-    response = client.get("/admin/test")
+def test_tenant_endpoint_rejects_unauthenticated_user(client):
+    response = client.get("/tenants")
 
     assert response.status_code == 401
 
 
-def test_technician_cannot_access_admin_endpoint(client):
+def test_technician_cannot_list_tenants(client):
     from app.security.dependencies import get_current_user
     from app.security.dependencies import CurrentUser
     from app.security.permissions import UserRole
@@ -63,12 +63,27 @@ def test_technician_cannot_access_admin_endpoint(client):
         tenant_id=None,
     )
 
-    response = client.get("/admin/test")
+    response = client.get("/tenants")
 
     assert response.status_code == 403
 
 
-def test_platform_admin_can_access_admin_endpoint(client):
+def test_customer_admin_cannot_create_tenant(client):
+    from app.security.dependencies import get_current_user, CurrentUser
+    from app.security.permissions import UserRole
+
+    client.app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+        user_id="test-customer-admin",
+        role=UserRole.CUSTOMER_ADMIN,
+        tenant_id="11111111-1111-1111-1111-111111111111",
+    )
+
+    response = client.post("/tenants", json={"name": "Annan", "slug": "annan"})
+
+    assert response.status_code == 403
+
+
+def test_platform_admin_can_create_and_read_tenant(client):
     from app.security.dependencies import get_current_user, CurrentUser
     from app.security.permissions import UserRole
 
@@ -78,40 +93,37 @@ def test_platform_admin_can_access_admin_endpoint(client):
         tenant_id=None,
     )
 
-    response = client.get("/admin/test")
+    created = client.post("/tenants", json={"name": "Verkstad", "slug": "verkstad"})
+    assert created.status_code == 200
+    tenant_id = created.json()["tenant"]["id"]
 
-    assert response.status_code == 200
-    assert response.json()["role"] == "platform_admin"
+    listed = client.get("/tenants")
+    assert [t["id"] for t in listed.json()] == [tenant_id]
 
-def test_customer_cannot_access_another_tenant(client):
-    from app.security.dependencies import get_current_user, CurrentUser
-    from app.security.permissions import UserRole
+    assert client.get(f"/tenants/{tenant_id}").json()["slug"] == "verkstad"
+    assert client.get(
+        "/tenants/00000000-0000-0000-0000-000000000000"
+    ).status_code == 404
+    assert client.get("/tenants/not-a-uuid").status_code == 422
 
-    client.app.dependency_overrides[get_current_user] = lambda: CurrentUser(
-        user_id="test-technician",
-        role=UserRole.TECHNICIAN,
-        tenant_id="customer-1",
+
+def test_removed_debug_endpoints_are_gone(client):
+    for path in ("/config", "/admin/test", "/customers/customer-1/test"):
+        assert client.get(path).status_code == 404
+
+
+def test_token_in_query_string_is_not_accepted(client):
+    login = client.post(
+        "/auth/login",
+        json={"email": "technician@example.com", "password": "TestPassword123!"},
     )
+    token = login.json()["access_token"]
 
-    response = client.get("/customers/customer-2/test")
+    assert client.get(f"/auth/me?token={token}").status_code == 401
+    assert client.get(
+        "/auth/me", headers={"Authorization": f"Bearer {token}"},
+    ).status_code == 200
 
-    assert response.status_code == 403
-
-
-def test_customer_can_access_own_tenant(client):
-    from app.security.dependencies import get_current_user, CurrentUser
-    from app.security.permissions import UserRole
-
-    client.app.dependency_overrides[get_current_user] = lambda: CurrentUser(
-        user_id="test-technician",
-        role=UserRole.TECHNICIAN,
-        tenant_id="customer-1",
-    )
-
-    response = client.get("/customers/customer-1/test")
-
-    assert response.status_code == 200
-    assert response.json()["user_id"] == "test-technician"
 
 def test_technician_cannot_create_users(client):
     from app.security.dependencies import get_current_user, CurrentUser
@@ -212,7 +224,7 @@ def test_customer_admin_user_is_always_created_in_own_tenant(
         })()
 
     monkeypatch.setattr(
-        "app.main.user_service.create_user",
+        "app.security.users_router.user_service.create_user",
         fake_create_user,
     )
 
@@ -283,7 +295,7 @@ def test_platform_admin_can_create_technician_with_valid_tenant(
         return FakeUser()
 
     monkeypatch.setattr(
-        "app.main.user_service.create_user",
+        "app.security.users_router.user_service.create_user",
         fake_create_user,
     )
 
@@ -338,7 +350,7 @@ def test_customer_admin_can_update_user_role(client, monkeypatch):
     )
 
     monkeypatch.setattr(
-        "app.main.user_service.get_user_by_id",
+        "app.security.users_router.user_service.get_user_by_id",
         lambda db, user_id: user,
     )
 
@@ -347,7 +359,7 @@ def test_customer_admin_can_update_user_role(client, monkeypatch):
         return user
 
     monkeypatch.setattr(
-        "app.main.user_service.update_user_role",
+        "app.security.users_router.user_service.update_user_role",
         fake_update_user_role,
     )
 
@@ -378,7 +390,7 @@ def test_customer_admin_cannot_update_user_in_another_tenant(
     )
 
     monkeypatch.setattr(
-        "app.main.user_service.get_user_by_id",
+        "app.security.users_router.user_service.get_user_by_id",
         lambda db, user_id: user,
     )
 
@@ -490,7 +502,7 @@ def test_list_conversations_is_scoped_to_current_user(
         return []
 
     monkeypatch.setattr(
-        "app.main.conversation_service.get_conversations",
+        "app.conversations.router.conversation_service.get_conversations",
         fake_get_conversations,
     )
 
@@ -538,12 +550,12 @@ def test_user_cannot_send_message_to_another_users_conversation(
         raise AssertionError("Ett meddelande ska inte sparas.")
 
     monkeypatch.setattr(
-        "app.main.conversation_service.get_conversation",
+        "app.conversations.router.conversation_service.get_conversation",
         fake_get_conversation,
     )
 
     monkeypatch.setattr(
-        "app.main.conversation_service.add_message",
+        "app.conversations.router.conversation_service.add_message",
         fake_add_message,
     )
 
@@ -597,7 +609,7 @@ def test_list_documents_passes_current_tenant(
         return []
 
     monkeypatch.setattr(
-        "app.main.document_service.list_documents",
+        "app.services.knowledge.router.document_service.list_documents",
         fake_list_documents,
     )
 
@@ -640,7 +652,7 @@ def test_reindex_cannot_access_another_tenants_document(
         )
 
     monkeypatch.setattr(
-        "app.main.document_service.reindex_document",
+        "app.services.knowledge.router.document_service.reindex_document",
         fake_reindex_document,
     )
 
@@ -691,7 +703,7 @@ def test_ai_chat_uses_rag_with_current_tenant(client, monkeypatch):
         return {"answer": "Testsvar", "sources": []}
 
     monkeypatch.setattr(
-        "app.main.rag_service.generate_answer",
+        "app.conversations.router.rag_service.generate_answer",
         fake_generate_answer,
     )
 
@@ -722,7 +734,7 @@ def test_ai_chat_rejects_user_without_tenant(client, monkeypatch):
         raise AssertionError("RAG ska inte anropas utan kundmiljö.")
 
     monkeypatch.setattr(
-        "app.main.rag_service.generate_answer",
+        "app.conversations.router.rag_service.generate_answer",
         fake_generate_answer,
     )
 
@@ -775,7 +787,7 @@ def test_ai_chat_returns_503_when_ai_fails(client, monkeypatch):
         raise RuntimeError("Ollama otillgänglig")
 
     monkeypatch.setattr(
-        "app.main.rag_service.generate_answer",
+        "app.conversations.router.rag_service.generate_answer",
         fake_generate_answer,
     )
 

@@ -1,7 +1,4 @@
 
-from unittest.mock import AsyncMock, patch
-
-
 def test_upload_requires_authentication(client):
     response = client.post(
         "/knowledge/documents",
@@ -197,6 +194,8 @@ async def test_reindex_document_rejects_other_tenant(db_session):
             document.id,
             tenant_b.id,
         )
+
+    assert exc.value.status_code == 404
 
 
 @pytest.mark.asyncio

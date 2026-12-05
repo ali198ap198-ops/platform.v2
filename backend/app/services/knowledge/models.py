@@ -2,10 +2,9 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, ForeignKey, String, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
-from sqlalchemy import DateTime, ForeignKey, String, Text, JSON
+from sqlalchemy import JSON, DateTime, ForeignKey, String, Text
 
 from app.database import Base
 

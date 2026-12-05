@@ -1,4 +1,5 @@
-from app.security.dependencies import get_current_user
+import pytest
+
 from app.security.auth import create_access_token, verify_access_token
 
 from uuid import uuid4
@@ -6,10 +7,7 @@ from unittest.mock import MagicMock
 
 from fastapi import HTTPException
 
-from app.security.dependencies import (
-    get_current_user,
-    oauth2_scheme,
-)
+from app.security.dependencies import user_from_token
 from app.security.permissions import UserRole
 
 
@@ -40,10 +38,7 @@ def test_get_current_user_returns_database_user():
     fake_db = MagicMock()
     fake_db.scalar.return_value = fake_user
 
-    result = get_current_user(
-        token=token,
-        db=fake_db,
-    )
+    result = user_from_token(token, fake_db)
 
     assert result.user_id == str(user_id)
     assert result.role == UserRole.TECHNICIAN
@@ -63,11 +58,10 @@ def test_inactive_user_is_rejected():
     fake_db = MagicMock()
     fake_db.scalar.return_value = fake_user
 
-    try:
-        get_current_user(token=token, db=fake_db)
-        assert False, "Inaktiv användare borde nekas."
-    except HTTPException as error:
-        assert error.status_code == 401
+    with pytest.raises(HTTPException) as error:
+        user_from_token(token, fake_db)
+
+    assert error.value.status_code == 401
 
 
 def test_invalid_user_role_is_rejected():
@@ -83,8 +77,7 @@ def test_invalid_user_role_is_rejected():
     fake_db = MagicMock()
     fake_db.scalar.return_value = fake_user
 
-    try:
-        get_current_user(token=token, db=fake_db)
-        assert False, "Ogiltig användarroll borde nekas."
-    except HTTPException as error:
-        assert error.status_code == 401
+    with pytest.raises(HTTPException) as error:
+        user_from_token(token, fake_db)
+
+    assert error.value.status_code == 401

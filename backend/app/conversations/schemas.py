@@ -35,3 +35,11 @@ class ConversationResponse(BaseModel):
     messages: list[MessageResponse] = []
 
     model_config = {"from_attributes": True}
+
+class AIChatRequest(BaseModel):
+    prompt: str = Field(default="", max_length=10000)
+
+
+class AIChatResponse(BaseModel):
+    answer: str
+    model: str

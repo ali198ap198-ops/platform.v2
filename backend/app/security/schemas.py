@@ -41,10 +41,3 @@ class UserRoleUpdateRequest(BaseModel):
 class UserStatusUpdateRequest(BaseModel):
     is_active: bool
 
-
-class UserRoleUpdateRequest(BaseModel):
-    role: UserRole
-
-
-class UserStatusUpdateRequest(BaseModel):
-    is_active: bool

@@ -1,0 +1,13 @@
+# Linting for the backend. Run: ruff check .
+target-version = "py313"
+extend-exclude = ["migrations/versions"]
+
+[lint]
+# Pyflakes, syntax errors and bugbear.
+select = ["F", "E9", "B"]
+# Depends(), File() and Header() in default arguments is FastAPI's API.
+ignore = ["B008"]
+
+[lint.per-file-ignores]
+# Fixtures imported from another test module are redefined as parameters.
+"tests/*" = ["F811"]

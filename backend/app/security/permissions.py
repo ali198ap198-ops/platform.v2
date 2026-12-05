@@ -59,16 +59,3 @@ def has_permission(
 ) -> bool:
     return permission in ROLE_PERMISSIONS.get(role, set())
 
-
-def can_access_tenant(
-    role: UserRole,
-    user_tenant_id: str | None,
-    requested_tenant_id: str,
-) -> bool:
-    if role == UserRole.PLATFORM_ADMIN:
-        return True
-
-    return (
-        user_tenant_id is not None
-        and user_tenant_id == requested_tenant_id
-    )
