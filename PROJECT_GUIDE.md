@@ -397,6 +397,18 @@ after login) and gets the error above.
   code or search), work text with autosave and dictation, "Klar". For the
   office it adds the assignee, the invoice basis and its actions.
 - Pure helpers in `jobLogic.ts`, tested in `tests/jobs.test.ts`.
+- Loading data, the same in every page (lint enforces most of it):
+  - `apiRequest` is defined outside `App`, so its identity never changes
+    and an effect can depend on it.
+  - A page's first load runs inside its effect, with a `cancelled` flag
+    set in the cleanup, so a late answer for a page that was left is
+    ignored. State is set only in the promise callbacks, never directly
+    in the effect body.
+  - Loads after a user action (a save, the refresh button, opening the
+    documents or users page) run from the event handler.
+  - A parent callback used inside an effect is wrapped in
+    `useEffectEvent`, so the effect does not restart when the parent
+    renders.
 
 ### Workshop frontend (`frontend/src/workshop/`)
 
@@ -581,12 +593,12 @@ Frontend:
 cd frontend && npm run lint && npm test && npm run build
 ```
 
-Baseline on 2026-12-05 (branch `feat/artikelregister`):
+Baseline on 2026-12-05 (branch `chore/lint-noll`):
 
 - Backend: ruff passes; 516 tests pass with `-m "not ollama"`.
-- Frontend: type check and build pass. Lint passes with 14 warnings about
-  effects in `App.tsx` and `src/jobs/` (the frontend split will remove
-  them). All 136 tests pass (logic tests for sessions, roles and the
+- Frontend: type check and build pass. Lint has no warnings, and
+  `npm run lint` (`oxlint --deny-warnings`) fails on any warning, locally
+  and in CI. All 136 tests pass (logic tests for sessions, roles and the
   permission table, the audit log texts, part search, quantities,
   barcodes and the part form, user labels, the overview, receipts, review
   confirmation and the job flow).
@@ -602,7 +614,7 @@ on pushes to `main`:
      `alembic upgrade head` again;
   3. `alembic check`;
   4. `pytest -m "not ollama"` (warnings fail the run).
-- **Frontend**, on Node 22: `npm ci`, lint, test and build.
+- **Frontend**, on Node 22: `npm ci`, lint (any warning fails the run), test and build.
 - **Docker stack**, with `SITE_DOMAIN=localhost` (Caddy's own
   certificate): builds both images, starts the stack, runs
   `deploy/smoke-test.sh` with a new tenant and login through HTTPS, makes a
