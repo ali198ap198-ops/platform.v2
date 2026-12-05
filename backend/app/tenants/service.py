@@ -49,12 +49,12 @@ class TenantService:
         try:
             db.commit()
             db.refresh(tenant)
-        except IntegrityError:
+        except IntegrityError as error:
             db.rollback()
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Kundmiljön finns redan.",
-            )
+            ) from error
 
         return Tenant(
             id=tenant.id,
@@ -67,15 +67,10 @@ class TenantService:
     def get_tenant(
         self,
         db: Session,
-        tenant_id: str,
+        tenant_id: UUID,
     ) -> Tenant | None:
 
-        try:
-            tenant_uuid = UUID(tenant_id)
-        except ValueError:
-            return None
-
-        tenant = db.get(TenantDB, tenant_uuid)
+        tenant = db.get(TenantDB, tenant_id)
 
         if tenant is None:
             return None
@@ -91,7 +86,7 @@ class TenantService:
     def list_tenants(self, db: Session) -> list[Tenant]:
 
         tenants = db.scalars(
-            select(TenantDB)
+            select(TenantDB).order_by(TenantDB.name)
         ).all()
 
         return [

@@ -20,7 +20,11 @@ from app.workshop.models import (
     StockReceiptDB,
     WorkOrderDB,
 )
-from app.workshop.service import workshop_service
+from app.workshop.parts_service import parts_service
+from app.workshop.reconciliation_service import reconciliation_service
+from app.workshop.registry_service import registry_service
+from app.workshop.stock_service import stock_service
+from app.workshop.work_order_service import work_order_service
 
 
 # -------------------------
@@ -97,7 +101,7 @@ def test_duplicate_article_number_returns_409(db_session):
     create_part(db_session, tenant.id, article_number="A-1")
 
     with pytest.raises(HTTPException) as error:
-        workshop_service.create_part(
+        parts_service.create_part(
             db=db_session,
             tenant_id=tenant.id,
             data=schemas.PartCreate(article_number="A-1", name="Dup"),
@@ -111,7 +115,7 @@ def test_same_article_number_allowed_in_other_tenant(db_session):
     tenant_b = create_tenant(db_session, "B")
     create_part(db_session, tenant_a.id, article_number="A-1")
 
-    part = workshop_service.create_part(
+    part = parts_service.create_part(
         db=db_session,
         tenant_id=tenant_b.id,
         data=schemas.PartCreate(article_number="A-1", name="Other"),
@@ -130,7 +134,7 @@ def test_concurrent_duplicate_part_insert_returns_409_and_rolls_back(
     monkeypatch.setattr(db_session, "scalar", lambda *args, **kwargs: None)
 
     with pytest.raises(HTTPException) as error:
-        workshop_service.create_part(
+        parts_service.create_part(
             db=db_session,
             tenant_id=tenant.id,
             data=schemas.PartCreate(article_number="A-1", name="Dup"),
@@ -157,7 +161,7 @@ def test_concurrent_duplicate_work_order_insert_returns_409(
     monkeypatch.setattr(db_session, "scalar", lambda *args, **kwargs: None)
 
     with pytest.raises(HTTPException) as error:
-        workshop_service.create_work_order(
+        work_order_service.create_work_order(
             db=db_session,
             tenant_id=tenant.id,
             data=schemas.WorkOrderCreate(order_number="WO-1"),
@@ -177,7 +181,7 @@ def test_withdrawal_decreases_stock(db_session):
     part = create_part(db_session, tenant.id, stock=5)
     work_order = create_work_order(db_session, tenant.id)
 
-    withdrawal = workshop_service.create_withdrawal(
+    withdrawal = stock_service.create_withdrawal(
         db=db_session,
         tenant_id=tenant.id,
         user_id=user.id,
@@ -199,7 +203,7 @@ def test_withdrawal_beyond_stock_is_registered_and_flags_part_for_count(db_sessi
     part = create_part(db_session, tenant.id, stock=1)
     work_order = create_work_order(db_session, tenant.id)
 
-    withdrawal = workshop_service.create_withdrawal(
+    withdrawal = stock_service.create_withdrawal(
         db=db_session,
         tenant_id=tenant.id,
         user_id=user.id,
@@ -218,15 +222,15 @@ def test_approved_count_clears_needs_count(db_session):
     user = create_user(db_session, tenant.id)
     part = create_part(db_session, tenant.id, stock=0)
     work_order = create_work_order(db_session, tenant.id)
-    workshop_service.create_withdrawal(
+    stock_service.create_withdrawal(
         db=db_session, tenant_id=tenant.id, user_id=user.id,
         data=withdrawal_data(part, work_order, quantity=1),
     )
-    reconciliation = workshop_service.create_reconciliation(
+    reconciliation = reconciliation_service.create_reconciliation(
         db=db_session, tenant_id=tenant.id, user_id=user.id,
         data=schemas.ReconciliationCreate(part_id=part.id, actual_quantity=4),
     )
-    workshop_service.review_reconciliation(
+    reconciliation_service.review_reconciliation(
         db=db_session, tenant_id=tenant.id, reconciliation_id=reconciliation.id,
         reviewer_id=user.id, decision="approved",
     )
@@ -245,7 +249,7 @@ def test_withdrawal_rejects_part_from_other_tenant(db_session):
     work_order_b = create_work_order(db_session, tenant_b.id)
 
     with pytest.raises(HTTPException) as error:
-        workshop_service.create_withdrawal(
+        stock_service.create_withdrawal(
             db=db_session,
             tenant_id=tenant_b.id,
             user_id=user_b.id,
@@ -264,7 +268,7 @@ def test_withdrawal_rejects_work_order_from_other_tenant(db_session):
     work_order_a = create_work_order(db_session, tenant_a.id)
 
     with pytest.raises(HTTPException) as error:
-        workshop_service.create_withdrawal(
+        stock_service.create_withdrawal(
             db=db_session,
             tenant_id=tenant_b.id,
             user_id=user_b.id,
@@ -351,7 +355,7 @@ def test_withdrawal_waits_for_row_lock_and_rereads_stock(db_session):
     def withdraw():
         with TestingSessionLocal() as db:
             try:
-                workshop_service.create_withdrawal(
+                stock_service.create_withdrawal(
                     db=db,
                     tenant_id=tenant_id,
                     user_id=user_id,
@@ -405,7 +409,7 @@ def test_concurrent_withdrawals_never_take_stock_below_zero(db_session):
         with TestingSessionLocal() as db:
             barrier.wait()
             try:
-                workshop_service.create_withdrawal(
+                stock_service.create_withdrawal(
                     db=db,
                     tenant_id=tenant_id,
                     user_id=user_id,
@@ -445,7 +449,7 @@ def create_pending_reconciliation(db, tenant_id, part, actual, user_id=None):
     if user_id is None:
         user_id = create_user(db, tenant_id, role="customer_admin").id
 
-    return workshop_service.create_reconciliation(
+    return reconciliation_service.create_reconciliation(
         db=db,
         tenant_id=tenant_id,
         user_id=user_id,
@@ -479,7 +483,7 @@ def test_approving_reconciliation_sets_stock_and_records_reviewer(db_session):
         db_session, tenant.id, part, actual=7,
     )
 
-    reviewed = workshop_service.review_reconciliation(
+    reviewed = reconciliation_service.review_reconciliation(
         db=db_session,
         tenant_id=tenant.id,
         reconciliation_id=reconciliation.id,
@@ -503,7 +507,7 @@ def test_rejecting_reconciliation_leaves_stock_unchanged(db_session):
         db_session, tenant.id, part, actual=7,
     )
 
-    reviewed = workshop_service.review_reconciliation(
+    reviewed = reconciliation_service.review_reconciliation(
         db=db_session,
         tenant_id=tenant.id,
         reconciliation_id=reconciliation.id,
@@ -542,7 +546,7 @@ def test_review_keeps_creator_and_records_reviewer_separately(
         db_session, tenant.id, part, actual=7, user_id=counter.id,
     )
 
-    reviewed = workshop_service.review_reconciliation(
+    reviewed = reconciliation_service.review_reconciliation(
         db=db_session,
         tenant_id=tenant.id,
         reconciliation_id=reconciliation.id,
@@ -575,7 +579,7 @@ def test_legacy_reconciliation_without_creator_can_be_reviewed(db_session):
     part = create_part(db_session, tenant.id, stock=10)
     legacy = create_legacy_reconciliation(db_session, tenant.id, part, 7)
 
-    reviewed = workshop_service.review_reconciliation(
+    reviewed = reconciliation_service.review_reconciliation(
         db=db_session,
         tenant_id=tenant.id,
         reconciliation_id=legacy.id,
@@ -597,7 +601,7 @@ def test_reconciliation_cannot_be_reviewed_twice(db_session):
         db_session, tenant.id, part, actual=7,
     )
 
-    workshop_service.review_reconciliation(
+    reconciliation_service.review_reconciliation(
         db=db_session,
         tenant_id=tenant.id,
         reconciliation_id=reconciliation.id,
@@ -606,7 +610,7 @@ def test_reconciliation_cannot_be_reviewed_twice(db_session):
     )
 
     with pytest.raises(HTTPException) as error:
-        workshop_service.review_reconciliation(
+        reconciliation_service.review_reconciliation(
             db=db_session,
             tenant_id=tenant.id,
             reconciliation_id=reconciliation.id,
@@ -628,7 +632,7 @@ def test_stale_reconciliation_cannot_be_approved(db_session):
     )
 
     # Stock changes after the count was recorded.
-    workshop_service.create_withdrawal(
+    stock_service.create_withdrawal(
         db=db_session,
         tenant_id=tenant.id,
         user_id=admin.id,
@@ -636,7 +640,7 @@ def test_stale_reconciliation_cannot_be_approved(db_session):
     )
 
     with pytest.raises(HTTPException) as error:
-        workshop_service.review_reconciliation(
+        reconciliation_service.review_reconciliation(
             db=db_session,
             tenant_id=tenant.id,
             reconciliation_id=reconciliation.id,
@@ -663,7 +667,7 @@ def test_reconciliation_from_other_tenant_cannot_be_reviewed(db_session):
     )
 
     with pytest.raises(HTTPException) as error:
-        workshop_service.review_reconciliation(
+        reconciliation_service.review_reconciliation(
             db=db_session,
             tenant_id=tenant_b.id,
             reconciliation_id=reconciliation_a.id,
@@ -693,8 +697,8 @@ def test_reconciliation_list_is_scoped_to_tenant(db_session):
         db_session, tenant_a.id, create_part(db_session, tenant_a.id), actual=1,
     )
 
-    assert workshop_service.get_reconciliations(db_session, tenant_b.id) == []
-    assert len(workshop_service.get_reconciliations(db_session, tenant_a.id)) == 1
+    assert reconciliation_service.get_reconciliations(db_session, tenant_b.id) == []
+    assert len(reconciliation_service.get_reconciliations(db_session, tenant_a.id)) == 1
 
 
 def test_reconciliation_waits_for_inflight_withdrawal(db_session):
@@ -716,7 +720,7 @@ def test_reconciliation_waits_for_inflight_withdrawal(db_session):
 
     def reconcile():
         with TestingSessionLocal() as db:
-            reconciliation = workshop_service.create_reconciliation(
+            reconciliation = reconciliation_service.create_reconciliation(
                 db=db,
                 tenant_id=tenant_id,
                 user_id=admin_id,
@@ -743,7 +747,7 @@ def test_reconciliation_waits_for_inflight_withdrawal(db_session):
 
     # The count is consistent with stock, so approval is not stale.
     with TestingSessionLocal() as db:
-        reviewed = workshop_service.review_reconciliation(
+        reviewed = reconciliation_service.review_reconciliation(
             db=db,
             tenant_id=tenant_id,
             reconciliation_id=outcome["id"],
@@ -759,7 +763,7 @@ def test_withdrawal_waits_until_reconciliation_is_committed(
     db_session, monkeypatch,
 ):
     """The reconciliation keeps the part locked until it has committed."""
-    import app.workshop.service as service_module
+    import app.workshop.reconciliation_service as service_module
 
     tenant = create_tenant(db_session)
     user = create_user(db_session, tenant.id)
@@ -768,7 +772,7 @@ def test_withdrawal_waits_until_reconciliation_is_committed(
     tenant_id, part_id = tenant.id, part.id
     user_id, work_order_id = user.id, work_order.id
 
-    real_commit = service_module._commit
+    real_commit = service_module.commit
     about_to_commit = threading.Event()
     release = threading.Event()
 
@@ -779,13 +783,13 @@ def test_withdrawal_waits_until_reconciliation_is_committed(
             assert release.wait(timeout=10)
         return real_commit(db, *args, **kwargs)
 
-    monkeypatch.setattr(service_module, "_commit", paused_commit)
+    monkeypatch.setattr(service_module, "commit", paused_commit)
 
     outcome = {}
 
     def reconcile():
         with TestingSessionLocal() as db:
-            reconciliation = workshop_service.create_reconciliation(
+            reconciliation = reconciliation_service.create_reconciliation(
                 db=db,
                 tenant_id=tenant_id,
                 user_id=user_id,
@@ -798,7 +802,7 @@ def test_withdrawal_waits_until_reconciliation_is_committed(
 
     def withdraw():
         with TestingSessionLocal() as db:
-            workshop_service.create_withdrawal(
+            stock_service.create_withdrawal(
                 db=db,
                 tenant_id=tenant_id,
                 user_id=user_id,
@@ -1107,7 +1111,7 @@ def test_user_without_tenant_is_denied(client):
 def identities(db, tenant_id):
     return {
         row.id: row.email
-        for row in workshop_service.get_user_identities(db=db, tenant_id=tenant_id)
+        for row in registry_service.get_user_identities(db=db, tenant_id=tenant_id)
     }
 
 
@@ -1126,26 +1130,26 @@ def test_user_identities_include_only_users_referenced_in_records(db_session):
     bystander = create_user(db_session, tenant.id, role="viewer")
 
     # Part number history: created_by on the primary number.
-    part = workshop_service.create_part(
+    part = parts_service.create_part(
         db=db_session,
         tenant_id=tenant.id,
         data=schemas.PartCreate(article_number="ID-1", name="Filter", initial_stock=5),
         created_by=admin.id,
     )
     work_order = create_work_order(db_session, tenant.id)
-    workshop_service.create_withdrawal(
+    stock_service.create_withdrawal(
         db=db_session,
         tenant_id=tenant.id,
         user_id=technician.id,
         data=withdrawal_data(part, work_order),
     )
-    reconciliation = workshop_service.create_reconciliation(
+    reconciliation = reconciliation_service.create_reconciliation(
         db=db_session,
         tenant_id=tenant.id,
         user_id=admin.id,
         data=schemas.ReconciliationCreate(part_id=part.id, actual_quantity=4),
     )
-    workshop_service.review_reconciliation(
+    reconciliation_service.review_reconciliation(
         db=db_session,
         tenant_id=tenant.id,
         reconciliation_id=reconciliation.id,
@@ -1167,20 +1171,20 @@ def test_user_identities_include_retired_by(db_session):
     tenant = create_tenant(db_session)
     creator = create_user(db_session, tenant.id, role="customer_admin")
     retirer = create_user(db_session, tenant.id, role="customer_admin")
-    part = workshop_service.create_part(
+    part = parts_service.create_part(
         db=db_session,
         tenant_id=tenant.id,
         data=schemas.PartCreate(article_number="RB-1", name="Filter"),
         created_by=creator.id,
     )
-    alias = workshop_service.add_alias(
+    alias = parts_service.add_alias(
         db=db_session,
         tenant_id=tenant.id,
         part_id=part.id,
         user_id=creator.id,
         data=schemas.PartAliasCreate(number="RB-1-ALIAS"),
     )
-    workshop_service.retire_alias(
+    parts_service.retire_alias(
         db=db_session,
         tenant_id=tenant.id,
         part_id=part.id,
@@ -1256,7 +1260,7 @@ def test_user_identities_are_isolated_per_tenant(db_session):
     for tenant, user in ((tenant_a, user_a), (tenant_b, user_b)):
         part = create_part(db_session, tenant.id)
         work_order = create_work_order(db_session, tenant.id)
-        workshop_service.create_withdrawal(
+        stock_service.create_withdrawal(
             db=db_session,
             tenant_id=tenant.id,
             user_id=user.id,
@@ -1296,7 +1300,7 @@ def test_user_identities_endpoint_returns_only_id_and_email(client, workshop_ten
     with TestingSessionLocal() as db:
         part = create_part(db, tenant_id)
         work_order = create_work_order(db, tenant_id)
-        workshop_service.create_withdrawal(
+        stock_service.create_withdrawal(
             db=db,
             tenant_id=tenant_id,
             user_id=technician_id,
@@ -1332,7 +1336,7 @@ def test_receipt_increases_stock_and_records_who_and_when(db_session):
     admin = create_user(db_session, tenant.id, role="customer_admin")
     part = create_part(db_session, tenant.id, stock=3)
 
-    receipt, created = workshop_service.create_receipt(
+    receipt, created = stock_service.create_receipt(
         db=db_session,
         tenant_id=tenant.id,
         user_id=admin.id,
@@ -1384,7 +1388,7 @@ def test_receipt_for_other_tenants_part_is_rejected(db_session):
     part_a = create_part(db_session, tenant_a.id, stock=3)
 
     with pytest.raises(HTTPException) as error:
-        workshop_service.create_receipt(
+        stock_service.create_receipt(
             db=db_session,
             tenant_id=tenant_b.id,
             user_id=admin_b.id,
@@ -1401,7 +1405,7 @@ def test_receipt_list_is_scoped_to_tenant(db_session):
     tenant_b = create_tenant(db_session, "B")
     admin_a = create_user(db_session, tenant_a.id, role="customer_admin")
     part_a = create_part(db_session, tenant_a.id)
-    workshop_service.create_receipt(
+    stock_service.create_receipt(
         db=db_session,
         tenant_id=tenant_a.id,
         user_id=admin_a.id,
@@ -1409,8 +1413,8 @@ def test_receipt_list_is_scoped_to_tenant(db_session):
         data=receipt_data(part_a),
     )
 
-    assert len(workshop_service.get_receipts(db_session, tenant_a.id)) == 1
-    assert workshop_service.get_receipts(db_session, tenant_b.id) == []
+    assert len(stock_service.get_receipts(db_session, tenant_a.id)) == 1
+    assert stock_service.get_receipts(db_session, tenant_b.id) == []
 
 
 def test_receipt_that_would_overflow_stock_is_rejected(db_session):
@@ -1419,7 +1423,7 @@ def test_receipt_that_would_overflow_stock_is_rejected(db_session):
     part = create_part(db_session, tenant.id, stock=schemas.MAX_QUANTITY - 1)
 
     with pytest.raises(HTTPException) as error:
-        workshop_service.create_receipt(
+        stock_service.create_receipt(
             db=db_session,
             tenant_id=tenant.id,
             user_id=admin.id,
@@ -1429,7 +1433,7 @@ def test_receipt_that_would_overflow_stock_is_rejected(db_session):
 
     assert error.value.status_code == 409
     assert stock_of(part.id) == schemas.MAX_QUANTITY - 1
-    assert workshop_service.get_receipts(db_session, tenant.id) == []
+    assert stock_service.get_receipts(db_session, tenant.id) == []
 
 
 def test_database_rejects_invalid_receipt_rows(db_session):
@@ -1485,7 +1489,7 @@ def test_receipt_makes_pending_reconciliation_stale(db_session):
     reconciliation = create_pending_reconciliation(
         db_session, tenant.id, part, actual=9, user_id=admin.id,
     )
-    workshop_service.create_receipt(
+    stock_service.create_receipt(
         db=db_session,
         tenant_id=tenant.id,
         user_id=admin.id,
@@ -1494,7 +1498,7 @@ def test_receipt_makes_pending_reconciliation_stale(db_session):
     )
 
     with pytest.raises(HTTPException) as error:
-        workshop_service.review_reconciliation(
+        reconciliation_service.review_reconciliation(
             db=db_session,
             tenant_id=tenant.id,
             reconciliation_id=reconciliation.id,
@@ -1523,7 +1527,7 @@ def test_receipt_waits_for_inflight_withdrawal(db_session):
 
     def receive():
         with TestingSessionLocal() as db:
-            workshop_service.create_receipt(
+            stock_service.create_receipt(
                 db=db,
                 tenant_id=tenant_id,
                 user_id=admin_id,
@@ -1549,7 +1553,7 @@ def test_user_identities_include_receipt_user(db_session):
     tenant = create_tenant(db_session)
     receiver = create_user(db_session, tenant.id, role="customer_admin")
     part = create_part(db_session, tenant.id)
-    workshop_service.create_receipt(
+    stock_service.create_receipt(
         db=db_session,
         tenant_id=tenant.id,
         user_id=receiver.id,
@@ -1653,7 +1657,7 @@ def test_invalid_receipt_via_api_returns_422(client, workshop_tenant, body):
 
 def receipt_count(tenant_id):
     with TestingSessionLocal() as db:
-        return len(workshop_service.get_receipts(db, tenant_id))
+        return len(stock_service.get_receipts(db, tenant_id))
 
 
 def admin_with_part(client, workshop_tenant, stock=2):
@@ -1699,7 +1703,7 @@ def test_concurrent_identical_receipts_register_once(db_session):
     def receive():
         with TestingSessionLocal() as db:
             barrier.wait()
-            receipt, created = workshop_service.create_receipt(
+            receipt, created = stock_service.create_receipt(
                 db=db,
                 tenant_id=tenant_id,
                 user_id=admin_id,
@@ -1740,7 +1744,7 @@ def test_concurrent_key_reuse_for_other_parts_is_caught_by_constraint(
         with TestingSessionLocal() as db:
             barrier.wait()
             try:
-                workshop_service.create_receipt(
+                stock_service.create_receipt(
                     db=db,
                     tenant_id=tenant_id,
                     user_id=admin_id,
@@ -1964,13 +1968,13 @@ def test_key_race_resolved_by_unique_constraint(
 ):
     """Deterministically take the path where the pre-check misses a receipt
     committed concurrently and the insert hits the unique constraint."""
-    import app.workshop.service as service_module
+    import app.workshop.stock_service as service_module
 
     tenant = create_tenant(db_session)
     admin = create_user(db_session, tenant.id, role="customer_admin")
     part = create_part(db_session, tenant.id, stock=10)
     key = uuid.uuid4()
-    original, _ = workshop_service.create_receipt(
+    original, _ = stock_service.create_receipt(
         db=db_session,
         tenant_id=tenant.id,
         user_id=admin.id,
@@ -1989,7 +1993,7 @@ def test_key_race_resolved_by_unique_constraint(
     request = receipt_data(part, quantity=5 if same_content else 6)
 
     if same_content:
-        receipt, created = workshop_service.create_receipt(
+        receipt, created = stock_service.create_receipt(
             db=db_session,
             tenant_id=tenant.id,
             user_id=admin.id,
@@ -2000,7 +2004,7 @@ def test_key_race_resolved_by_unique_constraint(
         assert receipt.id == original.id
     else:
         with pytest.raises(HTTPException) as error:
-            workshop_service.create_receipt(
+            stock_service.create_receipt(
                 db=db_session,
                 tenant_id=tenant.id,
                 user_id=admin.id,

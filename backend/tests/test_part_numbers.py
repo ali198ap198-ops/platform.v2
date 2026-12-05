@@ -26,8 +26,10 @@ from app.security.permissions import UserRole
 from app.workshop import schemas
 from app.workshop.models import PartDB, PartNumberDB, PartWithdrawalDB
 from app.workshop import part_number_rules as rules
-from app.workshop import service as service_module
-from app.workshop.service import CONCURRENT_CHANGE, workshop_service
+from app.workshop import parts_service as service_module
+from app.workshop.common import CONCURRENT_CHANGE
+from app.workshop.parts_service import parts_service
+from app.workshop.stock_service import stock_service
 
 
 # -------------------------
@@ -35,7 +37,7 @@ from app.workshop.service import CONCURRENT_CHANGE, workshop_service
 # -------------------------
 
 def new_part(db, tenant_id, number, user_id=None, stock=10):
-    return workshop_service.create_part(
+    return parts_service.create_part(
         db=db,
         tenant_id=tenant_id,
         data=schemas.PartCreate(
@@ -46,7 +48,7 @@ def new_part(db, tenant_id, number, user_id=None, stock=10):
 
 
 def add_alias(db, tenant_id, part_id, user_id, number):
-    return workshop_service.add_alias(
+    return parts_service.add_alias(
         db=db,
         tenant_id=tenant_id,
         part_id=part_id,
@@ -56,7 +58,7 @@ def add_alias(db, tenant_id, part_id, user_id, number):
 
 
 def change_primary(db, tenant_id, part_id, user_id, number, keep=True):
-    return workshop_service.change_primary_number(
+    return parts_service.change_primary_number(
         db=db,
         tenant_id=tenant_id,
         part_id=part_id,
@@ -191,7 +193,7 @@ def test_alias_is_listed_with_part(setup):
 
     assert alias.kind == "alias"
     assert alias.created_by == admin_id
-    parts = workshop_service.get_parts(db=db, tenant_id=tenant_id)
+    parts = parts_service.get_parts(db=db, tenant_id=tenant_id)
     response = schemas.PartResponse.model_validate(parts[0])
     assert response.article_number == "A-1"
     assert response.aliases == ["SUP-99"]
@@ -220,7 +222,7 @@ def test_active_alias_is_not_moved_until_retired(setup):
     expect_409(add_alias, db, tenant_id, part_b.id, admin_id, "SHARED")
     expect_409(change_primary, db, tenant_id, part_b.id, admin_id, "SHARED")
 
-    workshop_service.retire_alias(
+    parts_service.retire_alias(
         db=db, tenant_id=tenant_id, part_id=part_a.id,
         number_id=alias.id, user_id=admin_id,
     )
@@ -238,7 +240,7 @@ def test_retire_alias_records_who_and_when(setup):
     part = new_part(db, tenant_id, "A-1")
     alias = add_alias(db, tenant_id, part.id, admin_id, "X")
 
-    retired = workshop_service.retire_alias(
+    retired = parts_service.retire_alias(
         db=db, tenant_id=tenant_id, part_id=part.id,
         number_id=alias.id, user_id=admin_id,
     )
@@ -248,7 +250,7 @@ def test_retire_alias_records_who_and_when(setup):
     assert retired.number == "X"
 
     response = schemas.PartResponse.model_validate(
-        workshop_service.get_parts(db=db, tenant_id=tenant_id)[0]
+        parts_service.get_parts(db=db, tenant_id=tenant_id)[0]
     )
     assert response.aliases == []
     assert [(r.number, r.retired_at) for r in response.retired_numbers] == [
@@ -264,7 +266,7 @@ def test_primary_number_cannot_be_retired(setup):
     )
 
     expect_409(
-        workshop_service.retire_alias,
+        parts_service.retire_alias,
         db=db, tenant_id=tenant_id, part_id=part.id,
         number_id=primary_id, user_id=admin_id,
     )
@@ -279,10 +281,10 @@ def test_alias_cannot_be_retired_twice(setup):
         db=db, tenant_id=tenant_id, part_id=part.id,
         number_id=alias.id, user_id=admin_id,
     )
-    first = workshop_service.retire_alias(**kwargs)
+    first = parts_service.retire_alias(**kwargs)
     retired_at = first.retired_at
 
-    expect_409(workshop_service.retire_alias, **kwargs)
+    expect_409(parts_service.retire_alias, **kwargs)
 
     with TestingSessionLocal() as other:
         assert other.get(PartNumberDB, alias.id).retired_at == retired_at
@@ -295,7 +297,7 @@ def test_retire_requires_number_to_belong_to_the_part(setup):
     alias = add_alias(db, tenant_id, part_a.id, admin_id, "X")
 
     with pytest.raises(HTTPException) as error:
-        workshop_service.retire_alias(
+        parts_service.retire_alias(
             db=db, tenant_id=tenant_id, part_id=part_b.id,
             number_id=alias.id, user_id=admin_id,
         )
@@ -312,7 +314,7 @@ def test_change_primary_keeps_old_number_as_alias_by_default(setup):
     db, tenant_id, admin_id = setup
     part = new_part(db, tenant_id, "OLD-1")
 
-    updated = workshop_service.change_primary_number(
+    updated = parts_service.change_primary_number(
         db=db, tenant_id=tenant_id, part_id=part.id, user_id=admin_id,
         data=schemas.PrimaryNumberChange(number="NEW-1"),
     )
@@ -416,7 +418,7 @@ def test_history_rows_are_never_deleted_or_rewritten(setup):
     change_primary(db, tenant_id, part.id, admin_id, "n-2")
     change_primary(db, tenant_id, part.id, admin_id, "ALIAS-1", keep=False)
 
-    rows = workshop_service.get_part_numbers(
+    rows = parts_service.get_part_numbers(
         db=db, tenant_id=tenant_id, part_id=part.id,
     )
 
@@ -437,7 +439,7 @@ def test_withdrawals_keep_their_part_after_number_change(setup):
     db, tenant_id, admin_id = setup
     part = new_part(db, tenant_id, "OLD-1", stock=10)
     work_order = create_work_order(db, tenant_id)
-    withdrawal = workshop_service.create_withdrawal(
+    withdrawal = stock_service.create_withdrawal(
         db=db, tenant_id=tenant_id, user_id=admin_id,
         data=withdrawal_data(part, work_order, quantity=3),
     )
@@ -477,12 +479,12 @@ def test_other_tenants_part_numbers_are_not_reachable(setup):
     alias = add_alias(db, tenant_a, part_a.id, admin_a, "X")
 
     calls = [
-        lambda: workshop_service.get_part_numbers(
+        lambda: parts_service.get_part_numbers(
             db=db, tenant_id=tenant_b, part_id=part_a.id,
         ),
         lambda: add_alias(db, tenant_b, part_a.id, admin_b, "Y"),
         lambda: change_primary(db, tenant_b, part_a.id, admin_b, "Y"),
-        lambda: workshop_service.retire_alias(
+        lambda: parts_service.retire_alias(
             db=db, tenant_id=tenant_b, part_id=part_a.id,
             number_id=alias.id, user_id=admin_b,
         ),
@@ -1043,7 +1045,7 @@ def test_other_operational_errors_are_not_masked(setup, monkeypatch):
 def test_history_order_is_stable_when_timestamps_are_equal(setup, monkeypatch):
     db, tenant_id, admin_id = setup
     frozen = datetime(2026, 1, 1, tzinfo=timezone.utc)
-    monkeypatch.setattr(service_module, "_now", lambda: frozen)
+    monkeypatch.setattr(service_module, "now", lambda: frozen)
 
     part = new_part(db, tenant_id, "P-0")
     aliases = [f"AL-{i:02d}" for i in range(20)]
@@ -1052,7 +1054,7 @@ def test_history_order_is_stable_when_timestamps_are_equal(setup, monkeypatch):
     change_primary(db, tenant_id, part.id, admin_id, "P-1")
     change_primary(db, tenant_id, part.id, admin_id, "AL-05")
 
-    rows = workshop_service.get_part_numbers(
+    rows = parts_service.get_part_numbers(
         db=db, tenant_id=tenant_id, part_id=part.id,
     )
 
@@ -1067,7 +1069,7 @@ def test_history_order_is_stable_when_timestamps_are_equal(setup, monkeypatch):
     )
 
     # The part's relationship uses the same order.
-    listed = workshop_service.get_parts(db=db, tenant_id=tenant_id)[0]
+    listed = parts_service.get_parts(db=db, tenant_id=tenant_id)[0]
     assert [n.id for n in listed.numbers] == [r.id for r in rows]
 
 
@@ -1097,7 +1099,7 @@ def test_history_endpoint_is_ordered_without_exposing_sequence(
 # -------------------------
 
 def summary(db, tenant_id, part_id):
-    parts = workshop_service.get_parts(db=db, tenant_id=tenant_id)
+    parts = parts_service.get_parts(db=db, tenant_id=tenant_id)
     part = next(p for p in parts if p.id == part_id)
     return schemas.PartResponse.model_validate(part).retired_numbers
 
@@ -1109,7 +1111,7 @@ def test_retired_summary_is_deduplicated_by_normalized_number(setup):
     retirements = []
     for spelling in ("old-x", "OLD-X"):
         alias = add_alias(db, tenant_id, part.id, admin_id, spelling)
-        retirements.append(workshop_service.retire_alias(
+        retirements.append(parts_service.retire_alias(
             db=db, tenant_id=tenant_id, part_id=part.id,
             number_id=alias.id, user_id=admin_id,
         ))
@@ -1136,7 +1138,7 @@ def test_retired_summary_excludes_numbers_active_on_same_part(setup):
     change_primary(db, tenant_id, part.id, admin_id, "ABC-1")
     # Retired alias added again.
     alias = add_alias(db, tenant_id, part.id, admin_id, "SUP-1")
-    workshop_service.retire_alias(
+    parts_service.retire_alias(
         db=db, tenant_id=tenant_id, part_id=part.id,
         number_id=alias.id, user_id=admin_id,
     )

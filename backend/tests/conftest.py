@@ -4,19 +4,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from app.main import app
-from app.database import Base, get_db
+from app.all_models import metadata
 from app.core.config import settings
-
-from app.security.user_service import user_service
+from app.database import get_db
+from app.main import app
 from app.security.permissions import UserRole
-
-from app.conversations.models import ConversationDB, MessageDB
-
-from app.services.knowledge.models import (
-    KnowledgeDocumentDB,
-    KnowledgeChunkDB,
-)
+from app.security.user_service import user_service
 
 from db_guard import UnsafeTestDatabaseError, check_test_database_url
 
@@ -46,7 +39,7 @@ TestingSessionLocal = sessionmaker(
 
 @pytest.fixture
 def db_session():
-    Base.metadata.create_all(bind=test_engine)
+    metadata.create_all(bind=test_engine)
 
     db = TestingSessionLocal()
 
@@ -54,11 +47,11 @@ def db_session():
         yield db
     finally:
         db.close()
-        Base.metadata.drop_all(bind=test_engine)
+        metadata.drop_all(bind=test_engine)
 
 @pytest.fixture
 def client():
-    Base.metadata.create_all(bind=test_engine)
+    metadata.create_all(bind=test_engine)
 
     db = TestingSessionLocal()
 
@@ -85,4 +78,4 @@ def client():
         yield test_client
 
     app.dependency_overrides.clear()
-    Base.metadata.drop_all(bind=test_engine)
+    metadata.drop_all(bind=test_engine)

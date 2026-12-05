@@ -1,23 +1,19 @@
-
-from fastapi import Depends, HTTPException, status
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from uuid import UUID
 
+from fastapi import Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.security.models import UserDB
 from app.security.auth import verify_access_token
+from app.security.models import UserDB
+from app.security.permissions import Permission, UserRole, has_permission
 
-from app.security.permissions import (
-    UserRole,
-    Permission,
-    has_permission,
-    can_access_tenant,
-)
 
-oauth2_scheme = HTTPBearer()
+# auto_error=False so a missing header gives our own 401, not FastAPI's.
+bearer_scheme = HTTPBearer(auto_error=False)
+
 
 class CurrentUser:
     def __init__(
@@ -31,55 +27,35 @@ class CurrentUser:
         self.tenant_id = tenant_id
 
 
+def _unauthorized(detail: str) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail=detail,
+        headers={"WWW-Authenticate": "Bearer"},
+    )
 
-def get_current_user(
-    token: str | None = None,
-    credentials: HTTPAuthorizationCredentials | None = Depends(oauth2_scheme),
-    db: Session = Depends(get_db),
-) -> CurrentUser:
 
-    if token is None:
-        if credentials is None:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Autentisering krävs.",
-            )
-        token = credentials.credentials
-
+def user_from_token(token: str, db: Session) -> CurrentUser:
+    """The active user a valid access token belongs to, or 401."""
     user_id = verify_access_token(token)
 
     if user_id is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Ogiltig eller utgången token.",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        raise _unauthorized("Ogiltig eller utgången token.")
 
     try:
         user_uuid = UUID(user_id)
     except ValueError:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Ogiltig användaridentitet.",
-        )
+        raise _unauthorized("Ogiltig användaridentitet.") from None
 
-    user = db.scalar(
-        select(UserDB).where(UserDB.id == user_uuid)
-    )
+    user = db.scalar(select(UserDB).where(UserDB.id == user_uuid))
 
     if user is None or not user.is_active:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Användaren finns inte eller är inaktiv.",
-        )
+        raise _unauthorized("Användaren finns inte eller är inaktiv.")
 
     try:
         role = UserRole(user.role)
     except ValueError:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Ogiltig användarroll.",
-        )
+        raise _unauthorized("Ogiltig användarroll.") from None
 
     return CurrentUser(
         user_id=str(user.id),
@@ -88,21 +64,21 @@ def get_current_user(
     )
 
 
+def get_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db: Session = Depends(get_db),
+) -> CurrentUser:
+    """The signed-in user. The token is only read from the Authorization
+    header, never from the URL, so it does not end up in access logs."""
+    if credentials is None:
+        raise _unauthorized("Autentisering krävs.")
 
-def get_viewer_user() -> CurrentUser:
-    return CurrentUser(
-        user_id="test-viewer",
-        role=UserRole.VIEWER,
-        tenant_id="customer-1",
-    )
+    return user_from_token(credentials.credentials, db)
 
 
-def require_permission(
-    permission: Permission,
-    user_dependency=get_current_user,
-):
+def require_permission(permission: Permission):
     def permission_checker(
-        user: CurrentUser = Depends(user_dependency)
+        user: CurrentUser = Depends(get_current_user),
     ) -> CurrentUser:
 
         if not has_permission(user.role, permission):
@@ -116,57 +92,12 @@ def require_permission(
     return permission_checker
 
 
-def require_tenant_access():
-    def tenant_checker(
-        tenant_id: str,
-        user: CurrentUser = Depends(get_current_user),
-    ) -> CurrentUser:
+def tenant_id_of(user: CurrentUser) -> UUID:
+    """The caller's tenant, or 403 for users without one."""
+    if user.tenant_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Du måste tillhöra en kundmiljö.",
+        )
 
-        if not can_access_tenant(
-            user.role,
-            user.tenant_id,
-            tenant_id,
-        ):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Du saknar åtkomst till denna kundmiljö.",
-            )
-
-        return user
-
-    return tenant_checker
-
-
-def require_tenant_access_for_customer_admin():
-    def tenant_checker(
-        tenant_id: str,
-        user: CurrentUser = Depends(get_current_user),
-    ) -> CurrentUser:
-
-        if user.role != UserRole.CUSTOMER_ADMIN:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Endast kundadministratörer har åtkomst.",
-            )
-
-        if not can_access_tenant(
-            user.role,
-            user.tenant_id,
-            tenant_id,
-        ):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Du saknar åtkomst till denna kundmiljö.",
-            )
-
-        return user
-
-    return tenant_checker
-
-
-def get_customer_admin_user() -> CurrentUser:
-    return CurrentUser(
-        user_id="test-customer-admin",
-        role=UserRole.CUSTOMER_ADMIN,
-        tenant_id="customer-1",
-    )
+    return UUID(user.tenant_id)

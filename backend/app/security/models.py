@@ -6,7 +6,6 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
-from app.security.permissions import UserRole
 from app.tenants.db_models import TenantDB
 
 class UserDB(Base):
@@ -54,4 +53,4 @@ class UserDB(Base):
         nullable=False,
     )
 
-    tenant = relationship("TenantDB", back_populates="users")
+    tenant = relationship(TenantDB, back_populates="users")

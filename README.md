@@ -74,11 +74,13 @@ AI är ett stöd för att tolka data som redan är tillförlitligt registrerad. 
 │   │   ├── tenants/           tenants
 │   │   ├── conversations/     konversationer och meddelanden
 │   │   ├── services/          Ollama, AI-router, kunskapsbas (RAG)
-│   │   ├── workshop/          Workshop-modulen
-│   │   └── main.py
+│   │   ├── workshop/          verkstaden: en service och en router per område
+│   │   ├── all_models.py      alla databasmodeller
+│   │   └── main.py            appen och routrarna
 │   ├── migrations/            Alembic
 │   ├── tests/                 pytest
 │   ├── create_tables.py
+│   ├── ruff.toml              lintregler (`ruff check .`)
 │   └── requirements.txt
 ├── frontend/
 │   ├── src/                   React-appen; Workshop-vyerna i src/workshop/

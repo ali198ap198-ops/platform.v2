@@ -1,0 +1,44 @@
+"""Every ORM model of the application, in one place.
+
+Alembic and the test fixtures need all tables registered on Base.metadata.
+Importing this module guarantees that; use `metadata` from here rather than
+Base.metadata directly.
+"""
+
+from app.conversations.models import ConversationDB, MessageDB
+from app.database import Base
+from app.security.models import UserDB
+from app.services.knowledge.models import KnowledgeChunkDB, KnowledgeDocumentDB
+from app.tenants.db_models import TenantDB
+from app.workshop.models import (
+    CustomerDB,
+    MachineDB,
+    PartDB,
+    PartNumberDB,
+    PartReturnDB,
+    PartWithdrawalDB,
+    ReconciliationDB,
+    StockReceiptDB,
+    WorkOrderDB,
+)
+
+
+MODELS = (
+    TenantDB,
+    UserDB,
+    ConversationDB,
+    MessageDB,
+    KnowledgeDocumentDB,
+    KnowledgeChunkDB,
+    WorkOrderDB,
+    PartDB,
+    PartNumberDB,
+    PartWithdrawalDB,
+    ReconciliationDB,
+    StockReceiptDB,
+    CustomerDB,
+    MachineDB,
+    PartReturnDB,
+)
+
+metadata = Base.metadata

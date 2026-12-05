@@ -94,7 +94,6 @@ async def test_reindex_document_only_accesses_own_tenant(
     monkeypatch,
 ):
     tenant_a = create_tenant(db_session, "Reindex Tenant A")
-    tenant_b = create_tenant(db_session, "Reindex Tenant B")
 
     user_a = create_user(db_session, tenant_a.id)
 

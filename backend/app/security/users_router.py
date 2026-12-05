@@ -1,0 +1,176 @@
+"""User administration.
+
+Platform administrators manage every user. A customer administrator
+manages technicians and viewers in their own tenant only.
+"""
+
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.security.dependencies import CurrentUser, get_current_user
+from app.security.models import UserDB
+from app.security.permissions import UserRole
+from app.security.schemas import (
+    UserCreateRequest,
+    UserResponse,
+    UserRoleUpdateRequest,
+    UserStatusUpdateRequest,
+)
+from app.security.user_service import user_service
+from app.tenants.db_models import TenantDB
+
+
+router = APIRouter(prefix="/users", tags=["Users"])
+
+# Roles a customer administrator may create and manage.
+CUSTOMER_MANAGED_ROLES = {UserRole.TECHNICIAN, UserRole.VIEWER}
+ADMIN_ROLES = {UserRole.PLATFORM_ADMIN, UserRole.CUSTOMER_ADMIN}
+
+
+def _forbidden(detail: str) -> HTTPException:
+    return HTTPException(status_code=403, detail=detail)
+
+
+def _require_admin(user: CurrentUser) -> None:
+    if user.role not in ADMIN_ROLES:
+        raise _forbidden("Du saknar behörighet.")
+
+
+def _own_tenant(user: CurrentUser) -> UUID:
+    if user.tenant_id is None:
+        raise _forbidden("Du saknar en kopplad kundmiljö.")
+    return UUID(user.tenant_id)
+
+
+def _require_existing_tenant(db: Session, tenant_id: UUID) -> None:
+    if db.get(TenantDB, tenant_id) is None:
+        raise HTTPException(status_code=404, detail="Kundmiljön hittades inte.")
+
+
+def _target_user(db: Session, user: CurrentUser, user_id: UUID) -> UserDB:
+    """The user to change. A customer administrator only reaches users in
+    their own tenant."""
+    target = user_service.get_user_by_id(db, user_id)
+
+    if target is None:
+        raise HTTPException(status_code=404, detail="Användaren hittades inte.")
+
+    if user.role == UserRole.CUSTOMER_ADMIN and (
+        user.tenant_id is None or str(target.tenant_id) != user.tenant_id
+    ):
+        raise _forbidden("Du saknar åtkomst till användaren.")
+
+    return target
+
+
+@router.post("", response_model=UserResponse)
+def create_user(
+    data: UserCreateRequest,
+    db: Session = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+):
+    if user.role == UserRole.PLATFORM_ADMIN:
+        if data.role == UserRole.PLATFORM_ADMIN:
+            if data.tenant_id is not None:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Plattformsadministratörer får inte tillhöra en kundmiljö.",
+                )
+            tenant_id = None
+        else:
+            if data.tenant_id is None:
+                raise HTTPException(status_code=400, detail="En kundmiljö måste anges.")
+            _require_existing_tenant(db, data.tenant_id)
+            tenant_id = data.tenant_id
+
+    elif user.role == UserRole.CUSTOMER_ADMIN:
+        if data.role not in CUSTOMER_MANAGED_ROLES:
+            raise _forbidden("Du får inte skapa denna användarroll.")
+        # Always the admin's own tenant, whatever the request says.
+        tenant_id = _own_tenant(user)
+        _require_existing_tenant(db, tenant_id)
+
+    else:
+        raise _forbidden("Du saknar behörighet att skapa användare.")
+
+    try:
+        return user_service.create_user(
+            db=db,
+            email=data.email,
+            password=data.password,
+            role=data.role,
+            tenant_id=tenant_id,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+@router.get("", response_model=list[UserResponse])
+def list_users(
+    db: Session = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+):
+    if user.role == UserRole.PLATFORM_ADMIN:
+        return user_service.list_users(db)
+
+    if user.role == UserRole.CUSTOMER_ADMIN:
+        return user_service.get_users_by_tenant(db=db, tenant_id=_own_tenant(user))
+
+    raise _forbidden("Du saknar behörighet att lista användare.")
+
+
+@router.patch("/{user_id}/role", response_model=UserResponse)
+def update_user_role(
+    user_id: UUID,
+    data: UserRoleUpdateRequest,
+    db: Session = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+):
+    _require_admin(user)
+
+    if str(user.user_id) == str(user_id):
+        raise _forbidden("Du får inte ändra din egen roll.")
+
+    target = _target_user(db, user, user_id)
+
+    if user.role == UserRole.CUSTOMER_ADMIN and data.role not in CUSTOMER_MANAGED_ROLES:
+        raise _forbidden("Du får inte tilldela denna roll.")
+
+    if user.role == UserRole.PLATFORM_ADMIN:
+        if data.role == UserRole.PLATFORM_ADMIN and target.tenant_id is not None:
+            raise HTTPException(
+                status_code=400,
+                detail="Plattformsadministratörer får inte tillhöra en kundmiljö.",
+            )
+        if data.role != UserRole.PLATFORM_ADMIN and target.tenant_id is None:
+            raise HTTPException(
+                status_code=400,
+                detail="Användaren måste tillhöra en kundmiljö.",
+            )
+
+    return user_service.update_user_role(db=db, user=target, role=data.role)
+
+
+@router.patch("/{user_id}/status", response_model=UserResponse)
+def update_user_status(
+    user_id: UUID,
+    data: UserStatusUpdateRequest,
+    db: Session = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+):
+    _require_admin(user)
+
+    if str(user.user_id) == str(user_id) and not data.is_active:
+        raise _forbidden("Du får inte inaktivera ditt eget konto.")
+
+    target = _target_user(db, user, user_id)
+
+    if user.role == UserRole.CUSTOMER_ADMIN and target.role not in {
+        role.value for role in CUSTOMER_MANAGED_ROLES
+    }:
+        raise _forbidden("Du får inte ändra status för denna användare.")
+
+    return user_service.update_user_status(db=db, user=target, is_active=data.is_active)
