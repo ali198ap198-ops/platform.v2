@@ -305,9 +305,9 @@ and a frontend test fails if the two differ.
 |---|---|---|---|---|
 | `viewer` (Läsare) | Read everything | No | No | No |
 | `technician` (Tekniker) | Read; take jobs, run the clock, work text, withdrawals and returns | Yes | No | No |
-| `warehouse` (Lagermedarbetare) | Read; parts and numbers, receipts, counts and their review, withdrawals and returns | Yes | No | No |
+| `warehouse` (Lagermedarbetare) | Read; parts and numbers, receipts, counts (not their approval), withdrawals and returns | Yes | No | No |
 | `office` (Kontor) | Read; create, plan, reopen and invoice work orders, customers and machines, receipts, integrations | Yes | No | No |
-| `customer_admin` (Administratör) | Everything above | Yes | Yes | Own tenant; creates office, warehouse, technician and viewer users, changes their role, deactivates them and sets new passwords |
+| `customer_admin` (Administratör) | Everything above, and approving counts | Yes | Yes | Own tenant; creates office, warehouse, technician and viewer users, changes their role, deactivates them and sets new passwords |
 | `platform_admin` | Denied | No, see below | No, see below | All tenants |
 
 Only technicians, warehouse workers and administrators can be assigned to a

@@ -8,8 +8,9 @@ Run after `alembic upgrade head`:
 
     python create_demo_data.py
 
-It refuses to run if the demo company already exists, and in production
-(ENVIRONMENT=production): the passwords below are public.
+It refuses to run if the demo company already exists, and outside
+development (ENVIRONMENT must be development, the default): the passwords
+below are public.
 """
 
 from decimal import Decimal
@@ -79,8 +80,10 @@ ORDERS = [
 
 
 def main() -> None:
-    if settings.ENVIRONMENT == "production":
-        raise SystemExit("Demodata skapas aldrig i produktion (ENVIRONMENT=production).")
+    if settings.ENVIRONMENT != "development":
+        raise SystemExit(
+            f"Demodata skapas bara i utveckling (ENVIRONMENT=development), inte i {settings.ENVIRONMENT}."
+        )
 
     db = SessionLocal()
     try:

@@ -76,7 +76,6 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "manage_parts",
     "receive_goods",
     "count_stock",
-    "approve_counts",
   ],
   technician: ["view_data", "use_ai", "work_on_jobs"],
   viewer: ["view_data"],

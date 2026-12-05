@@ -34,16 +34,16 @@ Utvecklarguide och regler finns i [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md), och pl
 - **Materialuttag** som alltid knyts till artikel, arbetsorder, användare och tidpunkt. Saldot minskas atomiskt och kan inte bli negativt. Det som saknades sparas som `shortfall` och artikeln flaggas för inventering. Material som inte gick åt lämnas tillbaka som en retur.
 - **Lageravstämning:**
   - det räknade antalet registreras tillsammans med det förväntade saldot och vem som räknade;
-  - en lagermedarbetare eller kundadministratör godkänner eller avslår efter en bekräftelse som visar nytt saldo och differens;
+  - en administratör godkänner eller avslår efter en bekräftelse som visar nytt saldo och differens;
   - ett godkännande justerar saldot spårbart, och granskare och tidpunkt sparas;
   - godkännande spärras om saldot har ändrats sedan räkningen.
 - **Spårbarhet:** varje inleverans, uttag, nummerändring, räkning och granskning visar vem som gjorde den och när. Alla roller ser e-postadressen, och den inloggade användaren visas som "Du".
 - **Behörigheter per roll** (kontrolleras i backend för varje anrop, menyn visar bara det rollen får använda):
   - läsare (viewer) ser allt men ändrar inget;
   - tekniker (technician) tar jobb, kör klockan, registrerar uttag och returer och skriver arbetstext;
-  - lagermedarbetare (warehouse) tar emot gods, sköter artiklar och nummer, räknar och granskar avstämningar, och kan även ta uttag till en arbetsorder;
+  - lagermedarbetare (warehouse) tar emot gods, sköter artiklar och nummer, räknar lagret och kan ta uttag till en arbetsorder, men godkänner inte räkningar;
   - kontor (office) skapar och planerar arbetsordrar, sköter kunder och maskinkort, tar emot gods, justerar och fakturerar;
-  - administratör (customer admin) kan allt ovan och hanterar användarna i den egna kundmiljön;
+  - administratör (customer admin) kan allt ovan, godkänner räkningar och hanterar användarna i den egna kundmiljön;
   - plattformsadministratör (platform admin) skapar kundmiljöer och har ingen åtkomst till verkstadsdata.
 
 En guide för att demonstrera och testa Workshop finns i [`docs/demo-guide.md`](docs/demo-guide.md). Förslag på nästa utvecklingsområden finns i [`docs/next-areas-proposal.md`](docs/next-areas-proposal.md).
@@ -157,7 +157,7 @@ Det skapar företaget "Demoverkstad" med påhittade kunder, maskiner, artiklar (
 - `lager@demo.se`: lagermedarbetare.
 - `admin@demo.se`: administratör för Demoverkstad.
 
-Skriptet vägrar köra om Demoverkstad redan finns, och aldrig med `ENVIRONMENT=production`.
+Skriptet vägrar köra om Demoverkstad redan finns, och bara med `ENVIRONMENT=development` (standard).
 
 ### Kontroller
 

@@ -95,7 +95,6 @@ ROLE_PERMISSIONS: dict[UserRole, set[Permission]] = {
         Permission.MANAGE_PARTS,
         Permission.RECEIVE_GOODS,
         Permission.COUNT_STOCK,
-        Permission.APPROVE_COUNTS,
     },
 
     UserRole.TECHNICIAN: {

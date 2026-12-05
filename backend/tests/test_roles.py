@@ -126,7 +126,7 @@ CASES = {
                    {"part_id": s["part"]["id"], "actual_quantity": 3}),
     ),
     "review a count": (
-        {ADMIN, WAREHOUSE},
+        {ADMIN},
         lambda s: ("post", f"/workshop/reconciliations/{s['count']['id']}/review",
                    {"decision": "rejected"}),
     ),
@@ -187,6 +187,13 @@ def test_customer_admin_holds_every_workshop_permission():
         Permission.RECEIVE_GOODS, Permission.COUNT_STOCK, Permission.APPROVE_COUNTS,
     }
     assert workshop <= ROLE_PERMISSIONS[ADMIN]
+
+
+def test_only_administrators_approve_stock_counts():
+    """Warehouse workers count; an administrator approves (segregation of duties)."""
+    holders = {role for role in UserRole if has_permission(role, Permission.APPROVE_COUNTS)}
+
+    assert holders == {UserRole.PLATFORM_ADMIN, ADMIN}
 
 
 def test_only_admins_manage_users():

@@ -126,7 +126,7 @@ tabeller kan scrollas i sidled på smala skärmar.
 
 Det finns också rollerna kontor (`office`: arbetsordrar, kunder, maskinkort,
 inleverans och fakturering) och lagermedarbetare (`warehouse`: artiklar,
-inleverans, räkning och granskning av avstämningar samt uttag). Skapa dem på
+inleverans, räkning och uttag; räkningarna godkänns av administratören). Skapa dem på
 samma sätt om du vill visa dem. En plattformsadministratör (`platform_admin`)
 har ingen åtkomst till verkstadsdata och behövs inte i demon.
 
