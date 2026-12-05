@@ -81,6 +81,7 @@ def test_update_user_role():
         db=db,
         user=user,
         role=UserRole.VIEWER,
+        actor_id=None,
     )
 
     assert user.role == UserRole.VIEWER.value
@@ -100,6 +101,7 @@ def test_update_user_status():
         db=db,
         user=user,
         is_active=False,
+        actor_id=None,
     )
 
     assert user.is_active is False

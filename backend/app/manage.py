@@ -23,6 +23,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.audit.service import AuditAction, record
 from app.database import SessionLocal
 from app.security.models import UserDB
 from app.security.password import hash_password
@@ -31,6 +32,9 @@ from app.security.schemas import password_problem
 from app.security.session_service import normalize_email
 from app.tenants.db_models import TenantDB
 
+
+# Recorded in the audit log as how a change was made; there is no user.
+VIA = "kommandorad"
 
 SLUG_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 MAX_SLUG_LENGTH = 100
@@ -81,6 +85,10 @@ def create_platform_admin(db: Session, email: str, password: str) -> UserDB:
         tenant_id=None,
     )
     db.add(user)
+    db.flush()
+    record(db, AuditAction.USER_CREATED, tenant_id=None, actor_id=None,
+           entity_type="user", entity_id=user.id,
+           details={"email": email, "role": user.role, "via": VIA})
     db.commit()
     return user
 
@@ -112,6 +120,13 @@ def create_tenant(db: Session, name: str, slug: str, admin_email: str,
         tenant_id=tenant.id,
     )
     db.add(admin)
+    db.flush()
+    record(db, AuditAction.TENANT_CREATED, tenant_id=tenant.id, actor_id=None,
+           entity_type="tenant", entity_id=tenant.id,
+           details={"name": name, "slug": slug, "via": VIA})
+    record(db, AuditAction.USER_CREATED, tenant_id=tenant.id, actor_id=None,
+           entity_type="user", entity_id=admin.id,
+           details={"email": admin_email, "role": admin.role, "via": VIA})
     db.commit()
     return tenant, admin
 

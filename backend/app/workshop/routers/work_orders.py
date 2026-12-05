@@ -104,7 +104,7 @@ def reopen_work_order(
     db: Session = Depends(get_db),
     actor: WorkshopActor = Depends(work_order_manager),
 ):
-    return work_order_service.reopen(db, actor.tenant_id, work_order_id)
+    return work_order_service.reopen(db, actor.tenant_id, work_order_id, actor.user_id)
 
 
 @router.post("/{work_order_id}/invoiced", response_model=schemas.WorkOrderResponse)

@@ -13,6 +13,7 @@ import {
   Wrench,
   Package,
   ClipboardList,
+  History,
 } from "lucide-react";
 import {
   ApiError,
@@ -20,6 +21,7 @@ import {
   formatApiErrorDetail,
   loginErrorMessage,
 } from "./api";
+import AuditLogPage from "./audit/AuditLogPage";
 import WorkshopPage from "./workshop/WorkshopPage";
 import MyJobsPage from "./jobs/MyJobsPage";
 import OfficePage from "./jobs/OfficePage";
@@ -41,7 +43,7 @@ import {
 import { API_URL, SessionExpiredError, createSession } from "./session";
 import "./App.css";
 
-type Page = "jobs" | "chat" | "documents" | "workshop" | "users" | "settings";
+type Page = "jobs" | "chat" | "documents" | "workshop" | "users" | "audit" | "settings";
 
 type Message = {
   id: string;
@@ -564,6 +566,9 @@ function App() {
       : []),
     ...(canManageUsers
       ? [{ id: "users" as Page, label: "Användare", icon: Users }]
+      : []),
+    ...(canManageUsers
+      ? [{ id: "audit" as Page, label: "Ändringslogg", icon: History }]
       : []),
     // "Inställningar" is hidden until the settings page has functionality.
   ];
@@ -1167,6 +1172,8 @@ function App() {
             ) : (
               <OfficePage apiRequest={apiRequest} currentUser={currentUser} />
             ))}
+
+          {page === "audit" && canManageUsers && <AuditLogPage apiRequest={apiRequest} />}
 
           {page === "settings" && (
             <>

@@ -22,6 +22,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
+from app.audit.service import AuditAction, record
 from app.core.config import settings
 from app.security.auth import create_access_token
 from app.security.models import LoginAttemptDB, RefreshTokenDB, UserDB
@@ -216,6 +217,11 @@ class SessionService:
                 # A used token came back: someone has a copy. End every
                 # session of the user.
                 SessionService.revoke_all(db, stored.user_id)
+                owner = db.get(UserDB, stored.user_id)
+                record(db, AuditAction.SESSION_REUSE_DETECTED,
+                       tenant_id=owner.tenant_id if owner else None, actor_id=None,
+                       entity_type="user", entity_id=stored.user_id,
+                       details={"email": owner.email if owner else None})
                 db.commit()
                 raise RefreshFailed()
 
@@ -274,6 +280,9 @@ class SessionService:
 
         try:
             user.hashed_password = hash_password(new_password)
+            record(db, AuditAction.USER_PASSWORD_CHANGED, tenant_id=user.tenant_id,
+                   actor_id=user.id, entity_type="user", entity_id=user.id,
+                   details={"email": user.email})
             SessionService.revoke_all(db, user.id)
             issued = _issue(db, user)
             db.commit()

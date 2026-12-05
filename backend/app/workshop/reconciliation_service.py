@@ -9,6 +9,7 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.audit.service import AuditAction, record
 from app.workshop.common import commit, conflict, lock_part, not_found, now
 from app.workshop.models import ReconciliationDB
 
@@ -107,6 +108,20 @@ class ReconciliationService:
             reconciliation.status = decision
             reconciliation.reviewed_by = reviewer_id
             reconciliation.reviewed_at = now()
+            record(
+                db,
+                AuditAction.RECONCILIATION_APPROVED if decision == "approved"
+                else AuditAction.RECONCILIATION_REJECTED,
+                tenant_id=tenant_id, actor_id=reviewer_id,
+                entity_type="reconciliation", entity_id=reconciliation.id,
+                details={
+                    "part_id": str(reconciliation.part_id),
+                    "expected": reconciliation.expected_quantity,
+                    "counted": reconciliation.actual_quantity,
+                    "difference": reconciliation.actual_quantity - reconciliation.expected_quantity,
+                    "counted_by": str(reconciliation.created_by) if reconciliation.created_by else None,
+                },
+            )
 
             commit(db)
             db.refresh(reconciliation)

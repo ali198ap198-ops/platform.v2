@@ -43,7 +43,7 @@ def update_part(
     actor: WorkshopActor = Depends(parts_manager),
 ):
     """Name, description, price and shelf location."""
-    return parts_service.update_part(db, actor.tenant_id, part_id, data)
+    return parts_service.update_part(db, actor.tenant_id, part_id, data, actor.user_id)
 
 
 @router.get("/{part_id}/numbers", response_model=list[schemas.PartNumberResponse])

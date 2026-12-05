@@ -99,6 +99,7 @@ def main() -> None:
         for email, role in USERS:
             users[email] = user_service.create_user(
                 db=db, email=email, password=PASSWORD, role=role, tenant_id=tenant.id,
+                via="demodata",
             )
 
         customers = {}

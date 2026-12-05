@@ -16,6 +16,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.audit.service import AuditAction, record
 from app.core.config import settings
 from app.security.models import UserDB
 from app.security.permissions import ASSIGNABLE_ROLES, Permission, has_permission
@@ -97,6 +98,17 @@ def _next_order_number(db: Session, tenant_id: uuid.UUID) -> str:
     ).all()
     highest = max((int(n) for n in numbers if n.isdigit()), default=FIRST_ORDER_NUMBER - 1)
     return str(highest + 1)
+
+
+def _hours(value: Decimal | None) -> str | None:
+    return None if value is None else f"{Decimal(value):.2f}"
+
+
+def _audit(db: Session, work_order: WorkOrderDB, action: AuditAction,
+           user_id: uuid.UUID, details: dict) -> None:
+    record(db, action, tenant_id=work_order.tenant_id, actor_id=user_id,
+           entity_type="work_order", entity_id=work_order.id,
+           details={"order_number": work_order.order_number, **details})
 
 
 def _save(db: Session, work_order: WorkOrderDB) -> WorkOrderDB:
@@ -186,6 +198,9 @@ class WorkOrderService:
                     raise conflict("Hours can be adjusted when the job is completed and not yet invoiced")
                 if data.billed_hours is None:
                     raise HTTPException(status_code=422, detail="billed_hours must be a number")
+                if data.billed_hours != work_order.billed_hours:
+                    _audit(db, work_order, AuditAction.WORK_ORDER_HOURS_ADJUSTED, user_id,
+                           {"from": _hours(work_order.billed_hours), "to": _hours(data.billed_hours)})
                 work_order.billed_hours = data.billed_hours
 
             return _save(db, work_order)
@@ -255,11 +270,14 @@ class WorkOrderService:
             raise
 
     @staticmethod
-    def reopen(db: Session, tenant_id: uuid.UUID, work_order_id: uuid.UUID) -> WorkOrderDB:
+    def reopen(db: Session, tenant_id: uuid.UUID, work_order_id: uuid.UUID,
+               user_id: uuid.UUID) -> WorkOrderDB:
         try:
             work_order = get_work_order(db, tenant_id, work_order_id, lock=True)
             if work_order.status != "completed":
                 raise conflict("Only a completed, not yet invoiced work order can be reopened")
+            _audit(db, work_order, AuditAction.WORK_ORDER_REOPENED, user_id,
+                   {"billed_hours": _hours(work_order.billed_hours)})
             work_order.status = "paused"
             work_order.billed_hours = None
             work_order.completed_at = None
@@ -279,6 +297,8 @@ class WorkOrderService:
             work_order.status = "invoiced"
             work_order.invoiced_at = now()
             work_order.invoiced_by = user_id
+            _audit(db, work_order, AuditAction.WORK_ORDER_INVOICED, user_id,
+                   {"billed_hours": _hours(work_order.billed_hours)})
             return _save(db, work_order)
         except Exception:
             db.rollback()

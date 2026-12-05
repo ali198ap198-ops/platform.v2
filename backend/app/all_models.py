@@ -5,6 +5,7 @@ Importing this module guarantees that; use `metadata` from here rather than
 Base.metadata directly.
 """
 
+from app.audit.models import AuditLogDB
 from app.conversations.models import ConversationDB, MessageDB
 from app.database import Base
 from app.security.models import LoginAttemptDB, RefreshTokenDB, UserDB
@@ -41,6 +42,7 @@ MODELS = (
     CustomerDB,
     MachineDB,
     PartReturnDB,
+    AuditLogDB,
 )
 
 metadata = Base.metadata
