@@ -25,6 +25,7 @@ from app.tenants.db_models import TenantDB
 from app.workshop.models import (
     CustomerDB,
     MachineDB,
+    PartBarcodeDB,
     PartDB,
     PartNumberDB,
     WorkOrderDB,
@@ -57,17 +58,25 @@ MACHINES = [
 ]
 
 # article number, name, barcode (stored as an alias), price, shelf, stock
+# article, name, EAN-13, sales price, purchase price, shelf, stock, unit,
+# minimum level. Hose and loose oil are sold by the metre and the litre.
 PARTS = [
-    ("10-4410", "Bromsskiva fram", "7350012440109", "1450", "14B", 4),
-    ("10-4415", "Bromsbelägg sats fram", "7350012440154", "890", "14B", 6),
-    ("20-1001", "Bromsvätska DOT4 1 l", "7350012010012", "139", "3A", 18),
-    ("30-2200", "Kamremssats", "7350012220006", "2390", "16C", 2),
-    ("40-0520", "Motorolja 15W-40 20 l", "7350012405203", "1290", "2A", 5),
-    ("40-0610", "Oljefilter", "7350012406101", "245", "8D", 12),
-    ("40-0710", "Luftfilter", "7350012407108", "520", "8D", 3),
-    ("50-1212", "Hydraulslang 1/2 tum per meter", "7350012512126", "310", "11A", 25),
-    ("90-0825", "Skruv M8x25", "7350012908257", "4", "1A", 200),
-    ("90-0001", "Glödlampa H7", "7350012900015", "65", "1C", 1),
+    ("10-4410", "Bromsskiva fram", "7350012440107", "1450", "870", "14B", "4", "st", "2"),
+    ("10-4415", "Bromsbelägg sats fram", "7350012440152", "890", "520", "14B", "6", "st", "4"),
+    ("20-1001", "Bromsvätska DOT4 1 l", "7350012010010", "139", "64", "3A", "18", "st", "10"),
+    ("30-2200", "Kamremssats", "7350012220006", "2390", "1480", "16C", "2", "st", None),
+    ("40-0520", "Motorolja 15W-40 20 l", "7350012405205", "1290", "780", "2A", "5", "st", "3"),
+    ("40-0599", "Motorolja 15W-40 lös", "7350012405991", "79", "41", "2B", "182.5", "l", "50"),
+    ("40-0610", "Oljefilter", "7350012406103", "245", "120", "8D", "12", "st", "6"),
+    ("40-0710", "Luftfilter", "7350012407100", "520", "290", "8D", "3", "st", "4"),
+    ("50-1212", "Hydraulslang 1/2 tum", "7350012512125", "310", "150", "11A", "25.5", "m", "10"),
+    ("90-0825", "Skruv M8x25", "7350012908256", "4", "1.20", "1A", "200", "st", "100"),
+    ("90-0001", "Glödlampa H7", "7350012900014", "65", "28", "1C", "1", "st", "2"),
+]
+
+# Package barcodes: article, EAN-13, package, units per scan.
+PACKAGES = [
+    ("90-0825", "7350012908997", "ask", "100"),
 ]
 
 # machine, description, technician
@@ -118,17 +127,25 @@ def main() -> None:
         db.flush()
 
         office = users["kontor@demo.se"].id
-        for article, name, barcode, price, shelf, stock in PARTS:
+        parts = {}
+        for article, name, barcode, price, purchase, shelf, stock, unit, minimum in PARTS:
             part = PartDB(
                 tenant_id=tenant.id, article_number=article, name=name,
-                stock_quantity=stock, unit_price=Decimal(price), location=shelf,
+                stock_quantity=Decimal(stock), unit=unit, whole_units=unit == "st",
+                unit_price=Decimal(price), purchase_price=Decimal(purchase),
+                min_level=Decimal(minimum) if minimum else None, location=shelf,
             )
             db.add(part)
             db.flush()
+            parts[article] = part
             db.add(PartNumberDB(tenant_id=tenant.id, part_id=part.id, number=article,
                                 kind="primary", created_by=office))
-            db.add(PartNumberDB(tenant_id=tenant.id, part_id=part.id, number=barcode,
-                                kind="alias", note="Streckkod", created_by=office))
+            db.add(PartBarcodeDB(tenant_id=tenant.id, part_id=part.id, code=barcode,
+                                 symbology="ean13", created_by=office))
+        for article, barcode, package, factor in PACKAGES:
+            db.add(PartBarcodeDB(tenant_id=tenant.id, part_id=parts[article].id, code=barcode,
+                                 symbology="ean13", package=package, factor=Decimal(factor),
+                                 created_by=office))
 
         for index, (machine, text, technician) in enumerate(ORDERS):
             db.add(WorkOrderDB(

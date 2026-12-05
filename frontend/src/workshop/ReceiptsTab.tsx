@@ -7,10 +7,10 @@ import {
   MAX_RECEIPT_REFERENCE_LENGTH,
   newIdempotencyKey,
   normalizeReceiptReference,
-  parseReceiptQuantity,
   receiptStockPreview,
 } from "./receipts";
 import PartPicker from "./PartPicker";
+import { formatQuantity, parseQuantity, quantityProblem, quantityStep } from "./quantities";
 
 type Confirmation = {
   partId: string;
@@ -57,7 +57,7 @@ function ReceiptsTab({
   }, [partId]);
 
   const selectedPart = partId ? partsById.get(partId) ?? null : null;
-  const quantityValue = parseReceiptQuantity(quantity);
+  const quantityValue = parseQuantity(quantity, selectedPart);
 
   function selectPart(part: Part | null) {
     idempotencyKeyRef.current = null;
@@ -122,13 +122,13 @@ function ReceiptsTab({
             </div>
 
             <label>
-              Antal
+              Antal{selectedPart ? ` (${selectedPart.unit})` : ""}
               <input
                 ref={quantityRef}
                 className="user-role-select workshop-quantity"
                 type="number"
-                min={1}
-                step={1}
+                min={0}
+                step={quantityStep(selectedPart)}
                 value={quantity}
                 onChange={(event) => {
                   idempotencyKeyRef.current = null;
@@ -157,22 +157,24 @@ function ReceiptsTab({
 
           {selectedPart && quantity.trim() !== "" && quantityValue === null && (
             <div className="workshop-warning workshop-form-message">
-              Antalet måste vara ett heltal större än 0.
+              {quantityProblem(quantity, selectedPart)}
             </div>
           )}
           {selectedPart && quantityValue !== null && (
             <p className="part-picker-hint">
-              {receiptStockPreview(selectedPart.stock_quantity, quantityValue)}
+              {receiptStockPreview(selectedPart.stock_quantity, quantityValue, selectedPart.unit)}
             </p>
           )}
           {error && <div className="document-error workshop-form-message">{error}</div>}
           {confirmation && (
             <div className="workshop-success workshop-form-message">
-              Inlevererat: {confirmation.quantity} st{" "}
+              Inlevererat: {formatQuantity(confirmation.quantity, confirmedPart?.unit)}{" "}
               {confirmedPart
                 ? `${confirmedPart.article_number} ${confirmedPart.name}`
                 : "artikel"}
-              .{confirmedPart && ` Aktuellt saldo: ${confirmedPart.stock_quantity}.`}
+              .
+              {confirmedPart &&
+                ` Aktuellt saldo: ${formatQuantity(confirmedPart.stock_quantity, confirmedPart.unit)}.`}
             </div>
           )}
 
@@ -219,7 +221,7 @@ function ReceiptsTab({
                           "Okänd artikel"
                         )}
                       </td>
-                      <td>{item.quantity}</td>
+                      <td>{formatQuantity(item.quantity, part?.unit)}</td>
                       <td>{item.reference || "–"}</td>
                       <td>{userLabel(item.user_id, currentUser, userDirectory)}</td>
                     </tr>

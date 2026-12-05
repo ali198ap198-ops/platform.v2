@@ -28,6 +28,15 @@ from app.database import Base
 from app.workshop.part_number_rules import FORBIDDEN_POSTGRES_CLASS
 
 
+# Quantities in the part's unit: whole pieces, or litres, metres and
+# kilograms with up to three decimals (see PartDB.whole_units).
+QUANTITY = Numeric(12, 3)
+
+BARCODE_SYMBOLOGIES = (
+    "ean13", "ean8", "upca", "code128", "code39", "qr", "datamatrix", "other",
+)
+
+
 class WorkOrderDB(Base):
     __tablename__ = "work_orders"
 
@@ -289,6 +298,18 @@ class PartDB(Base):
             "unit_price >= 0",
             name="ck_parts_unit_price_nonnegative",
         ),
+        CheckConstraint(
+            "purchase_price IS NULL OR purchase_price >= 0",
+            name="ck_parts_purchase_price_nonnegative",
+        ),
+        CheckConstraint(
+            "min_level IS NULL OR min_level >= 0",
+            name="ck_parts_min_level_nonnegative",
+        ),
+        CheckConstraint(
+            "unit <> '' AND unit = btrim(unit)",
+            name="ck_parts_unit_trimmed",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -319,10 +340,27 @@ class PartDB(Base):
         nullable=True,
     )
 
-    stock_quantity: Mapped[int] = mapped_column(
-        Integer,
+    stock_quantity: Mapped[Decimal] = mapped_column(
+        QUANTITY,
         nullable=False,
-        default=0,
+        default=Decimal("0"),
+    )
+
+    # The unit stock is kept and sold in, e.g. "st", "l" or "m".
+    unit: Mapped[str] = mapped_column(
+        String(10),
+        nullable=False,
+        default="st",
+        server_default="st",
+    )
+
+    # True: only whole units are taken, received and counted. False for
+    # parts sold by the litre, metre or kilogram (three decimals).
+    whole_units: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default="true",
     )
 
     # Sales price per unit, excluding VAT, used on the invoice basis.
@@ -331,6 +369,27 @@ class PartDB(Base):
         nullable=False,
         default=Decimal("0"),
         server_default="0",
+    )
+
+    # Purchase price per unit, excluding VAT: the stock value and the value
+    # of count differences. NULL when it is not known.
+    purchase_price: Mapped[Decimal | None] = mapped_column(
+        Numeric(10, 2),
+        nullable=True,
+    )
+
+    # Stock below this level is shown as a warning. NULL: no minimum.
+    min_level: Mapped[Decimal | None] = mapped_column(
+        QUANTITY,
+        nullable=True,
+    )
+
+    # File name of the part's image under STORAGE_DIR/part-images/<tenant>.
+    # A new name for every upload, so a replaced image is never served
+    # from a stale cache. NULL: no image.
+    image_file: Mapped[str | None] = mapped_column(
+        String(100),
+        nullable=True,
     )
 
     # Storage location (shelf), e.g. "14B".
@@ -359,6 +418,19 @@ class PartDB(Base):
         viewonly=True,
         order_by="PartNumberDB.sequence",
     )
+
+    barcodes: Mapped[list["PartBarcodeDB"]] = relationship(
+        viewonly=True,
+        order_by="PartBarcodeDB.created_at",
+    )
+
+    @property
+    def below_minimum(self) -> bool:
+        return self.min_level is not None and self.stock_quantity < self.min_level
+
+    @property
+    def has_image(self) -> bool:
+        return self.image_file is not None
 
     @property
     def aliases(self) -> list[str]:
@@ -530,6 +602,107 @@ class PartNumberDB(Base):
     )
 
 
+class PartBarcodeDB(Base):
+    """A barcode printed on a part or its package.
+
+    Scanning it gives the part and `factor` units of it: a box barcode with
+    factor 12 adds 12 pieces. A code identifies one thing in the tenant: it
+    is never also an active article number or alias (checked by
+    PartsService under an advisory lock on the code).
+    """
+
+    __tablename__ = "part_barcodes"
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["part_id", "tenant_id"],
+            ["parts.id", "parts.tenant_id"],
+            name="fk_part_barcodes_part_same_tenant",
+        ),
+        CheckConstraint(
+            "symbology IN ({})".format(
+                ", ".join(f"'{name}'" for name in BARCODE_SYMBOLOGIES)
+            ),
+            name="ck_part_barcodes_symbology",
+        ),
+        CheckConstraint(
+            "code <> '' AND code = btrim(code)",
+            name="ck_part_barcodes_code_trimmed",
+        ),
+        CheckConstraint(
+            f"code !~ '{FORBIDDEN_POSTGRES_CLASS}'",
+            name="ck_part_barcodes_allowed_characters",
+        ),
+        CheckConstraint(
+            "package IS NULL OR (package <> '' AND package = btrim(package))",
+            name="ck_part_barcodes_package_trimmed",
+        ),
+        CheckConstraint(
+            "factor > 0",
+            name="ck_part_barcodes_factor_positive",
+        ),
+        Index(
+            "uq_part_barcodes_tenant_code",
+            "tenant_id",
+            "normalized_code",
+            unique=True,
+        ),
+        Index("ix_part_barcodes_part_id", "part_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", name="fk_part_barcodes_tenant_id_tenants"),
+        nullable=False,
+    )
+
+    part_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        # Enforced by the composite (part_id, tenant_id) foreign key.
+        nullable=False,
+    )
+
+    code: Mapped[str] = mapped_column(String(100), nullable=False)
+
+    # Same normalization as part_numbers.normalized_number, so a scanned
+    # code is compared the same way whichever table it is in.
+    normalized_code: Mapped[str] = mapped_column(
+        String(100),
+        Computed("upper(btrim(code))", persisted=True),
+    )
+
+    symbology: Mapped[str] = mapped_column(String(20), nullable=False)
+
+    # What the code is printed on, e.g. "kartong". NULL: a single unit.
+    package: Mapped[str | None] = mapped_column(String(30), nullable=True)
+
+    # Units of the part per scan.
+    factor: Mapped[Decimal] = mapped_column(
+        QUANTITY,
+        nullable=False,
+        default=Decimal("1"),
+        server_default="1",
+    )
+
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", name="fk_part_barcodes_created_by_users"),
+        nullable=True,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+
 class PartWithdrawalDB(Base):
     __tablename__ = "part_withdrawals"
 
@@ -583,18 +756,18 @@ class PartWithdrawalDB(Base):
         nullable=False,
     )
 
-    quantity: Mapped[int] = mapped_column(
-        Integer,
+    quantity: Mapped[Decimal] = mapped_column(
+        QUANTITY,
         nullable=False,
     )
 
     # How much of `quantity` the recorded stock did not cover. The part was
     # on the shelf but not in the system; the withdrawal is still registered
     # so the technician is never blocked, and the part is flagged for count.
-    shortfall: Mapped[int] = mapped_column(
-        Integer,
+    shortfall: Mapped[Decimal] = mapped_column(
+        QUANTITY,
         nullable=False,
-        default=0,
+        default=Decimal("0"),
         server_default="0",
     )
 
@@ -656,7 +829,7 @@ class PartReturnDB(Base):
         nullable=False,
     )
 
-    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    quantity: Mapped[Decimal] = mapped_column(QUANTITY, nullable=False)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -732,8 +905,8 @@ class StockReceiptDB(Base):
         nullable=False,
     )
 
-    quantity: Mapped[int] = mapped_column(
-        Integer,
+    quantity: Mapped[Decimal] = mapped_column(
+        QUANTITY,
         nullable=False,
     )
 
@@ -807,13 +980,13 @@ class ReconciliationDB(Base):
         nullable=False,
     )
 
-    expected_quantity: Mapped[int] = mapped_column(
-        Integer,
+    expected_quantity: Mapped[Decimal] = mapped_column(
+        QUANTITY,
         nullable=False,
     )
 
-    actual_quantity: Mapped[int] = mapped_column(
-        Integer,
+    actual_quantity: Mapped[Decimal] = mapped_column(
+        QUANTITY,
         nullable=False,
     )
 

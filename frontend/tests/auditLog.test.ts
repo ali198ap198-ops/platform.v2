@@ -35,9 +35,14 @@ describe("describeEntry", () => {
   });
 
   it("writes prices and hours with a decimal comma", () => {
+    // Entries from before purchase prices were logged have no "price".
     assert.equal(
       describeEntry(entry("part.price_changed", { article_number: "P-1", from: "100.00", to: "125.50" })),
-      "Ändrade priset på P-1 från 100,00 kr till 125,50 kr",
+      "Ändrade försäljningspriset på P-1 från 100,00 kr till 125,50 kr",
+    );
+    assert.equal(
+      describeEntry(entry("part.price_changed", { article_number: "P-1", price: "purchase", from: null, to: "61.50" })),
+      "Ändrade inköpspriset på P-1 från inget till 61,50 kr",
     );
     assert.equal(
       describeEntry(entry("work_order.hours_adjusted", { order_number: "1001", from: "1.00", to: "1.25" })),
@@ -53,6 +58,17 @@ describe("describeEntry", () => {
     assert.match(
       describeEntry(entry("reconciliation.rejected", { counted: 5, expected: 7, difference: -2 })),
       /^Avslog .*\(-2\)$/,
+    );
+  });
+
+  it("writes decimal counts, stored as text, with a decimal comma and sign", () => {
+    assert.equal(
+      describeEntry(entry("reconciliation.approved", { counted: "12.5", expected: "12", difference: "0.5" })),
+      "Godkände en räkning: 12,5 räknade mot 12 i systemet (+0,5)",
+    );
+    assert.match(
+      describeEntry(entry("reconciliation.approved", { counted: "0", expected: "0", difference: "0" })),
+      /\(0\)$/,
     );
   });
 

@@ -5,6 +5,7 @@ Development runs with the defaults below. In production
 secrets and origins are set explicitly: see Settings.check_production.
 """
 
+from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
@@ -64,6 +65,10 @@ class Settings(BaseSettings):
 
     OLLAMA_BASE_URL: str = "http://localhost:11434"
     OLLAMA_MODEL: str = "llama3.1:8b"
+
+    # Uploaded files (part images, knowledge documents). A volume that the
+    # backup includes in the Docker setup.
+    STORAGE_DIR: Path = Path("storage")
 
     # Labour rate per hour, excluding VAT, on the invoice basis.
     WORKSHOP_HOURLY_RATE: float = Field(default=895.0, ge=0)

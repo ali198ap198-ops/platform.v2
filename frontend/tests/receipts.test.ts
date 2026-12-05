@@ -3,31 +3,11 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
-  MAX_RECEIPT_QUANTITY,
   MAX_RECEIPT_REFERENCE_LENGTH,
   newIdempotencyKey,
   normalizeReceiptReference,
-  parseReceiptQuantity,
   receiptStockPreview,
 } from "../src/workshop/receipts.ts";
-
-describe("parseReceiptQuantity", () => {
-  it("accepts whole numbers from 1", () => {
-    assert.equal(parseReceiptQuantity("1"), 1);
-    assert.equal(parseReceiptQuantity("250"), 250);
-    assert.equal(parseReceiptQuantity(String(MAX_RECEIPT_QUANTITY)), MAX_RECEIPT_QUANTITY);
-  });
-
-  it("rejects empty, zero, negative and fractional values", () => {
-    for (const value of ["", "  ", "0", "-3", "1.5", "abc"]) {
-      assert.equal(parseReceiptQuantity(value), null, value);
-    }
-  });
-
-  it("rejects values above the backend's maximum", () => {
-    assert.equal(parseReceiptQuantity(String(MAX_RECEIPT_QUANTITY + 1)), null);
-  });
-});
 
 describe("normalizeReceiptReference", () => {
   it("trims the reference", () => {
@@ -48,7 +28,14 @@ describe("receiptStockPreview", () => {
   it("shows the stock before and after the receipt", () => {
     assert.equal(
       receiptStockPreview(3, 5),
-      "Registrerat saldo 3, efter inleverans 8.",
+      "Registrerat saldo 3 st, efter inleverans 8 st.",
+    );
+  });
+
+  it("adds decimals exactly and writes them the Swedish way", () => {
+    assert.equal(
+      receiptStockPreview(0.1, 0.2, "l"),
+      "Registrerat saldo 0,1 l, efter inleverans 0,3 l.",
     );
   });
 });

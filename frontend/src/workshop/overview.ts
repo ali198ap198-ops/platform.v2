@@ -1,9 +1,5 @@
 import type { Part, PartWithdrawal, Reconciliation, WorkOrder } from "./types";
 
-// Parts at or below this stock are listed as low. The data model has no
-// reorder level per part yet, so one threshold applies to all parts.
-export const LOW_STOCK_THRESHOLD = 5;
-
 export const LATEST_WITHDRAWALS_LIMIT = 10;
 
 function newestFirst<T extends { created_at: string }>(items: T[]): T[] {
@@ -15,13 +11,18 @@ export function openWorkOrders(workOrders: WorkOrder[]): WorkOrder[] {
   return newestFirst(workOrders.filter((order) => order.status === "open"));
 }
 
-// Lowest stock first; equal stock by article number.
-export function lowStockParts(parts: Part[], threshold = LOW_STOCK_THRESHOLD): Part[] {
+/**
+ * Parts that need ordering: below their minimum level, or out of stock
+ * (zero or less) when they have no minimum. Furthest below the minimum
+ * first, then by article number.
+ */
+export function lowStockParts(parts: Part[]): Part[] {
+  const shortage = (part: Part) => part.stock_quantity - (part.min_level ?? 0);
   return parts
-    .filter((part) => part.stock_quantity <= threshold)
+    .filter((part) => part.below_minimum || part.stock_quantity <= 0)
     .sort(
       (a, b) =>
-        a.stock_quantity - b.stock_quantity ||
+        shortage(a) - shortage(b) ||
         a.article_number.localeCompare(b.article_number, "sv"),
     );
 }

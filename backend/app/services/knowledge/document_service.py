@@ -5,12 +5,13 @@ from fastapi import HTTPException, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.services.knowledge.models import KnowledgeDocumentDB
 from app.services.knowledge.pdf_service import pdf_service
 from app.services.knowledge.indexing_service import indexing_service
 
 
-STORAGE_DIR = Path("storage/knowledge")
+STORAGE_DIR = settings.STORAGE_DIR / "knowledge"
 MAX_FILE_SIZE = 20 * 1024 * 1024
 
 

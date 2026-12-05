@@ -7,17 +7,21 @@ approvals.
 
 import uuid
 
+from decimal import Decimal
+
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.workshop.common import (
     CONFLICTS_WITH_EXISTING,
+    check_quantity,
     commit,
     conflict,
     constraint_name,
     get_open_work_order,
     lock_part,
+    quantity_text,
 )
 from app.workshop.models import (
     PartReturnDB,
@@ -69,9 +73,9 @@ def net_quantities(
     db: Session,
     tenant_id: uuid.UUID,
     work_order_id: uuid.UUID,
-) -> dict[uuid.UUID, int]:
+) -> dict[uuid.UUID, Decimal]:
     """Part id -> withdrawn minus returned on the work order."""
-    net: dict[uuid.UUID, int] = {}
+    net: dict[uuid.UUID, Decimal] = {}
     for part_id, quantity in db.execute(
         select(PartWithdrawalDB.part_id, func.sum(PartWithdrawalDB.quantity))
         .where(
@@ -80,7 +84,7 @@ def net_quantities(
         )
         .group_by(PartWithdrawalDB.part_id)
     ):
-        net[part_id] = net.get(part_id, 0) + int(quantity)
+        net[part_id] = net.get(part_id, Decimal("0")) + quantity
     for part_id, quantity in db.execute(
         select(PartReturnDB.part_id, func.sum(PartReturnDB.quantity))
         .where(
@@ -89,7 +93,7 @@ def net_quantities(
         )
         .group_by(PartReturnDB.part_id)
     ):
-        net[part_id] = net.get(part_id, 0) - int(quantity)
+        net[part_id] = net.get(part_id, Decimal("0")) - quantity
     return net
 
 
@@ -105,13 +109,14 @@ class StockService:
 
         try:
             part = lock_part(db, tenant_id, data.part_id)
+            check_quantity(part, data.quantity)
             work_order = get_open_work_order(db, tenant_id, data.work_order_id)
 
             # The technician is never blocked: if the system shows less than
             # was taken, the part was on the shelf but not in the system.
             # The stock goes to zero, the difference is recorded on the
             # withdrawal and the part is flagged for count.
-            shortfall = max(0, data.quantity - part.stock_quantity)
+            shortfall = max(Decimal("0"), data.quantity - part.stock_quantity)
             part.stock_quantity -= data.quantity - shortfall
             if shortfall:
                 part.needs_count = True
@@ -173,6 +178,8 @@ class StockService:
             if existing is not None:
                 db.rollback()  # release the part lock; nothing was changed
                 return _replayed_receipt(existing, user_id, data), False
+
+            check_quantity(part, data.quantity)
 
             if part.stock_quantity > MAX_QUANTITY - data.quantity:
                 raise conflict("Stock would exceed the maximum quantity")
@@ -249,10 +256,13 @@ class StockService:
                 db, tenant_id, data.work_order_id, lock=True,
             )
             part = lock_part(db, tenant_id, data.part_id)
+            check_quantity(part, data.quantity)
 
-            on_order = net_quantities(db, tenant_id, work_order.id).get(part.id, 0)
+            on_order = net_quantities(db, tenant_id, work_order.id).get(part.id, Decimal("0"))
             if data.quantity > on_order:
-                raise conflict(f"Only {on_order} of this part is on the work order")
+                raise conflict(
+                    f"Only {quantity_text(on_order)} of this part is on the work order"
+                )
 
             part.stock_quantity += data.quantity
             returned = PartReturnDB(

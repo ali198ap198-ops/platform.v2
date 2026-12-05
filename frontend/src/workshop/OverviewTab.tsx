@@ -2,9 +2,9 @@ import { useMemo } from "react";
 import type { Part, PartWithdrawal, Reconciliation, WorkOrder, WorkshopUser } from "./types";
 import { formatDateTime, formatDifference, indexById, userLabel } from "./utils";
 import { useUserDirectory } from "./userDirectory";
+import { formatQuantity } from "./quantities";
 import {
   LATEST_WITHDRAWALS_LIMIT,
-  LOW_STOCK_THRESHOLD,
   latestWithdrawals,
   lowStockParts,
   openWorkOrders,
@@ -60,7 +60,7 @@ function OverviewTab({
     { label: "Öppna arbetsordrar", value: open.length, hint: "Visa arbetsordrar", target: "work-orders" },
     { label: "Artiklar", value: parts.length, hint: "Visa artiklar och saldo", target: "parts" },
     {
-      label: `Lågt saldo (≤ ${LOW_STOCK_THRESHOLD})`,
+      label: "Under miniminivå",
       value: lowStock.length,
       hint: "Visa artiklar",
       target: "parts",
@@ -95,13 +95,15 @@ function OverviewTab({
       <div className="overview-sections">
         <section className="overview-section">
           <div className="overview-section-heading">
-            <h3>Lågt lagersaldo</h3>
+            <h3>Under miniminivå eller slut</h3>
             <button type="button" className="overview-link" onClick={() => onNavigate("parts")}>
               Alla artiklar
             </button>
           </div>
           {lowStock.length === 0 ? (
-            <p className="part-picker-hint">Inga artiklar har saldo {LOW_STOCK_THRESHOLD} eller lägre.</p>
+            <p className="part-picker-hint">
+              Inga artiklar ligger under sin miniminivå. Miniminivån sätts på artikelkortet.
+            </p>
           ) : (
             <ul className="overview-list">
               {lowStock.slice(0, LIST_LIMIT).map((part) => (
@@ -109,8 +111,9 @@ function OverviewTab({
                   <span>
                     <strong>{part.article_number}</strong> {part.name}
                   </span>
-                  <span className={`stock-pill ${part.stock_quantity === 0 ? "empty" : ""}`}>
-                    Saldo: {part.stock_quantity}
+                  <span className={`stock-pill ${part.stock_quantity <= 0 ? "empty" : ""}`}>
+                    Saldo: {formatQuantity(part.stock_quantity, part.unit)}
+                    {part.min_level !== null && ` (min ${formatQuantity(part.min_level, part.unit)})`}
                   </span>
                 </li>
               ))}
@@ -118,7 +121,7 @@ function OverviewTab({
           )}
           {lowStock.length > LIST_LIMIT && (
             <p className="part-picker-hint">
-              Visar {LIST_LIMIT} av {lowStock.length} artiklar med lågt saldo.
+              Visar {LIST_LIMIT} av {lowStock.length} artiklar under miniminivå eller slut.
             </p>
           )}
         </section>

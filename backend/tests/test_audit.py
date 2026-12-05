@@ -209,9 +209,25 @@ def test_a_price_change_is_recorded_but_not_an_unchanged_price(client, company, 
     as_(client, company, "admin").patch(path, json={"unit_price": "125.50"})
 
     [entry] = entries("part.price_changed")
-    assert entry.details == {"article_number": "P-1", "from": "100.00", "to": "125.50"}
+    assert entry.details == {
+        "article_number": "P-1", "price": "sales", "from": "100.00", "to": "125.50",
+    }
     assert entry.entity_type == "part"
     assert entry.actor_id == uuid.UUID(company["admin"]["id"])
+
+
+def test_a_purchase_price_change_is_recorded_also_when_it_is_cleared(client, company, workshop):
+    path = f"/workshop/parts/{workshop['part']['id']}"
+    admin = as_(client, company, "admin")
+    assert admin.patch(path, json={"purchase_price": "61.5"}).status_code == 200
+    assert admin.patch(path, json={"purchase_price": "61.50"}).status_code == 200
+    assert admin.patch(path, json={"purchase_price": None}).status_code == 200
+
+    changes = [e.details for e in entries("part.price_changed")]
+    assert changes == [
+        {"article_number": "P-1", "price": "purchase", "from": None, "to": "61.50"},
+        {"article_number": "P-1", "price": "purchase", "from": "61.50", "to": None},
+    ]
 
 
 def test_hours_reopening_and_invoicing_are_recorded(client, company, workshop):
@@ -256,12 +272,13 @@ def test_approving_and_rejecting_counts_is_recorded_with_the_difference(client, 
                       json={"decision": "rejected"}).status_code == 200
 
     [approved] = entries("reconciliation.approved")
-    assert approved.details["expected"] == 10
-    assert approved.details["counted"] == 7
-    assert approved.details["difference"] == -3
+    # Quantities are written as text: they can have decimals (litres).
+    assert approved.details["expected"] == "10"
+    assert approved.details["counted"] == "7"
+    assert approved.details["difference"] == "-3"
     assert approved.details["counted_by"] == company["admin"]["id"]
     [rejected] = entries("reconciliation.rejected")
-    assert rejected.details["difference"] == 2
+    assert rejected.details["difference"] == "2"
 
 
 # -------------------------

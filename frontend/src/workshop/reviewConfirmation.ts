@@ -2,6 +2,7 @@ import type { Part, Reconciliation, ReviewDecision } from "./types";
 // The .ts extension lets `node --test` load this module directly
 // (tsconfig allows it); Vite resolves it as usual.
 import { formatDifference } from "./utils.ts";
+import { formatNumber } from "./quantities.ts";
 
 // A pending reconciliation is stale when the part's stock has changed since
 // the count. The backend refuses to approve it (409), so the UI blocks
@@ -40,7 +41,7 @@ export function reviewConfirmationText(
     const difference = formatDifference(item.expected_quantity, item.actual_quantity);
     return (
       `Godkänn avstämningen för ${article}? Lagersaldot ändras från ` +
-      `${item.expected_quantity} till ${item.actual_quantity} (differens ${difference}). ` +
+      `${formatNumber(item.expected_quantity)} till ${formatNumber(item.actual_quantity)} (differens ${difference}). ` +
       "Beslutet kan inte ångras."
     );
   }

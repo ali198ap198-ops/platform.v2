@@ -10,7 +10,15 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.audit.service import AuditAction, record
-from app.workshop.common import commit, conflict, lock_part, not_found, now
+from app.workshop.common import (
+    check_quantity,
+    commit,
+    conflict,
+    lock_part,
+    not_found,
+    now,
+    quantity_text,
+)
 from app.workshop.models import ReconciliationDB
 
 
@@ -35,6 +43,7 @@ class ReconciliationService:
             # only after any in-flight withdrawal has committed, and the lock
             # is held until this reconciliation is committed.
             part = lock_part(db, tenant_id, data.part_id)
+            check_quantity(part, data.actual_quantity)
 
             reconciliation = ReconciliationDB(
                 tenant_id=tenant_id,
@@ -116,9 +125,11 @@ class ReconciliationService:
                 entity_type="reconciliation", entity_id=reconciliation.id,
                 details={
                     "part_id": str(reconciliation.part_id),
-                    "expected": reconciliation.expected_quantity,
-                    "counted": reconciliation.actual_quantity,
-                    "difference": reconciliation.actual_quantity - reconciliation.expected_quantity,
+                    "expected": quantity_text(reconciliation.expected_quantity),
+                    "counted": quantity_text(reconciliation.actual_quantity),
+                    "difference": quantity_text(
+                        reconciliation.actual_quantity - reconciliation.expected_quantity
+                    ),
                     "counted_by": str(reconciliation.created_by) if reconciliation.created_by else None,
                 },
             )

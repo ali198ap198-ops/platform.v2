@@ -15,7 +15,7 @@ Utvecklarguide och regler finns i [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md), och pl
 - **Mina jobb** (tekniker, startsida i mobilen): egna jobb först, sedan lediga jobb som vem som helst kan ta.
 - **Arbetsordern** visar kundens namn, telefon (ring med ett tryck) och adress (öppnar kartan), maskinkortet (MK-nummer, modell, årsmodell, reg.nr) och maskinens tidigare jobb.
 - **Klockan** startar när teknikern öppnar ett nytt jobb. Den kan pausas och fortsättas. "Klar" stoppar den och debiterar per påbörjad kvart.
-- **Artiklar** läggs till genom att skanna streckkod/QR med kameran, skriva koden (även handskanner) eller söka på namn eller hylla. Varje artikel prissätts på ordern och dras från lagret. Finns inte saldot i systemet registreras uttaget ändå och artikeln flaggas för inventering, så att teknikern aldrig blir stoppad.
+- **Artiklar** läggs till genom att skanna streckkod/QR med kameran, skriva koden (även handskanner) eller söka på namn eller hylla. En förpacknings streckkod lägger till hela förpackningen (till exempel 12 st). Artiklar som säljs per liter, meter eller kilo anges med decimaler. Varje artikel prissätts på ordern och dras från lagret. Finns inte saldot i systemet registreras uttaget ändå och artikeln flaggas för inventering, så att teknikern aldrig blir stoppad.
 - **Utfört arbete** skrivs eller dikteras (svenska) och sparas automatiskt. Texten följer med till fakturaunderlaget.
 - **Kontoret** (Arbetsordrar): klara att fakturera, pågående och nya jobb. Kontoret skapar arbetsordrar (nummer sätts automatiskt), väljer tekniker, justerar timmar, kopierar fakturaunderlaget, markerar fakturerad eller öppnar ordern igen. Kunder och maskinkort läggs upp i samma vy.
 - **Inleverans direkt till en arbetsorder**: materialet registreras som inlevererat och uttaget på ordern i ett steg.
@@ -24,7 +24,12 @@ Utvecklarguide och regler finns i [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md), och pl
 ### 1.2 Workshop: lagerhantering och spårbarhet
 
 - **Arbetsordrar** med ordernummer som är unika per tenant och status Ny, Pågår, Pausad, Klar att fakturera och Fakturerad.
-- **Artiklar** med lagersaldo som aldrig kan bli negativt.
+- **Artiklar** med lagersaldo som aldrig kan bli negativt. Artikelkortet har:
+  - enhet (till exempel st, par, sats, förp, l, m eller kg) och valet hela enheter eller decimaler, så att olja kan tas ut som 2,5 l men en filter bara i hela styck;
+  - flera streckkoder per artikel (EAN-13, EAN-8, UPC-A, Code 128 med flera), där en förpacknings kod kan stå för flera enheter; kontrollsiffran i EAN och UPC kontrolleras;
+  - inköpspris, försäljningspris och miniminivå, med "under miniminivå" i översikten;
+  - en produktbild som sparas på servern (omkodad till WebP utan EXIF-data);
+  - artikelnummer, alias och streckkoder delar en och samma nummerserie per företag, så att en skanning aldrig kan peka på två artiklar.
 - **Artikelnummer och historik:**
   - varje artikel har ett aktivt primärnummer och kan ha alias;
   - primärnumret kan bytas, och det gamla numret kan behållas som alias;

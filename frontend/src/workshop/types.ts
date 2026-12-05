@@ -1,7 +1,9 @@
 import type { UserRole } from "../roles";
+import type { BarcodeSymbology } from "./barcodes";
 
 // Mirrors backend/app/workshop/schemas.py. UUIDs and datetimes arrive as
-// strings in JSON.
+// strings in JSON; quantities as numbers (up to three decimals); money as
+// decimal strings.
 
 export type WorkOrder = {
   id: string;
@@ -30,6 +32,26 @@ export type RetiredPartNumber = {
   retired_at: string;
 };
 
+// A barcode on the part or on a package of it: one scan means `factor`
+// units of the part.
+export type PartBarcode = {
+  id: string;
+  part_id: string;
+  code: string;
+  symbology: BarcodeSymbology;
+  package: string | null;
+  factor: number;
+  created_by: string | null;
+  created_at: string;
+};
+
+export type PartBarcodeCreate = {
+  code: string;
+  symbology: BarcodeSymbology;
+  package?: string | null;
+  factor: number;
+};
+
 export type Part = {
   id: string;
   // The active primary number.
@@ -38,6 +60,19 @@ export type Part = {
   description: string | null;
   stock_quantity: number;
   created_at: string;
+  // "st", "l", "m", ...; whole_units false allows three decimals.
+  unit: string;
+  whole_units: boolean;
+  unit_price: string;
+  purchase_price: string | null;
+  min_level: number | null;
+  below_minimum: boolean;
+  location: string | null;
+  needs_count: boolean;
+  has_image: boolean;
+  // Changes with every new image (use it to refetch).
+  image_file: string | null;
+  barcodes: PartBarcode[];
   // Active aliases: searchable and selectable like the primary number.
   // Optional: older backends do not send it; read it with `?? []`.
   aliases?: string[];
@@ -78,7 +113,24 @@ export type PartCreate = {
   name: string;
   description?: string | null;
   initial_stock: number;
+  unit: string;
+  whole_units: boolean;
+  unit_price: string;
+  purchase_price: string | null;
+  min_level: number | null;
 };
+
+// PATCH /workshop/parts/{id}: only the fields sent change.
+export type PartUpdate = Partial<{
+  name: string;
+  description: string | null;
+  unit: string;
+  whole_units: boolean;
+  unit_price: string;
+  purchase_price: string | null;
+  min_level: number | null;
+  location: string | null;
+}>;
 
 export type PartWithdrawal = {
   id: string;
@@ -86,6 +138,8 @@ export type PartWithdrawal = {
   work_order_id: string;
   user_id: string;
   quantity: number;
+  // Part of the quantity the recorded stock did not cover.
+  shortfall?: number;
   created_at: string;
 };
 

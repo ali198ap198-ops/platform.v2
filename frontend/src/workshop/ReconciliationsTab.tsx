@@ -31,6 +31,7 @@ import {
 } from "./reviewConfirmation";
 import PartPicker from "./PartPicker";
 import DateTimeCell from "./DateTimeCell";
+import { formatNumber, formatQuantity, parseQuantity, quantityProblem, quantityStep } from "./quantities";
 
 type PendingReview = { item: Reconciliation; decision: ReviewDecision };
 
@@ -108,13 +109,12 @@ function ReconciliationsTab({
   }, [partId]);
 
   const selectedPart = partId ? partsById.get(partId) ?? null : null;
-  const actualValue = Number(actualQuantity);
-  const actualValid =
-    actualQuantity.trim() !== "" && Number.isInteger(actualValue) && actualValue >= 0;
+  const actualValue = parseQuantity(actualQuantity, selectedPart, true);
+  const actualValid = actualValue !== null;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selectedPart || !actualValid || saving) return;
+    if (!selectedPart || actualValue === null || saving) return;
 
     setSaving(true);
     setError("");
@@ -156,7 +156,7 @@ function ReconciliationsTab({
       await onReview(item.id, decision);
       setSuccess(
         decision === "approved"
-          ? `Avstämningen godkändes. Lagersaldot för ${part?.article_number ?? "artikeln"} är nu ${item.actual_quantity}.`
+          ? `Avstämningen godkändes. Lagersaldot för ${part?.article_number ?? "artikeln"} är nu ${formatQuantity(item.actual_quantity, part?.unit)}.`
           : "Avstämningen avslogs. Lagret är oförändrat."
       );
     } catch (err) {
@@ -189,13 +189,13 @@ function ReconciliationsTab({
             </div>
 
             <label>
-              Faktiskt antal
+              Faktiskt antal{selectedPart ? ` (${selectedPart.unit})` : ""}
               <input
                 ref={actualRef}
                 className="user-role-select"
                 type="number"
                 min={0}
-                step={1}
+                step={quantityStep(selectedPart)}
                 value={actualQuantity}
                 onChange={(event) => setActualQuantity(event.target.value)}
                 disabled={saving || !selectedPart}
@@ -214,11 +214,17 @@ function ReconciliationsTab({
             </label>
           </div>
 
-          {selectedPart && actualValid && (
+          {selectedPart && actualValue !== null && (
             <p className="part-picker-hint">
-              Registrerat saldo {selectedPart.stock_quantity}, räknat {actualValue}:
-              differens {formatDifference(selectedPart.stock_quantity, actualValue)}.
+              Registrerat saldo {formatQuantity(selectedPart.stock_quantity, selectedPart.unit)}, räknat{" "}
+              {formatQuantity(actualValue, selectedPart.unit)}: differens{" "}
+              {formatDifference(selectedPart.stock_quantity, actualValue)}.
             </p>
+          )}
+          {selectedPart && quantityProblem(actualQuantity, selectedPart, true) && (
+            <div className="workshop-warning workshop-form-message">
+              {quantityProblem(actualQuantity, selectedPart, true)}
+            </div>
           )}
 
           <button
@@ -293,8 +299,8 @@ function ReconciliationsTab({
                                 "Okänd artikel"
                               )}
                             </td>
-                            <td className="num">{item.expected_quantity}</td>
-                            <td className="num">{item.actual_quantity}</td>
+                            <td className="num">{formatNumber(item.expected_quantity)}</td>
+                            <td className="num">{formatNumber(item.actual_quantity)}</td>
                             <td
                               className={
                                 difference < 0
@@ -351,8 +357,8 @@ function ReconciliationsTab({
                               <td colSpan={fullWidth}>
                                 <div className="workshop-stale">
                                   Saldot för {part?.article_number} har ändrats sedan
-                                  räkningen ({item.expected_quantity} → nu{" "}
-                                  {part?.stock_quantity}). Godkännande är spärrat –
+                                  räkningen ({formatNumber(item.expected_quantity)} → nu{" "}
+                                  {formatNumber(part?.stock_quantity ?? 0)}). Godkännande är spärrat –
                                   avslå och registrera en ny räkning.
                                 </div>
                               </td>

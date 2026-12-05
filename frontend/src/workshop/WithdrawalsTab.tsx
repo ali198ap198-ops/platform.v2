@@ -10,6 +10,7 @@ import { workshopErrorMessage } from "./messages";
 import { formatDateTime, userLabel } from "./utils";
 import { useUserDirectory } from "./userDirectory";
 import PartPicker from "./PartPicker";
+import { formatQuantity, parseQuantity, quantityProblem, quantityStep } from "./quantities";
 
 type Confirmation = {
   partId: string;
@@ -52,11 +53,11 @@ function WithdrawalsTab({
   const quantityRef = useRef<HTMLInputElement>(null);
 
   const selectedPart = partId ? partsById.get(partId) ?? null : null;
-  const quantityValue = Number(quantity);
-  const quantityValid = Number.isInteger(quantityValue) && quantityValue > 0;
+  const quantityValue = parseQuantity(quantity, selectedPart);
+  const quantityValid = quantityValue !== null;
   const exceedsStock =
     selectedPart !== null &&
-    quantityValid &&
+    quantityValue !== null &&
     quantityValue > selectedPart.stock_quantity;
 
   // Focus moves in layout effects, i.e. synchronously right after React
@@ -83,7 +84,7 @@ function WithdrawalsTab({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!workOrderId || !selectedPart || !quantityValid || saving) return;
+    if (!workOrderId || !selectedPart || quantityValue === null || saving) return;
 
     const orderNumber =
       workOrders.find((order) => order.id === workOrderId)?.order_number ?? "";
@@ -164,13 +165,13 @@ function WithdrawalsTab({
               </div>
 
               <label>
-                Antal
+                Antal{selectedPart ? ` (${selectedPart.unit})` : ""}
                 <input
                   ref={quantityRef}
                   className="user-role-select workshop-quantity"
                   type="number"
-                  min={1}
-                  step={1}
+                  min={0}
+                  step={quantityStep(selectedPart)}
                   value={quantity}
                   onChange={(event) => setQuantity(event.target.value)}
                   disabled={saving || !selectedPart}
@@ -182,25 +183,26 @@ function WithdrawalsTab({
 
           {!quantityValid && selectedPart && (
             <div className="workshop-warning workshop-form-message">
-              Antalet måste vara ett heltal större än 0.
+              {quantityProblem(quantity, selectedPart) || "Ange antal."}
             </div>
           )}
           {exceedsStock && selectedPart && (
             <div className="workshop-warning workshop-form-message">
-              Antalet överstiger registrerat saldo ({selectedPart.stock_quantity}).
-              Uttaget avvisas om saldot inte räcker.
+              Antalet överstiger registrerat saldo (
+              {formatQuantity(selectedPart.stock_quantity, selectedPart.unit)}). Uttaget
+              registreras ändå, och artikeln flaggas för inventering.
             </div>
           )}
           {error && <div className="document-error workshop-form-message">{error}</div>}
           {confirmation && (
             <div className="workshop-success workshop-form-message">
-              Registrerat: {confirmation.quantity} st{" "}
+              Registrerat: {formatQuantity(confirmation.quantity, confirmedPart?.unit)}{" "}
               {confirmedPart
                 ? `${confirmedPart.article_number} ${confirmedPart.name}`
                 : "artikel"}{" "}
               på arbetsorder {confirmation.orderNumber}.
               {confirmedPart &&
-                ` Aktuellt saldo: ${confirmedPart.stock_quantity}.`}
+                ` Aktuellt saldo: ${formatQuantity(confirmedPart.stock_quantity, confirmedPart.unit)}.`}
             </div>
           )}
 
@@ -251,7 +253,7 @@ function WithdrawalsTab({
                           "Okänd artikel"
                         )}
                       </td>
-                      <td>{item.quantity}</td>
+                      <td>{formatQuantity(item.quantity, part?.unit)}</td>
                       <td>{userLabel(item.user_id, currentUser, userDirectory)}</td>
                     </tr>
                   );

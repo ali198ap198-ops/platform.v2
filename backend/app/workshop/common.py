@@ -7,9 +7,10 @@ changes. Every lookup here is filtered on the tenant.
 import uuid
 
 from datetime import datetime, timezone
+from decimal import Decimal
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -21,6 +22,7 @@ CLOSED_STATUSES = ("completed", "invoiced")
 WORK_ORDER_CLOSED = "The work order is completed. Reopen it first."
 
 CONFLICTS_WITH_EXISTING = "The change conflicts with existing data"
+WHOLE_UNITS_ONLY = "The part is counted in whole units"
 CONCURRENT_CHANGE = "The change conflicted with a concurrent change. Try again."
 
 # deadlock_detected, lock_not_available, serialization_failure: the
@@ -84,6 +86,33 @@ def commit(
     except Exception:
         db.rollback()
         raise
+
+
+def quantity_text(quantity: Decimal) -> str:
+    """2.500 -> "2.5", 3.000 -> "3": for messages and the audit log."""
+    return f"{quantity.normalize():f}"
+
+
+def check_quantity(part: PartDB, quantity: Decimal) -> None:
+    """422 unless `quantity` suits the part: whole for whole-unit parts."""
+    if part.whole_units and quantity != quantity.to_integral_value():
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=WHOLE_UNITS_ONLY,
+        )
+
+
+def claim_code(db: Session, tenant_id: uuid.UUID, normalized: str) -> None:
+    """Hold the tenant's code `normalized` until the transaction ends.
+
+    Article numbers, aliases and barcodes share one namespace: a scanned
+    code must give one part. They live in two tables, so no unique index
+    covers both; every operation that gives a part a code takes this lock
+    first, then checks both tables. It is taken before any row lock and
+    at most one per transaction, so it cannot be part of a lock cycle.
+    """
+    key = f"part-code:{tenant_id}:{normalized}"
+    db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
 
 
 def lock_part(db: Session, tenant_id: uuid.UUID, part_id: uuid.UUID) -> PartDB:

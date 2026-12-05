@@ -1570,3 +1570,125 @@ button {
   min-height: 40px;
   padding: 6px 10px;
 }
+
+/* Part card: details, prices, barcodes and image */
+
+.part-card {
+  text-align: left;
+}
+
+.part-card h3 {
+  margin: 18px 0 8px;
+  font-size: 15px;
+}
+
+.part-card-top {
+  display: grid;
+  grid-template-columns: minmax(160px, 220px) 1fr;
+  gap: 18px;
+  margin-bottom: 8px;
+}
+
+.part-card-image img {
+  display: block;
+  width: 100%;
+  max-height: 220px;
+  object-fit: contain;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: white;
+}
+
+.part-card-noimage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 150px;
+  border: 1px dashed #cbd5e1;
+  border-radius: 8px;
+  background: white;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.part-card-image .user-row-actions {
+  margin-top: 8px;
+}
+
+.part-card-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 14px;
+  margin: 0;
+  font-size: 14px;
+}
+
+.part-card-facts dt {
+  color: #64748b;
+}
+
+.part-card-facts dd {
+  margin: 0;
+  color: #0f172a;
+  font-weight: 600;
+}
+
+.part-card-form {
+  margin-top: 6px;
+}
+
+.part-card-form .user-primary-button {
+  margin-top: 12px;
+}
+
+.part-card-code {
+  display: flex;
+  gap: 8px;
+}
+
+.part-card-code input {
+  flex: 1;
+  min-width: 0;
+}
+
+.part-card-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: white;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.checkbox-label.checkbox-label {
+  flex-direction: row;
+  align-items: center;
+  align-self: end;
+  gap: 8px;
+  padding-bottom: 10px;
+}
+
+.part-number-badge.warn {
+  margin-left: 6px;
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.part-row-description {
+  display: block;
+  color: #64748b;
+  font-size: 12px;
+}
+
+@media (max-width: 700px) {
+  .part-card-top {
+    grid-template-columns: 1fr;
+  }
+}
