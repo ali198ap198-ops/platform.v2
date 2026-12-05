@@ -43,8 +43,10 @@ function part(overrides: Partial<Part> = {}): Part {
     purchase_price: "41.00",
     min_level: 50,
     below_minimum: false,
+    default_location_id: "loc-2b",
     location: "2B",
     needs_count: false,
+    stock_balances: [{ location_id: "loc-2b", location_code: "2B", quantity: 182.5, needs_count: false }],
     has_image: false,
     image_file: null,
     barcodes: [],
@@ -165,7 +167,9 @@ describe("the part form", () => {
       unit_price: "79.00",
       purchase_price: null,
       min_level: 50,
+      default_location_id: null,
     });
+    assert.equal(partCreate({ ...draft, locationId: "loc-14b" }, "40-0599", "1")?.default_location_id, "loc-14b");
   });
 
   it("refuses decimals for parts counted in whole units", () => {
@@ -195,6 +199,12 @@ describe("the part form", () => {
       }),
       { unit: "st", whole_units: true },
     );
+    assert.deepEqual(partUpdate(current, { ...draftFromPart(current), locationId: "loc-3a" }), {
+      default_location_id: "loc-3a",
+    });
+    assert.deepEqual(partUpdate(current, { ...draftFromPart(current), locationId: "" }), {
+      default_location_id: null,
+    });
   });
 });
 

@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.audit.service import AuditAction, record
 from app.tenants.models import Tenant, TenantCreate
 from app.tenants.db_models import TenantDB
+from app.workshop.locations_service import ensure_default_location
 
 
 class TenantService:
@@ -50,6 +51,8 @@ class TenantService:
 
         try:
             db.flush()
+            # Stock always has somewhere to go.
+            ensure_default_location(db, tenant.id)
             record(db, AuditAction.TENANT_CREATED, tenant_id=tenant.id, actor_id=actor_id,
                    entity_type="tenant", entity_id=tenant.id,
                    details={"name": tenant.name, "slug": tenant.slug})

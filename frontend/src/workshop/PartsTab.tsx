@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from "react";
-import type { Part, PartCreate, WorkshopUser } from "./types";
+import type { Part, PartCreate, StockLocation, WorkshopUser } from "./types";
 import { workshopErrorMessage } from "./messages";
 import { buildPartSearchIndex, searchParts } from "./partSearch";
 import { formatDateTime } from "./utils";
@@ -8,6 +8,9 @@ import PartCardPanel, { type PartCardActions } from "./PartCardPanel";
 import { COMMON_UNITS, EMPTY_DRAFT, draftProblems, partCreate, type PartDraft } from "./partForm";
 import { formatQuantity, quantityProblem } from "./quantities";
 import { formatMoney } from "../jobs/jobLogic";
+import LocationSelect from "./LocationSelect";
+import type { LoadMovements } from "./StockHistory";
+import { defaultLocation, locationLabel } from "./locations";
 
 // Rendering tens of thousands of table rows would be slow; only the first
 // matches are shown and the user is asked to narrow the search.
@@ -15,6 +18,10 @@ const MAX_ROWS = 200;
 
 type PartsTabProps = {
   parts: Part[];
+  partsById: Map<string, Part>;
+  locations: StockLocation[];
+  locationsById: Map<string, StockLocation>;
+  loadMovements: LoadMovements;
   currentUser: WorkshopUser;
   canManage: boolean;
   onCreate: (data: PartCreate) => Promise<void>;
@@ -28,6 +35,10 @@ type OpenPanel = { partId: string; kind: "card" | "numbers" } | null;
 
 function PartsTab({
   parts,
+  partsById,
+  locations,
+  locationsById,
+  loadMovements,
   currentUser,
   canManage,
   onCreate,
@@ -62,8 +73,12 @@ function PartsTab({
 
     try {
       await onCreate(request);
+      const place = request.default_location_id
+        ? locationsById.get(request.default_location_id)
+        : defaultLocation(locations);
       setSuccess(
-        `Artikel ${request.article_number} skapades med saldo ${formatQuantity(request.initial_stock, request.unit)}.`,
+        `Artikel ${request.article_number} skapades med saldo ${formatQuantity(request.initial_stock, request.unit)}` +
+          (place ? ` på ${locationLabel(place)}.` : "."),
       );
       setArticleNumber("");
       setDraft(EMPTY_DRAFT);
@@ -145,6 +160,16 @@ function PartsTab({
                 onChange={(event) => setDraft({ ...draft, decimals: event.target.checked })}
               />
               Säljs i delar av enheten (t.ex. 2,5 l)
+            </label>
+
+            <label>
+              Plats (där artikeln förvaras)
+              <LocationSelect
+                locations={locations}
+                value={draft.locationId}
+                emptyLabel={`Standardplatsen${defaultLocation(locations) ? ` (${locationLabel(defaultLocation(locations)!)})` : ""}`}
+                onChange={(locationId) => setDraft({ ...draft, locationId })}
+              />
             </label>
 
             <label>
@@ -236,6 +261,11 @@ function PartsTab({
           <PartCardPanel
             key={openPart.id}
             part={openPart}
+            partsById={partsById}
+            locations={locations}
+            locationsById={locationsById}
+            loadMovements={loadMovements}
+            currentUser={currentUser}
             canManage={canManage}
             actions={cardActions}
             onClose={() => setOpen(null)}
@@ -291,6 +321,7 @@ function PartsTab({
                 <tr>
                   <th>Artikelnummer</th>
                   <th>Namn</th>
+                  <th>Plats</th>
                   <th>Lagersaldo</th>
                   <th>Pris</th>
                   <th aria-label="Åtgärder" />
@@ -331,6 +362,19 @@ function PartsTab({
                       {part.description && <small className="part-row-description">{part.description}</small>}
                     </td>
                     <td>
+                      {part.location ?? "–"}
+                      {part.stock_balances.filter((balance) => balance.location_code !== part.location).length >
+                        0 && (
+                        <small className="part-row-description">
+                          Även:{" "}
+                          {part.stock_balances
+                            .filter((balance) => balance.location_code !== part.location)
+                            .map((balance) => balance.location_code)
+                            .join(", ")}
+                        </small>
+                      )}
+                    </td>
+                    <td>
                       <span
                         className={`stock-pill ${part.stock_quantity <= 0 ? "empty" : ""}`}
                       >
@@ -341,6 +385,7 @@ function PartsTab({
                           Under min ({formatQuantity(part.min_level ?? 0, part.unit)})
                         </span>
                       )}
+                      {part.needs_count && <span className="part-number-badge warn">Behöver räknas</span>}
                     </td>
                     <td>
                       {formatMoney(part.unit_price)}/{part.unit}

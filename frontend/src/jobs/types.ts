@@ -1,3 +1,5 @@
+import type { PartBalance } from "../workshop/types";
+
 // Mirrors the job flow in backend/app/workshop/schemas.py. Decimals arrive
 // as strings in JSON.
 
@@ -81,7 +83,11 @@ export type StockPart = {
   // false: litres, metres... taken with up to three decimals.
   whole_units: boolean;
   unit_price?: string;
+  // Code of the part's location (its shelf).
   location?: string | null;
+  default_location_id?: string | null;
+  // Stock per location; the technician takes from their van.
+  stock_balances?: PartBalance[];
   needs_count?: boolean;
   aliases?: string[];
   // A scan of a package barcode means `factor` units.

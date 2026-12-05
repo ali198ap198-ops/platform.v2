@@ -9,21 +9,42 @@ import {
   STALE_APPROVAL_HINT,
 } from "../src/workshop/reviewConfirmation.ts";
 
-const pending = { status: "pending" as const, expected_quantity: 10, actual_quantity: 7 };
-const part = { article_number: "A-1", stock_quantity: 10 };
+const pending = { status: "pending" as const, expected_quantity: 10, actual_quantity: 7, location_id: "van" };
+
+// The part's stock per location; only the counted location matters.
+function stock(van: number, shelf = 5) {
+  return {
+    article_number: "A-1",
+    stock_balances: [
+      { location_id: "van", location_code: "BIL-1", quantity: van, needs_count: false },
+      { location_id: "shelf", location_code: "14B", quantity: shelf, needs_count: false },
+    ],
+  };
+}
+
+const part = stock(10);
 
 describe("isStaleReconciliation", () => {
   it("is not stale while the stock still equals the expected quantity", () => {
     assert.equal(isStaleReconciliation(pending, part), false);
   });
 
-  it("is stale when the stock has changed since the count", () => {
-    assert.equal(isStaleReconciliation(pending, { stock_quantity: 8 }), true);
+  it("is stale when the stock at the counted location has changed since the count", () => {
+    assert.equal(isStaleReconciliation(pending, stock(8)), true);
+  });
+
+  it("ignores changes at other locations", () => {
+    assert.equal(isStaleReconciliation(pending, stock(10, 99)), false);
+  });
+
+  it("reads a location without a balance as zero", () => {
+    const empty = { ...pending, expected_quantity: 0, location_id: "elsewhere" };
+    assert.equal(isStaleReconciliation(empty, part), false);
   });
 
   it("is never stale once reviewed", () => {
     const approved = { ...pending, status: "approved" as const };
-    assert.equal(isStaleReconciliation(approved, { stock_quantity: 7 }), false);
+    assert.equal(isStaleReconciliation(approved, stock(7)), false);
   });
 
   it("is not stale when the part is unknown (the backend still decides)", () => {
@@ -37,7 +58,7 @@ describe("canApproveReconciliation", () => {
   });
 
   it("blocks approving a stale count", () => {
-    assert.equal(canApproveReconciliation(pending, { stock_quantity: 8 }), false);
+    assert.equal(canApproveReconciliation(pending, stock(8)), false);
   });
 
   it("blocks approving a reconciliation that is already reviewed", () => {
@@ -57,6 +78,13 @@ describe("reviewConfirmationText", () => {
       reviewConfirmationText(pending, part, "approved"),
       "Godkänn avstämningen för A-1? Lagersaldot ändras från 10 till 7 " +
         "(differens -3). Beslutet kan inte ångras.",
+    );
+  });
+
+  it("names the counted location when given", () => {
+    assert.match(
+      reviewConfirmationText(pending, part, "approved", "Servicebil Patrik"),
+      /^Godkänn avstämningen för A-1 på Servicebil Patrik\? /,
     );
   });
 

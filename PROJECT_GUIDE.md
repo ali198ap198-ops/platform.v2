@@ -263,8 +263,13 @@ record is always taken from the logged-in session, never from the request.
 - Material received into stock, linked to part, user and time, with an
   optional free-text reference (max 100 characters) such as a delivery note
   or purchase order number. There is no supplier or purchase order model.
+- Goods go to a location (`location_id`; default: the part's location,
+  else the company's default). A receipt with a `work_order_id` goes
+  straight onto that work order: it is received at the location and taken
+  out again as a withdrawal in the same transaction.
 - Stock is increased atomically under the same row lock as withdrawals and
-  reconciliations, so a pending count becomes stale after a receipt.
+  reconciliations, so a pending count at that location becomes stale after
+  a receipt.
 - A receipt that would take stock above the largest `numeric(12, 3)`
   value returns 409.
 - Receipts are never changed or deleted. There is no reversal (see 6).
@@ -284,24 +289,67 @@ record is always taken from the logged-in session, never from the request.
 
 #### Withdrawals (`stock_service.py`)
 
-- Linked to part, work order, user and time. Stock is decreased atomically
-  under a row lock. A withdrawal beyond stock is **not** refused (the
-  technician must never be stopped): stock goes to 0, the missing quantity
-  is stored as `shortfall`, and the part gets `needs_count`. An approved
-  reconciliation clears the flag.
-- Withdrawals are never changed or deleted.
+- Linked to part, work order, location, user and time. The location is
+  the one chosen, else the user's van, else the part's location, else the
+  company's default, so a technician never has to choose. Stock at the
+  location is decreased atomically under the part's row lock.
+- A withdrawal beyond the location's stock is **not** refused (the
+  technician must never be stopped): the location's balance goes below
+  zero, the part of the quantity it did not cover is stored as
+  `shortfall`, and the balance is flagged (`needs_count`). An approved
+  count at that location clears the flag.
+- Returns (`POST /workshop/returns`) put unused material back, by default
+  into the user's van, else the part's location.
+- Withdrawals and returns are never changed or deleted.
+
+#### Locations and the stock ledger (`locations_service.py`, `ledger.py`)
+
+- `stock_locations` form a tree per tenant: warehouse › zone › shelf ›
+  bin (a zone is in a warehouse, a shelf in a warehouse or a zone, a bin on
+  a shelf). A service van (`vehicle`) is a location of its own with one
+  technician (`technician_id`, a user who works on jobs; one active van
+  per technician). The trigger `stock_locations_check_parent` enforces
+  the tree, a fixed kind and an active parent in the database too.
+- Every tenant has one default location (created as "Huvudlager" with the
+  tenant, or on first use); a van cannot be the default. A part has an
+  optional `default_location_id` (its shelf), shown as `location`.
+- Codes (e.g. `14B`, `BIL-3`) are stored in upper case and are unique
+  among a tenant's active locations. A location can be archived only when
+  it is empty, not flagged and has no active locations in it; it then
+  takes no new stock, its history stays and its code can be used again.
+- `stock_balances` hold the stock per part and location, with the count
+  flag. They change only through the ledger: the trigger
+  `stock_balances_guard` refuses any other change.
+- `stock_movements` is the ledger: one row per change of a balance
+  (`opening_balance`, `receipt`, `withdrawal`, `return`, `transfer_in`,
+  `transfer_out`, `count_adjustment`), signed, with the document it comes
+  from, the user, the time and the balance after it. The BEFORE INSERT
+  trigger `stock_movements_apply` locks the location, refuses an archived
+  one, updates the balance and flags it when it goes below zero. Rows are
+  never changed or deleted (`stock_movements_append_only`). `sequence`
+  orders the ledger; `GET /workshop/stock-movements` pages with
+  `before_sequence`.
+- A part's `stock_quantity` is the sum of its balances (it may be below
+  zero), `needs_count` is true while any balance is flagged, and
+  `stock_balances` lists the locations that hold stock or are flagged.
+- Transfers (`POST /workshop/transfers`, `Idempotency-Key` as for
+  receipts) move stock between two active locations: two ledger rows in
+  one transaction. The source may go below zero and is then flagged.
 
 #### Reconciliations and review (`reconciliation_service.py`)
 
-- **Count:** the expected quantity is read under a row lock and the counted
-  quantity is recorded, with an optional comment and the user who
+- **Count:** a count is for one location (default: the part's location).
+  The expected quantity is that location's balance, read under a row lock
+  (it may be below zero), and the counted quantity is recorded, with an optional comment and the user who
   registered it (`created_by`). Creating a reconciliation never changes
   stock. Reconciliations registered before `created_by` existed have it set
   to NULL, shown as "Okänd (före spårning)".
 - **Review:** a customer admin approves or rejects a pending
   reconciliation.
-  - Approval sets stock to the counted quantity in the same transaction,
-    and is refused with 409 if stock changed after the count.
+  - Approval sets the location's stock to the counted quantity in the same
+    transaction (a `count_adjustment` in the ledger) and clears the
+    location's flag. It is refused with 409 if the location's stock
+    changed after the count.
   - The reviewer (`reviewed_by`) and the review time are recorded for
     approvals as well as rejections.
   - The reconciliation row is locked during review, so it can only be
@@ -316,7 +364,10 @@ record is always taken from the logged-in session, never from the request.
 |---|---|---|
 | Part number (primary or alias) | `created_by`; `retired_by` when retired | `created_at`; `retired_at` |
 | Receipt | `user_id` | `created_at` |
-| Withdrawal | `user_id` (plus the work order) | `created_at` |
+| Withdrawal, return | `user_id` (plus the work order and location) | `created_at` |
+| Transfer | `user_id` (plus both locations) | `created_at` |
+| Every stock change | `stock_movements.user_id` (NULL only for opening balances from the migration) | `created_at`, ordered by `sequence` |
+| Location created, archived | `created_by`, `archived_by` | `created_at`, `archived_at` |
 | Reconciliation, count | `created_by` (NULL for old rows) | `created_at` |
 | Reconciliation, review | `reviewed_by` | `reviewed_at` |
 
@@ -341,6 +392,8 @@ requires.
 | POST | `/workshop/customers`, `/workshop/machines` | `MANAGE_REGISTRY` |
 | POST, PATCH | `/workshop/parts`, `/workshop/parts/{id}`, `/aliases`, `/primary-number`, `/numbers/{number_id}/retire` | `MANAGE_PARTS` |
 | POST | `/workshop/receipts` (requires `Idempotency-Key`) | `RECEIVE_GOODS` |
+| POST, PATCH | `/workshop/locations`, `/workshop/locations/{id}`, `/{id}/default`, `/{id}/archive` | `MANAGE_PARTS` |
+| POST | `/workshop/transfers` (requires `Idempotency-Key`) | `MOVE_STOCK` |
 | POST | `/workshop/reconciliations` | `COUNT_STOCK` |
 | POST | `/workshop/reconciliations/{id}/review` | `APPROVE_COUNTS` |
 
@@ -359,8 +412,8 @@ and a frontend test fails if the two differ.
 | Role (label) | Workshop | AI assistant (`USE_AI`) | Documents (`MANAGE_KNOWLEDGE`) | Users (`MANAGE_USERS`) |
 |---|---|---|---|---|
 | `viewer` (Läsare) | Read everything | No | No | No |
-| `technician` (Tekniker) | Read; take jobs, run the clock, work text, withdrawals and returns | Yes | No | No |
-| `warehouse` (Lagermedarbetare) | Read; parts and numbers, receipts, counts (not their approval), withdrawals and returns | Yes | No | No |
+| `technician` (Tekniker) | Read; take jobs, run the clock, work text, withdrawals and returns, moving stock (loading their van) | Yes | No | No |
+| `warehouse` (Lagermedarbetare) | Read; parts, numbers and locations, receipts, transfers, counts (not their approval), withdrawals and returns | Yes | No | No |
 | `office` (Kontor) | Read; create, plan, reopen and invoice work orders, customers and machines, receipts, integrations | Yes | No | No |
 | `customer_admin` (Administratör) | Everything above, and approving counts | Yes | Yes | Own tenant; creates office, warehouse, technician and viewer users, changes their role, deactivates them and sets new passwords |
 | `platform_admin` | Denied | No, see below | No, see below | All tenants |
@@ -413,11 +466,28 @@ after login) and gets the error above.
 ### Workshop frontend (`frontend/src/workshop/`)
 
 - `WorkshopPage` ("Lager" in the menu) with the tabs Översikt,
-  Materialuttag, Arbetsordrar, Artiklar, Inleverans and Avstämning. Forms are shown only to roles that may use them; the lists
+  Materialuttag, Arbetsordrar, Artiklar, Inleverans, Flytt, Platser and
+  Avstämning. Forms are shown only to roles that may use them; the lists
   are shown to every workshop role.
 - `OverviewTab`: counters and short lists for open work orders, parts
   below their minimum level (`min_level` on the part card) or at or below
-  zero, pending reconciliations and the latest withdrawals.
+  zero, locations flagged for a count, pending reconciliations and the
+  latest withdrawals.
+- Locations (`locations.ts`, pure helpers mirroring the backend's
+  defaults, tested in `tests/locations.test.ts`):
+  - `LocationsTab` ("Platser") shows the tree with the vans, what each
+    location holds and its ledger (`StockHistory`); parts managers create,
+    change, archive and pick the default there.
+  - `TransfersTab` ("Flytt") moves stock between locations; loading one's
+    own van is the default target.
+  - `LocationSelect` is the location field in withdrawals, receipts,
+    counts and the part card, with the part's stock at each location.
+    The field is filled in with the backend's default when the part is
+    chosen, so nothing extra has to be picked.
+  - The part card shows the part's location, its stock per location and
+    its ledger.
+- In the job flow (`JobView`), material is taken from the technician's
+  van without any choice; the search hits show the stock in the van.
 - `PartPicker` searches current numbers, aliases and names.
   - Enter selects only an unambiguous active match.
   - Retired numbers are shown as history and can never be selected.
@@ -427,12 +497,14 @@ after login) and gets the error above.
   retires aliases and changes the primary number. Retiring an alias and
   changing the primary number ask for confirmation first.
 - `WithdrawalsTab` and `ReceiptsTab` confirm a registration with the new
-  stock, and list every registration with who made it.
+  stock at the location, and list every registration with its location
+  and who made it. A receipt can go straight onto an open work order.
 - `ReconciliationsTab` lists pending, approved and rejected counts with
   "Registrerad av" and "Granskad av". It asks for confirmation before a
   review is sent, stating the new stock and the difference for an
-  approval. Approval is disabled when the stock has changed since the
-  count (the backend would refuse it); rejection is still possible.
+  approval. Approval is disabled when the stock at the counted location
+  has changed since the count (the backend would refuse it); rejection is
+  still possible.
 - Users are shown as "Du" (the logged-in user), by email when known
   (`userLabel` with the user directory from `GET /workshop/users`), or as
   "Okänd användare".
@@ -440,7 +512,7 @@ after login) and gets the error above.
 ## 4. Database and migrations
 
 The schema is built by migrations only. The chain has a single head,
-`8c1d5a7e3f20`:
+`a3c9e5f17b42`:
 
 ```text
 <base> -> 0f1501a3b94c  create tenants and users
@@ -458,7 +530,8 @@ The schema is built by migrations only. The chain has a single head,
        -> 1c6e0b7d4a52  drop duplicate users tenant foreign key
        -> 2d7a9c41e8b3  add refresh tokens and login attempts
        -> 6b3e0f2c9a71  add audit log and user role check
-       -> 8c1d5a7e3f20  add part register fields, barcodes and decimal quantities (head)
+       -> 8c1d5a7e3f20  add part register fields, barcodes and decimal quantities
+       -> a3c9e5f17b42  add stock locations, balances per location, transfers and the stock ledger (head)
 ```
 
 - `0f1501a3b94c` creates `tenants` and `users`, which the removed
@@ -512,6 +585,19 @@ The schema is built by migrations only. The chain has a single head,
   while any quantity has decimals**; otherwise it **permanently deletes
   barcodes, units, purchase prices and minimum levels** (image files stay
   on disk).
+- `a3c9e5f17b42` adds `stock_locations`, `stock_balances`,
+  `stock_transfers` and `stock_movements` with their triggers, and moves
+  the stock: per tenant a default warehouse "Huvudlager", a shelf per
+  distinct `parts.location` text (trimmed, upper case) that becomes the
+  part's location, an opening balance per part with stock, the count
+  flags, and the location of every existing withdrawal, return, receipt
+  and count. Then `parts.stock_quantity`, `location` and `needs_count` are
+  dropped. Its preflight aborts if `stock_locations` exists or a location
+  text is longer than 30 characters. **Its downgrade refuses while a
+  part's total stock or a count's expected quantity is below zero**;
+  otherwise it puts the total back on the part (the location becomes the
+  code of the part's location) and **permanently deletes locations, vans,
+  transfers and the ledger**.
 - After `alembic upgrade head`, `alembic check` reports no differences
   between the migrations and the models.
 
@@ -660,11 +746,11 @@ whoever merges:
    be corrected with a reconciliation, which does not refer to the
    original record. How to correct them is an open product decision (see
    `docs/next-areas-proposal.md`).
-9. **The start stock of a part is not recorded as a movement.** It is
-   written directly to the stock, so it has no user or reference of its
-   own (the part's first primary number records who created the part).
-10. **Stock is one number per part.** Storage locations, service vans and
-   transfers come with the next step (`feat/lagerplatser`).
+9. **Opening balances from the move to locations have no user.** Stock
+   that existed before `a3c9e5f17b42` is one `opening_balance` row per
+   part without a user; everything after it is recorded with its user.
+10. **No batches, serial numbers or best-before dates yet.** They come with
+   a later step, with first-expiry-first-out picking.
 11. **AI does not use workshop data.** The AI assistant answers from
    uploaded PDF documents only.
 12. There is no ERP integration yet (Pyramid comes in a later step).

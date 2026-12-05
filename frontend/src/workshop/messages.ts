@@ -35,7 +35,7 @@ const BACKEND_MESSAGES: Record<string, string> = {
   "Idempotency-Key has already been used for a different receipt":
     "Inleveransen kunde inte registreras eftersom den krockade med en tidigare registrering. Kontrollera listan och försök igen.",
   "Stock would exceed the maximum quantity":
-    "Inleveransen skulle ge ett lagersaldo över det högsta tillåtna. Kontrollera antalet.",
+    "Saldot på platsen skulle bli högre än det högsta tillåtna. Kontrollera antalet.",
   "Reconciliation has already been reviewed":
     "Avstämningen har redan granskats av någon annan.",
   "Stock has changed since the count was recorded. Create a new reconciliation.":
@@ -73,7 +73,56 @@ const BACKEND_MESSAGES: Record<string, string> = {
   "The image is larger than 15 MB": "Bilden är större än 15 MB. Välj en mindre bild.",
   "The image has more than 50 megapixels":
     "Bilden har för hög upplösning (mer än 50 megapixlar). Välj en mindre bild.",
+  // Stock locations (backend/app/workshop/locations_service.py).
+  "Location not found": "Platsen hittades inte.",
+  "The location is archived": "Platsen är arkiverad och tar inte emot något nytt.",
+  "Location code already exists": "Det finns redan en aktiv plats med den koden.",
+  "The technician already has a vehicle": "Teknikern har redan en servicebil.",
+  "The vehicle's technician must be an active user in your company who works on jobs":
+    "Välj en aktiv tekniker i ert företag till bilen.",
+  "Only a vehicle has a technician": "Bara en servicebil kopplas till en tekniker.",
+  "The parent location is archived": "Platsen den ska ligga i är arkiverad.",
+  "The default location cannot be archived. Make another location the default first.":
+    "Standardplatsen kan inte arkiveras. Gör en annan plats till standard först.",
+  "The location still holds stock. Move or count it first.":
+    "Platsen har fortfarande saldo. Flytta eller inventera det först.",
+  "The location has stock flagged for a count. Count it first.":
+    "Platsen har artiklar som är flaggade för inventering. Räkna dem först.",
+  "The location has active locations in it. Archive them first.":
+    "Det finns aktiva platser i platsen. Arkivera dem först.",
+  "A vehicle cannot be the default location": "En servicebil kan inte vara standardplats.",
+  "A warehouse is not placed in another location": "Ett lager ligger inte i en annan plats.",
+  "A vehicle is not placed in another location": "En servicebil ligger inte i en annan plats.",
+  "A zone must be in a warehouse": "En zon ska ligga i ett lager.",
+  "A shelf must be in a warehouse or a zone": "En hylla ska ligga i ett lager eller en zon.",
+  "A bin must be on a shelf": "Ett fack ska ligga på en hylla.",
+  "Idempotency-Key has already been used for a different transfer":
+    "Flytten krockade med en tidigare registrering. Kontrollera listan och försök igen.",
 };
+
+// 422 validation messages (pydantic) the forms can still meet, by a part
+// of the message.
+const VALIDATION_MESSAGES: [string, string][] = [
+  ["Choose two different locations", "Välj två olika platser."],
+  [
+    "Code must not contain",
+    "Koden får inte innehålla tabbar, radbrytningar, osynliga tecken eller specialmellanslag.",
+  ],
+  [
+    "Name must not contain",
+    "Namnet får inte innehålla tabbar, radbrytningar, osynliga tecken eller specialmellanslag.",
+  ],
+];
+
+function validationTranslation(detail: unknown): string | null {
+  if (!Array.isArray(detail)) return null;
+  for (const issue of detail) {
+    if (typeof issue?.msg !== "string") continue;
+    const match = VALIDATION_MESSAGES.find(([english]) => issue.msg.includes(english));
+    if (match) return match[1];
+  }
+  return null;
+}
 
 // 422 from the backend's article number rule
 // (backend/app/workshop/part_number_rules.py).
@@ -110,6 +159,9 @@ export function workshopErrorMessage(error: unknown, fallback: string): string {
   if (error instanceof ApiError && isForbiddenCharacterError(error.detail)) {
     return FORBIDDEN_CHARACTER_TRANSLATION;
   }
+
+  const validation = error instanceof ApiError ? validationTranslation(error.detail) : null;
+  if (validation) return validation;
 
   if (error instanceof Error && error.message) {
     return error.message;

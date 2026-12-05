@@ -15,7 +15,7 @@ Utvecklarguide och regler finns i [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md), och pl
 - **Mina jobb** (tekniker, startsida i mobilen): egna jobb först, sedan lediga jobb som vem som helst kan ta.
 - **Arbetsordern** visar kundens namn, telefon (ring med ett tryck) och adress (öppnar kartan), maskinkortet (MK-nummer, modell, årsmodell, reg.nr) och maskinens tidigare jobb.
 - **Klockan** startar när teknikern öppnar ett nytt jobb. Den kan pausas och fortsättas. "Klar" stoppar den och debiterar per påbörjad kvart.
-- **Artiklar** läggs till genom att skanna streckkod/QR med kameran, skriva koden (även handskanner) eller söka på namn eller hylla. En förpacknings streckkod lägger till hela förpackningen (till exempel 12 st). Artiklar som säljs per liter, meter eller kilo anges med decimaler. Varje artikel prissätts på ordern och dras från lagret. Finns inte saldot i systemet registreras uttaget ändå och artikeln flaggas för inventering, så att teknikern aldrig blir stoppad.
+- **Artiklar** läggs till genom att skanna streckkod/QR med kameran, skriva koden (även handskanner) eller söka på namn eller hylla. En förpacknings streckkod lägger till hela förpackningen (till exempel 12 st). Artiklar som säljs per liter, meter eller kilo anges med decimaler. Varje artikel prissätts på ordern och dras från teknikerns servicebil (eller från artikelns hylla om teknikern inte har någon bil), utan att något behöver väljas. Finns inte saldot där i systemet registreras uttaget ändå och platsen flaggas för inventering, så att teknikern aldrig blir stoppad.
 - **Utfört arbete** skrivs eller dikteras (svenska) och sparas automatiskt. Texten följer med till fakturaunderlaget.
 - **Kontoret** (Arbetsordrar): klara att fakturera, pågående och nya jobb. Kontoret skapar arbetsordrar (nummer sätts automatiskt), väljer tekniker, justerar timmar, kopierar fakturaunderlaget, markerar fakturerad eller öppnar ordern igen. Kunder och maskinkort läggs upp i samma vy.
 - **Inleverans direkt till en arbetsorder**: materialet registreras som inlevererat och uttaget på ordern i ett steg.
@@ -24,24 +24,28 @@ Utvecklarguide och regler finns i [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md), och pl
 ### 1.2 Workshop: lagerhantering och spårbarhet
 
 - **Arbetsordrar** med ordernummer som är unika per tenant och status Ny, Pågår, Pausad, Klar att fakturera och Fakturerad.
-- **Artiklar** med lagersaldo som aldrig kan bli negativt. Artikelkortet har:
+- **Lagerplatser:** lager › zon › hylla › fack, och varje servicebil som en egen plats kopplad till en tekniker. En plats kan arkiveras när den är tom; historiken finns kvar.
+- **Lagerbok:** saldo per artikel och plats, och en rad per rörelse (ingående saldo, inleverans, uttag, retur, flytt in och ut, inventering) som aldrig ändras eller tas bort, med vem, när och saldot efteråt.
+- **Flytt** mellan platser, till exempel när bilen fylls på från huvudlagret. Samma idempotensnyckel som vid inleverans gör att en flytt aldrig registreras två gånger.
+- **Artiklar** med saldo per plats. Ett saldo får bli negativt på en plats när mer togs ut än systemet visade; platsen flaggas då för inventering. Artikelkortet har:
   - enhet (till exempel st, par, sats, förp, l, m eller kg) och valet hela enheter eller decimaler, så att olja kan tas ut som 2,5 l men en filter bara i hela styck;
   - flera streckkoder per artikel (EAN-13, EAN-8, UPC-A, Code 128 med flera), där en förpacknings kod kan stå för flera enheter; kontrollsiffran i EAN och UPC kontrolleras;
   - inköpspris, försäljningspris och miniminivå, med "under miniminivå" i översikten;
   - en produktbild som sparas på servern (omkodad till WebP utan EXIF-data);
+  - artikelns plats (hylla), saldot per plats och artikelns lagerhistorik;
   - artikelnummer, alias och streckkoder delar en och samma nummerserie per företag, så att en skanning aldrig kan peka på två artiklar.
 - **Artikelnummer och historik:**
   - varje artikel har ett aktivt primärnummer och kan ha alias;
   - primärnumret kan bytas, och det gamla numret kan behållas som alias;
   - alias kan pensioneras; historiken sparas med vem som ändrade och när;
   - pensionerade nummer visas som historik vid sökning men kan inte väljas.
-- **Inleverans:** inkommande material registreras med artikel, antal, valfri referens (till exempel följesedel eller inköpsordernummer), användare och tidpunkt. Saldot ökar direkt. En idempotensnyckel gör att samma inleverans aldrig registreras två gånger, även om begäran skickas om efter ett nätverksfel.
-- **Materialuttag** som alltid knyts till artikel, arbetsorder, användare och tidpunkt. Saldot minskas atomiskt och kan inte bli negativt. Det som saknades sparas som `shortfall` och artikeln flaggas för inventering. Material som inte gick åt lämnas tillbaka som en retur.
+- **Inleverans:** inkommande material registreras till en plats (artikelns hylla om inget annat väljs) med artikel, antal, valfri referens (till exempel följesedel eller inköpsordernummer), användare och tidpunkt. Saldot ökar direkt. En idempotensnyckel gör att samma inleverans aldrig registreras två gånger, även om begäran skickas om efter ett nätverksfel.
+- **Materialuttag** som alltid knyts till artikel, arbetsorder, plats, användare och tidpunkt. Saldot på platsen minskas atomiskt. Det som saknades sparas som `shortfall` och platsen flaggas för inventering. Material som inte gick åt lämnas tillbaka som en retur, till bilen om teknikern har en.
 - **Lageravstämning:**
-  - det räknade antalet registreras tillsammans med det förväntade saldot och vem som räknade;
+  - det räknade antalet registreras för en plats tillsammans med platsens förväntade saldo och vem som räknade;
   - en administratör godkänner eller avslår efter en bekräftelse som visar nytt saldo och differens;
   - ett godkännande justerar saldot spårbart, och granskare och tidpunkt sparas;
-  - godkännande spärras om saldot har ändrats sedan räkningen.
+  - godkännande spärras om saldot på platsen har ändrats sedan räkningen.
 - **Spårbarhet:** varje inleverans, uttag, nummerändring, räkning och granskning visar vem som gjorde den och när. Alla roller ser e-postadressen, och den inloggade användaren visas som "Du".
 - **Behörigheter per roll** (kontrolleras i backend för varje anrop, menyn visar bara det rollen får använda):
   - läsare (viewer) ser allt men ändrar inget;
@@ -157,7 +161,7 @@ cd backend
 python create_demo_data.py
 ```
 
-Det skapar företaget "Demoverkstad" med påhittade kunder, maskiner, artiklar (med streckkoder och hyllplatser) och fyra arbetsordrar. Lösenord för alla: `Demo1234!`
+Det skapar företaget "Demoverkstad" med påhittade kunder, maskiner, artiklar (med streckkoder), ett huvudlager med zoner och hyllor, en servicebil per tekniker som är påfylld från lagret och fyra arbetsordrar. Lösenord för alla: `Demo1234!`
 
 - `patrik@demo.se` och `sara@demo.se`: tekniker. Öppna sidan i mobilen (eller smalt fönster) för teknikervyn.
 - `kontor@demo.se`: kontoret.

@@ -52,12 +52,23 @@ export type PartBarcodeCreate = {
   factor: number;
 };
 
+// Stock of a part at one location (only locations that hold stock or are
+// flagged for a count).
+export type PartBalance = {
+  location_id: string;
+  location_code: string;
+  // Below zero when more was taken than the system knew of.
+  quantity: number;
+  needs_count: boolean;
+};
+
 export type Part = {
   id: string;
   // The active primary number.
   article_number: string;
   name: string;
   description: string | null;
+  // Total over all locations; may be below zero.
   stock_quantity: number;
   created_at: string;
   // "st", "l", "m", ...; whole_units false allows three decimals.
@@ -67,8 +78,13 @@ export type Part = {
   purchase_price: string | null;
   min_level: number | null;
   below_minimum: boolean;
+  // Where the part is kept: receipts and counts go there by default.
+  default_location_id: string | null;
+  // Code of the default location (read only).
   location: string | null;
+  // Some location of the part is flagged for a count.
   needs_count: boolean;
+  stock_balances: PartBalance[];
   has_image: boolean;
   // Changes with every new image (use it to refetch).
   image_file: string | null;
@@ -118,6 +134,8 @@ export type PartCreate = {
   unit_price: string;
   purchase_price: string | null;
   min_level: number | null;
+  // Where the initial stock goes; the company's default when left out.
+  default_location_id?: string | null;
 };
 
 // PATCH /workshop/parts/{id}: only the fields sent change.
@@ -129,7 +147,7 @@ export type PartUpdate = Partial<{
   unit_price: string;
   purchase_price: string | null;
   min_level: number | null;
-  location: string | null;
+  default_location_id: string | null;
 }>;
 
 export type PartWithdrawal = {
@@ -138,7 +156,8 @@ export type PartWithdrawal = {
   work_order_id: string;
   user_id: string;
   quantity: number;
-  // Part of the quantity the recorded stock did not cover.
+  location_id: string;
+  // Part of the quantity the location's recorded stock did not cover.
   shortfall?: number;
   created_at: string;
 };
@@ -147,6 +166,8 @@ export type PartWithdrawalCreate = {
   part_id: string;
   work_order_id: string;
   quantity: number;
+  // Default: the user's van, else the part's location, else the company's.
+  location_id?: string | null;
 };
 
 // Goods receipt (GET/POST /workshop/receipts). Increases stock.
@@ -156,6 +177,8 @@ export type StockReceipt = {
   user_id: string;
   quantity: number;
   reference: string | null;
+  location_id: string;
+  work_order_id?: string | null;
   created_at: string;
 };
 
@@ -163,6 +186,10 @@ export type StockReceiptCreate = {
   part_id: string;
   quantity: number;
   reference?: string | null;
+  // Default: the part's location, else the company's.
+  location_id?: string | null;
+  // Goods ordered for a repair: received and taken onto this work order.
+  work_order_id?: string | null;
 };
 
 export type ReconciliationStatus = "pending" | "approved" | "rejected";
@@ -170,6 +197,9 @@ export type ReconciliationStatus = "pending" | "approved" | "rejected";
 export type Reconciliation = {
   id: string;
   part_id: string;
+  // The counted location.
+  location_id: string;
+  // The location's balance when counted; may be below zero.
   expected_quantity: number;
   actual_quantity: number;
   status: ReconciliationStatus;
@@ -185,6 +215,99 @@ export type ReconciliationCreate = {
   part_id: string;
   actual_quantity: number;
   notes?: string | null;
+  // Default: the part's location, else the company's.
+  location_id?: string | null;
+};
+
+// Stock locations (GET /workshop/locations): the warehouse tree
+// (warehouse > zone > shelf > bin) and the technicians' vans.
+export type LocationKind = "warehouse" | "zone" | "shelf" | "bin" | "vehicle";
+
+export type StockLocation = {
+  id: string;
+  kind: LocationKind;
+  code: string;
+  name: string;
+  // "Huvudlager › Zon A › Hylla 14B"
+  path: string;
+  parent_id: string | null;
+  // The van's technician; null for every other kind.
+  technician_id: string | null;
+  is_default: boolean;
+  created_at: string;
+  archived_at: string | null;
+};
+
+export type StockLocationCreate = {
+  kind: LocationKind;
+  code: string;
+  name: string;
+  parent_id?: string | null;
+  technician_id?: string | null;
+};
+
+// Only the fields sent change; the kind never does.
+export type StockLocationUpdate = Partial<{
+  code: string;
+  name: string;
+  parent_id: string | null;
+  technician_id: string;
+}>;
+
+// GET /workshop/stock-balances.
+export type StockBalance = {
+  part_id: string;
+  location_id: string;
+  quantity: number;
+  needs_count: boolean;
+  updated_at: string;
+};
+
+export type StockTransfer = {
+  id: string;
+  part_id: string;
+  from_location_id: string;
+  to_location_id: string;
+  quantity: number;
+  user_id: string;
+  created_at: string;
+};
+
+export type StockTransferCreate = {
+  part_id: string;
+  from_location_id: string;
+  to_location_id: string;
+  quantity: number;
+};
+
+export type MovementKind =
+  | "opening_balance"
+  | "receipt"
+  | "withdrawal"
+  | "return"
+  | "transfer_in"
+  | "transfer_out"
+  | "count_adjustment";
+
+// One row of the stock ledger (GET /workshop/stock-movements), newest first.
+export type StockMovement = {
+  id: string;
+  // Ledger order; the last row's sequence fetches the next page.
+  sequence: number;
+  part_id: string;
+  location_id: string;
+  kind: MovementKind;
+  // Signed: positive in, negative out.
+  quantity: number;
+  balance_after: number;
+  // null for opening balances from the move to locations.
+  user_id: string | null;
+  receipt_id: string | null;
+  withdrawal_id: string | null;
+  return_id: string | null;
+  transfer_id: string | null;
+  reconciliation_id: string | null;
+  created_at: string;
 };
 
 export type ReviewDecision = "approved" | "rejected";

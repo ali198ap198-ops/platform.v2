@@ -13,18 +13,32 @@ function fixedQuantity(match: CodeMatch): number | undefined {
   return match.package || match.quantity !== 1 ? match.quantity : undefined;
 }
 
+// "Servicebil: 2 st (totalt 6 st)", or "Hylla 14B · 6 st" without a source.
+function stockText(part: StockPart, source: { label: string; quantity: number } | null): string {
+  if (!source) {
+    return `${part.location ? `Hylla ${part.location} · ` : ""}${formatQuantity(part.stock_quantity, part.unit)}`;
+  }
+  const here = `${source.label}: ${formatQuantity(source.quantity, part.unit)}`;
+  return source.quantity === part.stock_quantity
+    ? here
+    : `${here} (totalt ${formatQuantity(part.stock_quantity, part.unit)})`;
+}
+
 type Props = {
   parts: StockPart[];
   onPick: (part: StockPart, quantity: number) => void;
   placeholder?: string;
   busy?: boolean;
+  // Where the part would be taken from and the stock there, shown in the
+  // hits; without it the shelf and the total are shown.
+  where?: (part: StockPart) => { label: string; quantity: number } | null;
 };
 
 // Find a part by scanning, typing a code (a hand scanner types the code and
 // presses Enter) or searching by name or shelf. A package barcode adds its
 // number of units at once. Parts sold by the litre or metre ask for the
 // amount first; pieces are added one at a time.
-function PartAdder({ parts, onPick, placeholder, busy }: Props) {
+function PartAdder({ parts, onPick, placeholder, busy, where }: Props) {
   const [query, setQuery] = useState("");
   const [scanning, setScanning] = useState(false);
   const [notice, setNotice] = useState("");
@@ -141,8 +155,7 @@ function PartAdder({ parts, onPick, placeholder, busy }: Props) {
                   <small>{part.article_number}</small>
                 </span>
                 <small>
-                  {part.location ? `Hylla ${part.location} · ` : ""}
-                  {formatQuantity(part.stock_quantity, part.unit)}
+                  {stockText(part, where?.(part) ?? null)}
                   {part.unit_price !== undefined ? ` · ${formatMoney(part.unit_price)}/${part.unit}` : ""}
                 </small>
               </button>

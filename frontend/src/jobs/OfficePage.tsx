@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ChevronRight, Plus, RefreshCw } from "lucide-react";
 import { workshopErrorMessage } from "../workshop/messages";
-import type { ApiRequest, WorkshopUser } from "../workshop/types";
+import type { ApiRequest, StockLocation, WorkshopUser } from "../workshop/types";
 import { can } from "../roles";
 import JobView from "./JobView";
 import { STATUS_LABELS, formatHours, officeGroups } from "./jobLogic";
@@ -20,18 +20,20 @@ type OfficeData = {
   customers: Customer[];
   parts: StockPart[];
   technicians: Person[];
+  locations: StockLocation[];
 };
 
-const NO_DATA: OfficeData = { jobs: [], machines: [], customers: [], parts: [], technicians: [] };
+const NO_DATA: OfficeData = { jobs: [], machines: [], customers: [], parts: [], technicians: [], locations: [] };
 const LOAD_ERROR = "Kunde inte hämta arbetsordrarna.";
 
 async function fetchOfficeData(apiRequest: ApiRequest): Promise<OfficeData> {
-  const [jobs, machines, customers, parts, technicians] = await Promise.all([
+  const [jobs, machines, customers, parts, technicians, locations] = await Promise.all([
     apiRequest("/workshop/work-orders"),
     apiRequest("/workshop/machines"),
     apiRequest("/workshop/customers"),
     apiRequest("/workshop/parts"),
     apiRequest("/workshop/technicians"),
+    apiRequest("/workshop/locations"),
   ]);
   return {
     jobs: jobs as Job[],
@@ -39,6 +41,7 @@ async function fetchOfficeData(apiRequest: ApiRequest): Promise<OfficeData> {
     customers: customers as Customer[],
     parts: parts as StockPart[],
     technicians: technicians as Person[],
+    locations: locations as StockLocation[],
   };
 }
 
@@ -48,7 +51,7 @@ function OfficePage({ apiRequest, currentUser }: Props) {
   const plansJobs = can(currentUser.role, "manage_work_orders");
   const managesRegistry = can(currentUser.role, "manage_registry");
   const [data, setData] = useState<OfficeData>(NO_DATA);
-  const { jobs, machines, customers, parts, technicians } = data;
+  const { jobs, machines, customers, parts, technicians, locations } = data;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -103,6 +106,7 @@ function OfficePage({ apiRequest, currentUser }: Props) {
         currentUser={currentUser}
         jobId={selected}
         parts={parts}
+        locations={locations}
         backLabel="Arbetsordrar"
         technicians={plansJobs ? technicians : undefined}
         onBack={() => {

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import type { Part, StockReceipt, StockReceiptCreate, WorkshopUser } from "./types";
+import type { Part, StockLocation, StockReceipt, StockReceiptCreate, WorkOrder, WorkshopUser } from "./types";
 import { workshopErrorMessage } from "./messages";
 import { formatDateTime, userLabel } from "./utils";
 import { useUserDirectory } from "./userDirectory";
@@ -10,16 +10,24 @@ import {
   receiptStockPreview,
 } from "./receipts";
 import PartPicker from "./PartPicker";
+import LocationSelect from "./LocationSelect";
+import { balanceAt, locationForPart, locationLabel } from "./locations";
 import { formatQuantity, parseQuantity, quantityProblem, quantityStep } from "./quantities";
 
 type Confirmation = {
   partId: string;
   quantity: number;
+  locationId: string;
+  orderNumber: string | null;
 };
 
 type ReceiptsTabProps = {
   parts: Part[];
   partsById: Map<string, Part>;
+  locations: StockLocation[];
+  locationsById: Map<string, StockLocation>;
+  // Open work orders a receipt can go straight onto.
+  workOrders: WorkOrder[];
   receipts: StockReceipt[];
   currentUser: WorkshopUser;
   canManage: boolean;
@@ -30,6 +38,9 @@ type ReceiptsTabProps = {
 function ReceiptsTab({
   parts,
   partsById,
+  locations,
+  locationsById,
+  workOrders,
   receipts,
   currentUser,
   canManage,
@@ -39,6 +50,10 @@ function ReceiptsTab({
   const [partId, setPartId] = useState<string | null>(null);
   const [quantity, setQuantity] = useState("");
   const [reference, setReference] = useState("");
+  // Where the goods are put; chosen when the part is, from where it is kept.
+  const [locationId, setLocationId] = useState("");
+  // Goods ordered for a repair go straight onto the work order.
+  const [workOrderId, setWorkOrderId] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
@@ -58,16 +73,20 @@ function ReceiptsTab({
 
   const selectedPart = partId ? partsById.get(partId) ?? null : null;
   const quantityValue = parseQuantity(quantity, selectedPart);
+  const target = locationsById.get(locationId);
+  const openOrders = workOrders.filter((order) => order.status === "open");
+  const order = openOrders.find((item) => item.id === workOrderId);
 
   function selectPart(part: Part | null) {
     idempotencyKeyRef.current = null;
     setPartId(part?.id ?? null);
+    setLocationId(part ? locationForPart(locations, part)?.id ?? "" : "");
     setError("");
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selectedPart || quantityValue === null || saving) return;
+    if (!selectedPart || quantityValue === null || !locationId || saving) return;
 
     setSaving(true);
     setError("");
@@ -81,12 +100,21 @@ function ReceiptsTab({
           part_id: selectedPart.id,
           quantity: quantityValue,
           reference: normalizeReceiptReference(reference),
+          location_id: locationId,
+          work_order_id: workOrderId || null,
         },
         idempotencyKeyRef.current,
       );
       idempotencyKeyRef.current = null;
-      setConfirmation({ partId: selectedPart.id, quantity: quantityValue });
+      setConfirmation({
+        partId: selectedPart.id,
+        quantity: quantityValue,
+        locationId,
+        orderNumber: order?.order_number ?? null,
+      });
       setPartId(null);
+      setLocationId("");
+      setWorkOrderId("");
       setQuantity("");
       setReference("");
     } catch (err) {
@@ -98,6 +126,10 @@ function ReceiptsTab({
 
   // Looked up after the refresh, so the stock shown includes the receipt.
   const confirmedPart = confirmation ? partsById.get(confirmation.partId) : undefined;
+  const placeName = (id: string) => {
+    const location = locationsById.get(id);
+    return location ? locationLabel(location) : "okänd plats";
+  };
 
   return (
     <>
@@ -105,8 +137,8 @@ function ReceiptsTab({
         <form className="user-create-card" onSubmit={handleSubmit}>
           <h2>Registrera inleverans</h2>
           <p className="part-picker-hint">
-            Registrera material som har kommit in. Lagersaldot ökar direkt och
-            inleveransen sparas med vem som registrerade den.
+            Registrera material som har kommit in, till en plats eller direkt till en arbetsorder.
+            Lagersaldot ökar direkt och inleveransen sparas med vem som registrerade den.
           </p>
 
           <div className="user-form-grid">
@@ -140,6 +172,41 @@ function ReceiptsTab({
             </label>
 
             <label>
+              Till plats
+              <LocationSelect
+                locations={locations}
+                value={locationId}
+                part={selectedPart}
+                onChange={(id) => {
+                  idempotencyKeyRef.current = null;
+                  setLocationId(id);
+                }}
+                disabled={saving || !selectedPart}
+              />
+            </label>
+
+            <label>
+              Direkt till arbetsorder (valfri)
+              <select
+                className="user-role-select"
+                value={workOrderId}
+                onChange={(event) => {
+                  idempotencyKeyRef.current = null;
+                  setWorkOrderId(event.target.value);
+                }}
+                disabled={saving || !selectedPart}
+              >
+                <option value="">Nej, till lager</option>
+                {openOrders.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.order_number}
+                    {item.description ? ` – ${item.description}` : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label>
               Referens (valfri)
               <input
                 className="user-role-select"
@@ -160,9 +227,11 @@ function ReceiptsTab({
               {quantityProblem(quantity, selectedPart)}
             </div>
           )}
-          {selectedPart && quantityValue !== null && (
+          {selectedPart && quantityValue !== null && target && (
             <p className="part-picker-hint">
-              {receiptStockPreview(selectedPart.stock_quantity, quantityValue, selectedPart.unit)}
+              {order
+                ? `Materialet läggs direkt på arbetsorder ${order.order_number}; saldot på ${locationLabel(target)} ändras inte.`
+                : `${locationLabel(target)}: ${receiptStockPreview(balanceAt(selectedPart, target.id), quantityValue, selectedPart.unit)}`}
             </p>
           )}
           {error && <div className="document-error workshop-form-message">{error}</div>}
@@ -172,16 +241,19 @@ function ReceiptsTab({
               {confirmedPart
                 ? `${confirmedPart.article_number} ${confirmedPart.name}`
                 : "artikel"}
-              .
+              {confirmation.orderNumber
+                ? ` direkt till arbetsorder ${confirmation.orderNumber}.`
+                : ` till ${placeName(confirmation.locationId)}.`}
               {confirmedPart &&
-                ` Aktuellt saldo: ${formatQuantity(confirmedPart.stock_quantity, confirmedPart.unit)}.`}
+                !confirmation.orderNumber &&
+                ` Saldo där nu: ${formatQuantity(balanceAt(confirmedPart, confirmation.locationId), confirmedPart.unit)}.`}
             </div>
           )}
 
           <button
             className="user-primary-button"
             type="submit"
-            disabled={saving || !selectedPart || quantityValue === null}
+            disabled={saving || !selectedPart || quantityValue === null || !locationId}
           >
             {saving ? "Registrerar..." : "Registrera inleverans"}
           </button>
@@ -201,6 +273,7 @@ function ReceiptsTab({
                   <th>Tidpunkt</th>
                   <th>Artikel</th>
                   <th>Antal</th>
+                  <th>Plats</th>
                   <th>Referens</th>
                   <th>Registrerad av</th>
                 </tr>
@@ -222,6 +295,7 @@ function ReceiptsTab({
                         )}
                       </td>
                       <td>{formatQuantity(item.quantity, part?.unit)}</td>
+                      <td>{placeName(item.location_id)}</td>
                       <td>{item.reference || "–"}</td>
                       <td>{userLabel(item.user_id, currentUser, userDirectory)}</td>
                     </tr>

@@ -125,6 +125,9 @@ def lock_part(db: Session, tenant_id: uuid.UUID, part_id: uuid.UUID) -> PartDB:
         select(PartDB)
         .where(PartDB.id == part_id, PartDB.tenant_id == tenant_id)
         .with_for_update()
+        # The part may already be in the session, read before the lock:
+        # its stock is read again now that no one else can change it.
+        .execution_options(populate_existing=True)
     )
     if not part:
         raise not_found("Part")

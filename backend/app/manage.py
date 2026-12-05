@@ -31,6 +31,7 @@ from app.security.permissions import UserRole
 from app.security.schemas import password_problem
 from app.security.session_service import normalize_email
 from app.tenants.db_models import TenantDB
+from app.workshop.locations_service import ensure_default_location
 
 
 # Recorded in the audit log as how a change was made; there is no user.
@@ -113,6 +114,7 @@ def create_tenant(db: Session, name: str, slug: str, admin_email: str,
     tenant = TenantDB(name=name, slug=slug, is_active=True)
     db.add(tenant)
     db.flush()
+    ensure_default_location(db, tenant.id)
     admin = UserDB(
         email=admin_email,
         hashed_password=hash_password(password),

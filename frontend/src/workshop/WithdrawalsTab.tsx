@@ -3,6 +3,7 @@ import type {
   Part,
   PartWithdrawal,
   PartWithdrawalCreate,
+  StockLocation,
   WorkOrder,
   WorkshopUser,
 } from "./types";
@@ -10,18 +11,23 @@ import { workshopErrorMessage } from "./messages";
 import { formatDateTime, userLabel } from "./utils";
 import { useUserDirectory } from "./userDirectory";
 import PartPicker from "./PartPicker";
+import LocationSelect from "./LocationSelect";
+import { balanceAt, locationForTaking, locationLabel } from "./locations";
 import { formatQuantity, parseQuantity, quantityProblem, quantityStep } from "./quantities";
 
 type Confirmation = {
   partId: string;
   quantity: number;
   orderNumber: string;
+  locationId: string;
 };
 
 type WithdrawalsTabProps = {
   workOrders: WorkOrder[];
   parts: Part[];
   partsById: Map<string, Part>;
+  locations: StockLocation[];
+  locationsById: Map<string, StockLocation>;
   withdrawals: PartWithdrawal[];
   currentUser: WorkshopUser;
   canWithdraw: boolean;
@@ -32,6 +38,8 @@ function WithdrawalsTab({
   workOrders,
   parts,
   partsById,
+  locations,
+  locationsById,
   withdrawals,
   currentUser,
   canWithdraw,
@@ -44,6 +52,9 @@ function WithdrawalsTab({
     workOrders.length === 1 ? workOrders[0].id : ""
   );
   const [partId, setPartId] = useState<string | null>(null);
+  // Where the material is taken from: the user's van, else where the part
+  // is kept. Set when the part is chosen; can be changed.
+  const [locationId, setLocationId] = useState("");
   const [quantity, setQuantity] = useState("1");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -55,10 +66,9 @@ function WithdrawalsTab({
   const selectedPart = partId ? partsById.get(partId) ?? null : null;
   const quantityValue = parseQuantity(quantity, selectedPart);
   const quantityValid = quantityValue !== null;
-  const exceedsStock =
-    selectedPart !== null &&
-    quantityValue !== null &&
-    quantityValue > selectedPart.stock_quantity;
+  const source = locationsById.get(locationId);
+  const available = selectedPart ? balanceAt(selectedPart, locationId) : 0;
+  const exceedsStock = selectedPart !== null && quantityValue !== null && quantityValue > available;
 
   // Focus moves in layout effects, i.e. synchronously right after React
   // swaps the search field and the selected part. With a deferred focus
@@ -79,12 +89,13 @@ function WithdrawalsTab({
 
   function selectPart(part: Part | null) {
     setPartId(part?.id ?? null);
+    setLocationId(part ? locationForTaking(locations, part, currentUser.id)?.id ?? "" : "");
     setError("");
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!workOrderId || !selectedPart || quantityValue === null || saving) return;
+    if (!workOrderId || !selectedPart || quantityValue === null || !locationId || saving) return;
 
     const orderNumber =
       workOrders.find((order) => order.id === workOrderId)?.order_number ?? "";
@@ -98,14 +109,17 @@ function WithdrawalsTab({
         part_id: selectedPart.id,
         work_order_id: workOrderId,
         quantity: quantityValue,
+        location_id: locationId,
       });
 
       setConfirmation({
         partId: selectedPart.id,
         quantity: quantityValue,
         orderNumber,
+        locationId,
       });
       setPartId(null);
+      setLocationId("");
       setQuantity("1");
     } catch (err) {
       setError(workshopErrorMessage(err, "Kunde inte registrera uttaget."));
@@ -116,6 +130,10 @@ function WithdrawalsTab({
 
   const confirmedPart = confirmation ? partsById.get(confirmation.partId) : undefined;
   const workOrdersById = new Map(workOrders.map((order) => [order.id, order]));
+  const placeName = (id: string) => {
+    const location = locationsById.get(id);
+    return location ? locationLabel(location) : "okänd plats";
+  };
 
   return (
     <>
@@ -165,6 +183,17 @@ function WithdrawalsTab({
               </div>
 
               <label>
+                Ta från
+                <LocationSelect
+                  locations={locations}
+                  value={locationId}
+                  part={selectedPart}
+                  onChange={setLocationId}
+                  disabled={saving || !selectedPart}
+                />
+              </label>
+
+              <label>
                 Antal{selectedPart ? ` (${selectedPart.unit})` : ""}
                 <input
                   ref={quantityRef}
@@ -186,11 +215,11 @@ function WithdrawalsTab({
               {quantityProblem(quantity, selectedPart) || "Ange antal."}
             </div>
           )}
-          {exceedsStock && selectedPart && (
+          {exceedsStock && selectedPart && source && (
             <div className="workshop-warning workshop-form-message">
-              Antalet överstiger registrerat saldo (
-              {formatQuantity(selectedPart.stock_quantity, selectedPart.unit)}). Uttaget
-              registreras ändå, och artikeln flaggas för inventering.
+              Antalet överstiger registrerat saldo på {locationLabel(source)} (
+              {formatQuantity(available, selectedPart.unit)}). Uttaget registreras ändå, och platsen
+              flaggas för inventering.
             </div>
           )}
           {error && <div className="document-error workshop-form-message">{error}</div>}
@@ -200,9 +229,9 @@ function WithdrawalsTab({
               {confirmedPart
                 ? `${confirmedPart.article_number} ${confirmedPart.name}`
                 : "artikel"}{" "}
-              på arbetsorder {confirmation.orderNumber}.
+              på arbetsorder {confirmation.orderNumber}, från {placeName(confirmation.locationId)}.
               {confirmedPart &&
-                ` Aktuellt saldo: ${formatQuantity(confirmedPart.stock_quantity, confirmedPart.unit)}.`}
+                ` Saldo där nu: ${formatQuantity(balanceAt(confirmedPart, confirmation.locationId), confirmedPart.unit)}.`}
             </div>
           )}
 
@@ -210,7 +239,7 @@ function WithdrawalsTab({
             <button
               className="user-primary-button"
               type="submit"
-              disabled={saving || !workOrderId || !selectedPart || !quantityValid}
+              disabled={saving || !workOrderId || !selectedPart || !quantityValid || !locationId}
             >
               {saving ? "Registrerar..." : "Registrera uttag"}
             </button>
@@ -232,6 +261,7 @@ function WithdrawalsTab({
                   <th>Arbetsorder</th>
                   <th>Artikel</th>
                   <th>Antal</th>
+                  <th>Plats</th>
                   <th>Registrerad av</th>
                 </tr>
               </thead>
@@ -254,6 +284,7 @@ function WithdrawalsTab({
                         )}
                       </td>
                       <td>{formatQuantity(item.quantity, part?.unit)}</td>
+                      <td>{placeName(item.location_id)}</td>
                       <td>{userLabel(item.user_id, currentUser, userDirectory)}</td>
                     </tr>
                   );

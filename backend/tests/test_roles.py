@@ -49,6 +49,14 @@ def shop(client):
     count = as_(ADMIN).post("/workshop/reconciliations", json={
         "part_id": part["id"], "actual_quantity": 50,
     }).json()
+    warehouse = next(
+        location for location in as_(ADMIN).get("/workshop/locations").json()
+        if location["is_default"]
+    )
+    van = as_(ADMIN).post("/workshop/locations", json={
+        "kind": "vehicle", "code": "BIL-1", "name": "Servicebil 1",
+        "technician_id": str(users[TECH]),
+    }).json()
 
     def new_order():
         return as_(ADMIN).post("/workshop/work-orders", json={
@@ -58,6 +66,7 @@ def shop(client):
     return {
         "as_": as_, "users": users, "customer": customer, "machine": machine,
         "part": part, "count": count, "new_order": new_order,
+        "warehouse": warehouse, "van": van,
     }
 
 
@@ -134,6 +143,47 @@ CASES = {
         set(TENANT_ROLES),
         lambda s: ("get", "/workshop/work-orders", None),
     ),
+    "create location": (
+        {ADMIN, WAREHOUSE},
+        lambda s: ("post", "/workshop/locations",
+                   {"kind": "shelf", "code": uuid.uuid4().hex[:8], "name": "Hylla",
+                    "parent_id": s["warehouse"]["id"]}),
+    ),
+    "rename location": (
+        {ADMIN, WAREHOUSE},
+        lambda s: ("patch", f"/workshop/locations/{s['van']['id']}", {"name": "Bilen"}),
+    ),
+    "make location default": (
+        {ADMIN, WAREHOUSE},
+        lambda s: ("post", f"/workshop/locations/{s['warehouse']['id']}/default", None),
+    ),
+    "archive location": (
+        {ADMIN, WAREHOUSE},
+        lambda s: ("post", f"/workshop/locations/{s['van']['id']}/archive", None),
+    ),
+    "move stock": (
+        {ADMIN, WAREHOUSE, TECH},
+        lambda s: ("post", "/workshop/transfers",
+                   {"part_id": s["part"]["id"], "from_location_id": s["warehouse"]["id"],
+                    "to_location_id": s["van"]["id"], "quantity": 1},
+                   {"Idempotency-Key": str(uuid.uuid4())}),
+    ),
+    "read locations": (
+        set(TENANT_ROLES),
+        lambda s: ("get", "/workshop/locations", None),
+    ),
+    "read stock balances": (
+        set(TENANT_ROLES),
+        lambda s: ("get", "/workshop/stock-balances", None),
+    ),
+    "read stock movements": (
+        set(TENANT_ROLES),
+        lambda s: ("get", "/workshop/stock-movements", None),
+    ),
+    "read transfers": (
+        set(TENANT_ROLES),
+        lambda s: ("get", "/workshop/transfers", None),
+    ),
 }
 
 
@@ -184,7 +234,8 @@ def test_customer_admin_holds_every_workshop_permission():
     workshop = {
         Permission.VIEW_DATA, Permission.WORK_ON_JOBS, Permission.MANAGE_WORK_ORDERS,
         Permission.INVOICE, Permission.MANAGE_REGISTRY, Permission.MANAGE_PARTS,
-        Permission.RECEIVE_GOODS, Permission.COUNT_STOCK, Permission.APPROVE_COUNTS,
+        Permission.RECEIVE_GOODS, Permission.MOVE_STOCK, Permission.COUNT_STOCK,
+        Permission.APPROVE_COUNTS,
     }
     assert workshop <= ROLE_PERMISSIONS[ADMIN]
 

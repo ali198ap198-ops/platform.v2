@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ImageOff, ScanBarcode, Trash2, Upload } from "lucide-react";
-import type { Part, PartBarcodeCreate, PartUpdate } from "./types";
+import type { Part, PartBarcodeCreate, PartUpdate, StockLocation, WorkshopUser } from "./types";
 import { workshopErrorMessage } from "./messages";
 import { COMMON_UNITS, draftFromPart, draftProblems, partUpdate, type PartDraft } from "./partForm";
 import { formatQuantity, parseQuantity, quantityProblem } from "./quantities";
@@ -11,6 +11,9 @@ import {
   type BarcodeSymbology,
 } from "./barcodes";
 import { formatMoney } from "../jobs/jobLogic";
+import LocationSelect from "./LocationSelect";
+import StockHistory, { type LoadMovements } from "./StockHistory";
+import { KIND_LABELS, defaultLocation, locationLabel } from "./locations";
 
 // The camera reader is large: loaded the first time someone scans here.
 const BarcodeScanner = lazy(() => import("../jobs/BarcodeScanner"));
@@ -26,6 +29,11 @@ export type PartCardActions = {
 
 type Props = {
   part: Part;
+  partsById: Map<string, Part>;
+  locations: StockLocation[];
+  locationsById: Map<string, StockLocation>;
+  loadMovements: LoadMovements;
+  currentUser: WorkshopUser;
   canManage: boolean;
   actions: PartCardActions;
   onClose: () => void;
@@ -37,7 +45,17 @@ const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 // The part card: details and prices, barcodes and the image. Everyone with
 // access to the stock can read it; parts managers get the forms. The
 // backend enforces the same permissions.
-function PartCardPanel({ part, canManage, actions, onClose }: Props) {
+function PartCardPanel({
+  part,
+  partsById,
+  locations,
+  locationsById,
+  loadMovements,
+  currentUser,
+  canManage,
+  actions,
+  onClose,
+}: Props) {
   const [draft, setDraft] = useState<PartDraft>(() => draftFromPart(part));
   const [code, setCode] = useState("");
   const [symbology, setSymbology] = useState<BarcodeSymbology>("ean13");
@@ -213,6 +231,36 @@ function PartCardPanel({ part, canManage, actions, onClose }: Props) {
             {part.below_minimum && <span className="part-number-badge warn">Under miniminivå</span>}
             {part.needs_count && <span className="part-number-badge warn">Behöver räknas</span>}
           </dd>
+          <dt>Plats</dt>
+          <dd>
+            {part.default_location_id
+              ? locationsById.get(part.default_location_id)?.path ?? part.location
+              : `Standardplatsen${defaultLocation(locations) ? ` (${defaultLocation(locations)!.path})` : ""}`}
+          </dd>
+          <dt>Saldo per plats</dt>
+          <dd>
+            {part.stock_balances.length === 0 ? (
+              "Inget saldo"
+            ) : (
+              <ul className="part-balances">
+                {part.stock_balances.map((balance) => {
+                  const location = locationsById.get(balance.location_id);
+                  return (
+                    <li key={balance.location_id}>
+                      <span>
+                        {location?.kind === "vehicle" ? `${KIND_LABELS.vehicle}: ` : ""}
+                        {location ? locationLabel(location) : balance.location_code}
+                      </span>
+                      <span className={balance.quantity < 0 ? "workshop-diff negative" : ""}>
+                        {formatQuantity(balance.quantity, part.unit)}
+                      </span>
+                      {balance.needs_count && <span className="part-number-badge warn">Behöver räknas</span>}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </dd>
           <dt>Miniminivå</dt>
           <dd>{part.min_level === null ? "Ingen" : formatQuantity(part.min_level, part.unit)}</dd>
           <dt>Försäljningspris</dt>
@@ -278,6 +326,15 @@ function PartCardPanel({ part, canManage, actions, onClose }: Props) {
                 value={draft.purchasePrice}
                 placeholder="Inte angivet"
                 onChange={(event) => setDraft({ ...draft, purchasePrice: event.target.value })}
+              />
+            </label>
+            <label>
+              Plats (där artikeln förvaras)
+              <LocationSelect
+                locations={locations}
+                value={draft.locationId}
+                emptyLabel="Standardplatsen"
+                onChange={(locationId) => setDraft({ ...draft, locationId })}
               />
             </label>
             <label>
@@ -430,6 +487,15 @@ function PartCardPanel({ part, canManage, actions, onClose }: Props) {
           <BarcodeScanner onCode={handleScanned} onClose={closeScanner} />
         </Suspense>
       )}
+      <h3>Lagerhistorik</h3>
+      <StockHistory
+        filter={{ part_id: part.id }}
+        load={loadMovements}
+        partsById={partsById}
+        locationsById={locationsById}
+        currentUser={currentUser}
+        version={part}
+      />
     </section>
   );
 }

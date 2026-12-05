@@ -1008,7 +1008,7 @@ button {
 
 .workshop-withdrawal-form {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) 120px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr) 120px;
   gap: 16px;
   align-items: start;
 }
@@ -1437,7 +1437,7 @@ button {
 
 .overview-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 12px;
   margin-bottom: 20px;
 }
@@ -1691,4 +1691,60 @@ button {
   .part-card-top {
     grid-template-columns: 1fr;
   }
+}
+
+/* Stock locations ("Platser"): the tree, a location's contents and history. */
+.location-name {
+  background: none;
+  border: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.location-name:hover,
+.location-name:focus-visible {
+  text-decoration: underline;
+}
+
+.location-archived td {
+  color: #94a3b8;
+}
+
+.location-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 0 8px;
+}
+
+.location-detail h3 {
+  margin: 8px 0 0;
+  font-size: 14px;
+}
+
+.location-contents {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.part-balances {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.part-balances li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
 }

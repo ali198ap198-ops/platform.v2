@@ -14,12 +14,17 @@ from app.tenants.db_models import TenantDB
 from app.workshop.models import (
     CustomerDB,
     MachineDB,
+    PartBarcodeDB,
     PartDB,
     PartNumberDB,
     PartReturnDB,
     PartWithdrawalDB,
     ReconciliationDB,
+    StockBalanceDB,
+    StockLocationDB,
+    StockMovementDB,
     StockReceiptDB,
+    StockTransferDB,
     WorkOrderDB,
 )
 
@@ -43,6 +48,11 @@ MODELS = (
     MachineDB,
     PartReturnDB,
     AuditLogDB,
+    PartBarcodeDB,
+    StockLocationDB,
+    StockBalanceDB,
+    StockTransferDB,
+    StockMovementDB,
 )
 
 metadata = Base.metadata

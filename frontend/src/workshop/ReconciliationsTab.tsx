@@ -12,6 +12,7 @@ import type {
   ReconciliationCreate,
   ReconciliationStatus,
   ReviewDecision,
+  StockLocation,
   WorkshopUser,
 } from "./types";
 import { workshopErrorMessage } from "./messages";
@@ -30,7 +31,9 @@ import {
   STALE_APPROVAL_HINT,
 } from "./reviewConfirmation";
 import PartPicker from "./PartPicker";
+import LocationSelect from "./LocationSelect";
 import DateTimeCell from "./DateTimeCell";
+import { balanceAt, flaggedAt, locationForPart, locationLabel } from "./locations";
 import { formatNumber, formatQuantity, parseQuantity, quantityProblem, quantityStep } from "./quantities";
 
 type PendingReview = { item: Reconciliation; decision: ReviewDecision };
@@ -39,6 +42,8 @@ type ReconciliationsTabProps = {
   reconciliations: Reconciliation[];
   parts: Part[];
   partsById: Map<string, Part>;
+  locations: StockLocation[];
+  locationsById: Map<string, StockLocation>;
   currentUser: WorkshopUser;
   /** COUNT_STOCK: may register a count. */
   canCount: boolean;
@@ -62,6 +67,8 @@ function ReconciliationsTab({
   reconciliations,
   parts,
   partsById,
+  locations,
+  locationsById,
   currentUser,
   canCount,
   mayReview,
@@ -70,6 +77,8 @@ function ReconciliationsTab({
 }: ReconciliationsTabProps) {
   const userDirectory = useUserDirectory();
   const [partId, setPartId] = useState<string | null>(null);
+  // The counted location; chosen when the part is, from where it is kept.
+  const [locationId, setLocationId] = useState("");
   const [actualQuantity, setActualQuantity] = useState("");
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
@@ -111,10 +120,23 @@ function ReconciliationsTab({
   const selectedPart = partId ? partsById.get(partId) ?? null : null;
   const actualValue = parseQuantity(actualQuantity, selectedPart, true);
   const actualValid = actualValue !== null;
+  const counted = locationsById.get(locationId);
+  const expected = selectedPart ? balanceAt(selectedPart, locationId) : 0;
+  const placeName = (id: string) => {
+    const location = locationsById.get(id);
+    return location ? locationLabel(location) : "okänd plats";
+  };
+
+  function selectPart(part: Part | null) {
+    setPartId(part?.id ?? null);
+    // A flagged location is usually the one to count.
+    const flagged = part?.stock_balances.find((balance) => balance.needs_count);
+    setLocationId(flagged?.location_id ?? (part ? locationForPart(locations, part)?.id ?? "" : ""));
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selectedPart || actualValue === null || saving) return;
+    if (!selectedPart || actualValue === null || !locationId || saving) return;
 
     setSaving(true);
     setError("");
@@ -125,11 +147,13 @@ function ReconciliationsTab({
         part_id: selectedPart.id,
         actual_quantity: actualValue,
         notes: notes.trim() || null,
+        location_id: locationId,
       });
       setSuccess(
-        `Räkningen för ${selectedPart.article_number} registrerades och väntar på granskning. Lagret är oförändrat.`
+        `Räkningen för ${selectedPart.article_number} på ${placeName(locationId)} registrerades och väntar på granskning. Lagret är oförändrat.`
       );
       setPartId(null);
+      setLocationId("");
       setActualQuantity("");
       setNotes("");
     } catch (err) {
@@ -156,7 +180,7 @@ function ReconciliationsTab({
       await onReview(item.id, decision);
       setSuccess(
         decision === "approved"
-          ? `Avstämningen godkändes. Lagersaldot för ${part?.article_number ?? "artikeln"} är nu ${formatQuantity(item.actual_quantity, part?.unit)}.`
+          ? `Avstämningen godkändes. Saldot för ${part?.article_number ?? "artikeln"} på ${placeName(item.location_id)} är nu ${formatQuantity(item.actual_quantity, part?.unit)}.`
           : "Avstämningen avslogs. Lagret är oförändrat."
       );
     } catch (err) {
@@ -173,8 +197,8 @@ function ReconciliationsTab({
         <form className="user-create-card" onSubmit={handleSubmit}>
           <h2>Registrera lageravstämning</h2>
           <p className="part-picker-hint">
-            Ange det antal som faktiskt finns på hyllan. Lagret ändras inte förrän
-            avstämningen har godkänts.
+            Ange det antal som faktiskt finns på platsen, t.ex. en hylla eller en servicebil. Lagret
+            ändras inte förrän avstämningen har godkänts.
           </p>
 
           <div className="user-form-grid">
@@ -183,10 +207,21 @@ function ReconciliationsTab({
               <PartPicker
                 parts={parts}
                 selectedPart={selectedPart}
-                onSelect={(part) => setPartId(part?.id ?? null)}
+                onSelect={selectPart}
                 disabled={saving}
               />
             </div>
+
+            <label>
+              Plats
+              <LocationSelect
+                locations={locations}
+                value={locationId}
+                part={selectedPart}
+                onChange={setLocationId}
+                disabled={saving || !selectedPart}
+              />
+            </label>
 
             <label>
               Faktiskt antal{selectedPart ? ` (${selectedPart.unit})` : ""}
@@ -214,11 +249,12 @@ function ReconciliationsTab({
             </label>
           </div>
 
-          {selectedPart && actualValue !== null && (
+          {selectedPart && counted && actualValue !== null && (
             <p className="part-picker-hint">
-              Registrerat saldo {formatQuantity(selectedPart.stock_quantity, selectedPart.unit)}, räknat{" "}
+              Registrerat saldo på {locationLabel(counted)} {formatQuantity(expected, selectedPart.unit)}, räknat{" "}
               {formatQuantity(actualValue, selectedPart.unit)}: differens{" "}
-              {formatDifference(selectedPart.stock_quantity, actualValue)}.
+              {formatDifference(expected, actualValue)}.
+              {flaggedAt(selectedPart, locationId) && " Platsen är flaggad för inventering."}
             </p>
           )}
           {selectedPart && quantityProblem(actualQuantity, selectedPart, true) && (
@@ -230,7 +266,7 @@ function ReconciliationsTab({
           <button
             className="user-primary-button"
             type="submit"
-            disabled={saving || !selectedPart || !actualValid}
+            disabled={saving || !selectedPart || !actualValid || !locationId}
           >
             {saving ? "Registrerar..." : "Registrera avstämning"}
           </button>
@@ -244,10 +280,10 @@ function ReconciliationsTab({
         const items = reconciliations.filter((item) => item.status === section.status);
         const reviewed = section.status !== "pending";
         // Columns in the pending table, for the warning and confirmation rows
-        // that span it: Registrerad, Registrerad av, Artikel, Förväntat,
-        // Räknat, Differens, Kommentar, Status, plus Åtgärd for approvers.
-        // Update this when a column is added or removed.
-        const fullWidth = mayReview ? 9 : 8;
+        // that span it: Registrerad, Registrerad av, Artikel, Plats,
+        // Förväntat, Räknat, Differens, Kommentar, Status, plus Åtgärd for
+        // approvers. Update this when a column is added or removed.
+        const fullWidth = mayReview ? 10 : 9;
 
         return (
           <div className="users-list-section workshop-detail" key={section.status}>
@@ -265,6 +301,7 @@ function ReconciliationsTab({
                       <th>Registrerad</th>
                       <th>Registrerad av</th>
                       <th>Artikel</th>
+                      <th>Plats</th>
                       <th className="num">Förväntat</th>
                       <th className="num">Räknat</th>
                       <th className="num">Differens</th>
@@ -299,6 +336,7 @@ function ReconciliationsTab({
                                 "Okänd artikel"
                               )}
                             </td>
+                            <td>{placeName(item.location_id)}</td>
                             <td className="num">{formatNumber(item.expected_quantity)}</td>
                             <td className="num">{formatNumber(item.actual_quantity)}</td>
                             <td
@@ -356,10 +394,10 @@ function ReconciliationsTab({
                             <tr className="workshop-stale-row">
                               <td colSpan={fullWidth}>
                                 <div className="workshop-stale">
-                                  Saldot för {part?.article_number} har ändrats sedan
-                                  räkningen ({formatNumber(item.expected_quantity)} → nu{" "}
-                                  {formatNumber(part?.stock_quantity ?? 0)}). Godkännande är spärrat –
-                                  avslå och registrera en ny räkning.
+                                  Saldot för {part?.article_number} på {placeName(item.location_id)} har
+                                  ändrats sedan räkningen ({formatNumber(item.expected_quantity)} → nu{" "}
+                                  {formatNumber(part ? balanceAt(part, item.location_id) : 0)}). Godkännande
+                                  är spärrat – avslå och registrera en ny räkning.
                                 </div>
                               </td>
                             </tr>
@@ -382,7 +420,12 @@ function ReconciliationsTab({
                                   }}
                                 >
                                   <p>
-                                    {reviewConfirmationText(item, part, confirming.decision)}
+                                    {reviewConfirmationText(
+                                      item,
+                                      part,
+                                      confirming.decision,
+                                      placeName(item.location_id),
+                                    )}
                                   </p>
                                   <div className="user-row-actions">
                                     <button
