@@ -76,6 +76,10 @@ function isNarrowScreen(): boolean {
   return typeof window.matchMedia === "function" && window.matchMedia(NARROW_SCREEN).matches;
 }
 
+// Demo build (VITE_DEMO=1, src/demo/): only the workshop works without the
+// real backend, so the AI, documents and user admin are hidden.
+const DEMO = import.meta.env.VITE_DEMO === "1";
+
 const API_URL =
   import.meta.env.VITE_API_URL || "http://localhost:8000";
 
@@ -551,13 +555,13 @@ function App() {
     ...(canAccessWorkshop
       ? [{ id: "workshop" as Page, label: "Lager", icon: Package }]
       : []),
-    ...(currentUser !== null && canUseAiAssistant(currentUser.role)
+    ...(!DEMO && currentUser !== null && canUseAiAssistant(currentUser.role)
       ? [{ id: "chat" as Page, label: "AI-assistent", icon: MessageSquare }]
       : []),
-    ...(currentUser !== null && canManageDocuments(currentUser.role)
+    ...(!DEMO && currentUser !== null && canManageDocuments(currentUser.role)
       ? [{ id: "documents" as Page, label: "Dokumentation", icon: FileText }]
       : []),
-    ...(canManageUsers
+    ...(!DEMO && canManageUsers
       ? [{ id: "users" as Page, label: "Användare", icon: Users }]
       : []),
     // "Inställningar" is hidden until the settings page has functionality.

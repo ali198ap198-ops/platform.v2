@@ -704,3 +704,53 @@
     font-size: 34px;
   }
 }
+
+/* Demo build only (src/demo/DemoBanner.tsx). */
+.demo-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 8px 16px;
+  background: #fef3c7;
+  color: #78350f;
+  font-size: 14px;
+  text-align: left;
+}
+
+.demo-banner code {
+  font-size: 13px;
+  background: rgba(255, 255, 255, 0.6);
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+
+.demo-banner button {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid #d97706;
+  border-radius: 8px;
+  background: white;
+  color: #78350f;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.demo-banner-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 700px) {
+  .demo-banner {
+    padding: 6px 12px;
+    font-size: 12px;
+  }
+
+  .demo-banner button {
+    min-height: 32px;
+  }
+}
