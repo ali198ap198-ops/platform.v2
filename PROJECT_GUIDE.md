@@ -59,7 +59,6 @@ backend/
   migrations/            Alembic
   tests/                 pytest (every warning is an error, see pytest.ini)
   ruff.toml              lint rules: `ruff check .`
-  create_tables.py       creates the base tables (tenants, users); see 5.2
 .github/workflows/ci.yml  CI (see 5.5)
 frontend/
   src/App.tsx            main app (login, chat, documents, users)
@@ -285,10 +284,12 @@ after login) and gets the error above.
 
 ## 4. Database and migrations
 
-The chain has a single head, `e4b7c2a9d1f6`:
+The schema is built by migrations only. The chain has a single head,
+`1c6e0b7d4a52`:
 
 ```text
-<base> -> d92cfda30ac9  add tenant foreign key to users
+<base> -> 0f1501a3b94c  create tenants and users
+       -> d92cfda30ac9  add tenant foreign key to users
        -> f38ae5cef56d  add conversations and messages
        -> 8d610350f16d  add knowledge documents
        -> 61d2ab9fe936  add knowledge chunks
@@ -298,12 +299,24 @@ The chain has a single head, `e4b7c2a9d1f6`:
        -> a7c3e5f1b2d4  add part_numbers
        -> b5e2d8c4f1a9  add reconciliations.created_by
        -> c8f3a6d2e7b1  add stock_receipts
-       -> e4b7c2a9d1f6  add technician job flow (head)
+       -> e4b7c2a9d1f6  add technician job flow
+       -> 1c6e0b7d4a52  drop duplicate users tenant foreign key (head)
 ```
 
-- The first migration assumes that `tenants` and `users` already exist. No
-  migration creates them, so `create_tables.py` must run first on a new
-  database (see 5.2).
+- `0f1501a3b94c` creates `tenants` and `users`, which the removed
+  `create_tables.py` script used to create. Databases created that way are
+  already past it, so Alembic never runs it there. A database that has the
+  two tables but no `alembic_version` table at all (create_tables.py was
+  run, migrations never were) is marked with
+  `alembic stamp 0f1501a3b94c` before `alembic upgrade head`.
+- `1c6e0b7d4a52` drops the unnamed duplicate foreign key
+  `users_tenant_id_fkey` that create_tables.py left next to
+  `fk_users_tenant_id_tenants`. On a database built by migrations it does
+  not exist. Afterwards both kinds of database have the same schema
+  (verified with `pg_dump --schema-only`). Its downgrade changes nothing.
+- Every migration has a working downgrade. CI and the test suite run
+  `alembic downgrade base` and `alembic upgrade head` again on every change
+  (`tests/test_migrations.py`).
 - `a7c3e5f1b2d4` has a preflight check. It aborts without changes if
   existing part numbers are blank, untrimmed, contain forbidden characters,
   or collide after normalization within a tenant. It runs in one
@@ -358,7 +371,6 @@ Then create separate databases for development and test, for example
 New, empty database. Check `DATABASE_URL` first:
 
 ```sh
-python create_tables.py     # creates tenants and users
 alembic upgrade head
 ```
 
@@ -370,8 +382,8 @@ Start the server:
 uvicorn app.main:app --reload
 ```
 
-`create_test_user.py` creates a technician user in the database that
-`DATABASE_URL` points to. Use it for development only.
+For a database with a demo company and users, see
+`create_demo_data.py` and `docs/demo-guide.md`.
 
 ### 5.3 Frontend
 
@@ -394,8 +406,9 @@ cd backend && ruff check . && pytest -m "not ollama"
   PyJWT warns about shorter keys.
 
 - Without `-m`, the two tests that call a real Ollama server also run.
-- The tests run `create_all`/`drop_all` against `TEST_DATABASE_URL`, so it
-  must never point to a database with data you want to keep.
+- The tests drop every table in `TEST_DATABASE_URL`, build the schema
+  once with `alembic upgrade head`, and empty all tables after each test,
+  so it must never point to a database with data you want to keep.
 - The test suite refuses to run unless the database name in
   `TEST_DATABASE_URL` ends with `_test` and differs from `DATABASE_URL`
   (`tests/db_guard.py`).
@@ -420,7 +433,8 @@ on pushes to `main`:
 
 - **Backend**, on Python 3.13 with a throwaway PostgreSQL 17:
   1. `ruff check .`;
-  2. `create_tables.py`, then `alembic upgrade head` on an empty database;
+  2. `alembic upgrade head` on an empty database, `alembic downgrade base`,
+     `alembic upgrade head` again;
   3. `alembic check`;
   4. `pytest -m "not ollama"` (warnings fail the run).
 - **Frontend**, on Node 22: `npm ci`, lint, test and build.

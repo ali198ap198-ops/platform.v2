@@ -4,7 +4,7 @@ Creates the company "Demoverkstad" with an office user, two technicians,
 customers, machine cards, parts with prices, shelves and barcodes, and a few
 work orders, so the whole flow can be tried at once. All data is made up.
 
-Run after `python create_tables.py` and `alembic upgrade head`:
+Run after `alembic upgrade head`:
 
     python create_demo_data.py
 

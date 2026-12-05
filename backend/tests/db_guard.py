@@ -1,7 +1,7 @@
 """Guard against running the test suite against a non-test database.
 
-The test fixtures run ``Base.metadata.create_all`` / ``drop_all`` against
-``TEST_DATABASE_URL``. A misconfigured URL would therefore drop every table
+The test fixtures drop every table in ``TEST_DATABASE_URL`` and rebuild it
+with the migrations. A misconfigured URL would therefore drop every table
 in whatever database it points to. ``check_test_database_url`` must pass
 before any engine is created for the tests.
 """

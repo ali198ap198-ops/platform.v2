@@ -79,7 +79,7 @@ AI är ett stöd för att tolka data som redan är tillförlitligt registrerad. 
 │   │   └── main.py            appen och routrarna
 │   ├── migrations/            Alembic
 │   ├── tests/                 pytest
-│   ├── create_tables.py
+│   ├── create_demo_data.py    demoföretag för utveckling
 │   ├── ruff.toml              lintregler (`ruff check .`)
 │   └── requirements.txt
 ├── frontend/
@@ -118,9 +118,10 @@ pip install -r requirements.txt
 3. Ny, tom databas. Kontrollera först `DATABASE_URL`:
 
    ```sh
-   python create_tables.py
    alembic upgrade head
    ```
+
+   Hela databasen byggs av migrationerna.
 
    Befintlig databas: ta en backup och kör sedan bara `alembic upgrade head`.
 4. Starta servern:

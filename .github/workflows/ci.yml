@@ -64,12 +64,13 @@ jobs:
       - name: Create test database
         run: createdb -h localhost -U postgres ai_platform_test
 
-      # No migration creates tenants and users; create_tables.py does.
-      - name: Create base tables
-        run: python create_tables.py
-
       - name: Apply migrations to an empty database
         run: alembic upgrade head
+
+      - name: Undo every migration and apply them again
+        run: |
+          alembic downgrade base
+          alembic upgrade head
 
       - name: Check that migrations match the models
         run: alembic check
