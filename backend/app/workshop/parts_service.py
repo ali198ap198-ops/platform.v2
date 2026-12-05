@@ -1,6 +1,10 @@
-"""Parts and their numbers: primary number, aliases and the full history.
+"""Parts: numbers (primary, aliases, full history), barcodes, prices and
+the image.
 
-Lock order for part number changes (see the lock analysis in the tests):
+Lock order for part number and barcode changes (see the lock analysis in
+the tests):
+  0. the advisory lock on the code being given to a part (claim_code),
+     taken first and at most once per transaction;
   1. the part's own row (lock_part), never another part's row;
   2. row locks on the part's own number rows;
   3. a row lock on another part's number only in the pre-checks of
@@ -23,10 +27,14 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session, selectinload
 
 from app.audit.service import AuditAction, record
+from app.workshop import part_images
 from app.workshop.common import (
     CONCURRENCY_SQLSTATES,
     CONCURRENT_CHANGE,
     CONFLICTS_WITH_EXISTING,
+    WHOLE_UNITS_ONLY,
+    check_quantity,
+    claim_code,
     commit,
     conflict,
     constraint_name,
@@ -35,10 +43,17 @@ from app.workshop.common import (
     now,
     sqlstate,
 )
-from app.workshop.models import PartDB, PartNumberDB
+from app.workshop.models import PartBarcodeDB, PartDB, PartNumberDB
 
 
 ARTICLE_NUMBER_EXISTS = "Article number already exists"
+CODE_IS_BARCODE = "The number is already a barcode of a part"
+CODE_IS_NUMBER = "The code is already an article number or alias of a part"
+BARCODE_EXISTS = "The barcode already exists"
+HAS_DECIMALS = (
+    "The part has a quantity with decimals (stock, minimum level or a "
+    "barcode factor). Change it first."
+)
 
 # Unique constraints that mean "this number is already active in the tenant".
 # The pre-checks give the same message in the common case; these are the
@@ -48,6 +63,7 @@ _NUMBER_CONSTRAINTS = {
     "uq_part_numbers_active_number": ARTICLE_NUMBER_EXISTS,
     "uq_part_numbers_active_primary":
         "The part's primary number was changed concurrently",
+    "uq_part_barcodes_tenant_code": BARCODE_EXISTS,
 }
 
 
@@ -105,15 +121,56 @@ def _active_number(
     return db.scalar(query)
 
 
+def _barcode(db: Session, tenant_id: uuid.UUID, normalized: str) -> PartBarcodeDB | None:
+    return db.scalar(
+        select(PartBarcodeDB).where(
+            PartBarcodeDB.tenant_id == tenant_id,
+            PartBarcodeDB.normalized_code == normalized,
+        )
+    )
+
+
+def _claim_number(db: Session, tenant_id: uuid.UUID, number: str) -> str:
+    """Take the code lock for a new article number or alias and refuse a
+    number that is already a barcode. Returns the normalized number."""
+    normalized = _normalize(db, number)
+    claim_code(db, tenant_id, normalized)
+    if _barcode(db, tenant_id, normalized) is not None:
+        raise conflict(CODE_IS_BARCODE)
+    return normalized
+
+
 def _retire(number: PartNumberDB, user_id: uuid.UUID | None) -> None:
     # The only permitted change to an existing history row.
     number.retired_at = now()
     number.retired_by = user_id
 
 
+def _money(value) -> str | None:
+    return None if value is None else f"{Decimal(value):.2f}"
 
-def _money(value) -> str:
-    return f"{Decimal(value):.2f}"
+
+def _is_whole(value: Decimal | None) -> bool:
+    return value is None or value == value.to_integral_value()
+
+
+def _record_price(db: Session, part: PartDB, user_id: uuid.UUID, kind: str,
+                  old: Decimal | None, new: Decimal | None) -> None:
+    record(db, AuditAction.PART_PRICE_CHANGED, tenant_id=part.tenant_id,
+           actor_id=user_id, entity_type="part", entity_id=part.id,
+           details={"article_number": part.article_number, "price": kind,
+                    "from": _money(old), "to": _money(new)})
+
+
+def _with_details(db: Session, tenant_id: uuid.UUID, part_id: uuid.UUID) -> PartDB:
+    """The part with its numbers and barcodes loaded, for a PartResponse."""
+    return db.scalars(
+        select(PartDB)
+        .where(PartDB.id == part_id, PartDB.tenant_id == tenant_id)
+        .options(selectinload(PartDB.numbers), selectinload(PartDB.barcodes))
+        .execution_options(populate_existing=True)
+    ).one()
+
 
 class PartsService:
 
@@ -126,13 +183,13 @@ class PartsService:
     ) -> PartDB:
 
         with _number_transaction(db):
+            normalized = _claim_number(db, tenant_id, data.article_number)
+
             # Active numbers include other parts' aliases, not only their
             # primary numbers. Retired numbers may be reused. Locked so a
             # concurrent retirement is waited for and re-checked; this takes
             # no lock on any part row, so it cannot form a lock cycle.
-            existing = _active_number(
-                db, tenant_id, _normalize(db, data.article_number), lock=True,
-            )
+            existing = _active_number(db, tenant_id, normalized, lock=True)
 
             if existing:
                 raise conflict(ARTICLE_NUMBER_EXISTS)
@@ -144,9 +201,17 @@ class PartsService:
                 name=data.name,
                 description=data.description,
                 stock_quantity=data.initial_stock,
+                unit=data.unit,
+                whole_units=data.whole_units,
                 unit_price=data.unit_price,
+                purchase_price=data.purchase_price,
+                min_level=data.min_level,
                 location=data.location or None,
             )
+            if part.whole_units and not (
+                _is_whole(data.initial_stock) and _is_whole(data.min_level)
+            ):
+                raise HTTPException(status_code=422, detail=WHOLE_UNITS_ONLY)
 
             db.add(part)
             # The part row must exist before the composite foreign key of
@@ -163,25 +228,27 @@ class PartsService:
             ))
 
             db.commit()
-            db.refresh(part)
 
-            return part
+            return _with_details(db, tenant_id, part.id)
 
     @staticmethod
     def get_parts(db: Session, tenant_id: uuid.UUID):
         return db.scalars(
             select(PartDB)
             .where(PartDB.tenant_id == tenant_id)
-            .options(selectinload(PartDB.numbers))
+            .options(selectinload(PartDB.numbers), selectinload(PartDB.barcodes))
             .order_by(PartDB.article_number)
         ).all()
 
     @staticmethod
     def update_part(db: Session, tenant_id: uuid.UUID, part_id: uuid.UUID, data,
                     user_id: uuid.UUID) -> PartDB:
-        """Name, description, price and shelf location. Numbers and stock
-        have their own operations with their own history; a price change is
-        recorded in the audit log."""
+        """Name, description, unit, prices, minimum level and shelf.
+
+        Numbers, barcodes, the image and stock have their own operations.
+        A change of the sales or purchase price is recorded in the audit
+        log.
+        """
         try:
             part = lock_part(db, tenant_id, part_id)
             fields = data.model_fields_set
@@ -189,24 +256,140 @@ class PartsService:
                 part.name = data.name
             if "description" in fields:
                 part.description = data.description
+            if "unit" in fields and data.unit is not None:
+                part.unit = data.unit
+            if "min_level" in fields:
+                part.min_level = data.min_level
+            if "whole_units" in fields and data.whole_units is not None:
+                part.whole_units = data.whole_units
+            if part.whole_units and (
+                not _is_whole(part.stock_quantity)
+                or not _is_whole(part.min_level)
+                or any(not _is_whole(code.factor) for code in part.barcodes)
+            ):
+                raise HTTPException(status_code=409, detail=HAS_DECIMALS)
             if (
                 "unit_price" in fields
                 and data.unit_price is not None
                 and data.unit_price != part.unit_price
             ):
-                record(db, AuditAction.PART_PRICE_CHANGED, tenant_id=tenant_id,
-                       actor_id=user_id, entity_type="part", entity_id=part.id,
-                       details={"article_number": part.article_number,
-                                "from": _money(part.unit_price), "to": _money(data.unit_price)})
+                _record_price(db, part, user_id, "sales", part.unit_price, data.unit_price)
                 part.unit_price = data.unit_price
+            if "purchase_price" in fields and data.purchase_price != part.purchase_price:
+                _record_price(db, part, user_id, "purchase",
+                              part.purchase_price, data.purchase_price)
+                part.purchase_price = data.purchase_price
             if "location" in fields:
                 part.location = data.location or None
             commit(db)
-            db.refresh(part)
-            return part
+            return _with_details(db, tenant_id, part.id)
         except Exception:
             db.rollback()
             raise
+
+    @staticmethod
+    def add_barcode(db: Session, tenant_id: uuid.UUID, part_id: uuid.UUID,
+                    user_id: uuid.UUID, data) -> PartBarcodeDB:
+        """Give the part a barcode, unless the code already means
+        something: another barcode, or any active article number or alias
+        (also the part's own: scanning those already finds it)."""
+        with _number_transaction(db):
+            normalized = _normalize(db, data.code)
+            claim_code(db, tenant_id, normalized)
+            part = lock_part(db, tenant_id, part_id)
+            check_quantity(part, data.factor)
+            if _active_number(db, tenant_id, normalized) is not None:
+                raise conflict(CODE_IS_NUMBER)
+            if _barcode(db, tenant_id, normalized) is not None:
+                raise conflict(BARCODE_EXISTS)
+            barcode = PartBarcodeDB(
+                tenant_id=tenant_id,
+                part_id=part.id,
+                code=data.code,
+                symbology=data.symbology,
+                package=data.package,
+                factor=data.factor,
+                created_by=user_id,
+                created_at=now(),
+            )
+            db.add(barcode)
+            db.commit()
+            db.refresh(barcode)
+            return barcode
+
+    @staticmethod
+    def remove_barcode(db: Session, tenant_id: uuid.UUID, part_id: uuid.UUID,
+                       barcode_id: uuid.UUID) -> None:
+        try:
+            part = lock_part(db, tenant_id, part_id)
+            barcode = db.scalar(
+                select(PartBarcodeDB).where(
+                    PartBarcodeDB.id == barcode_id,
+                    PartBarcodeDB.part_id == part.id,
+                    PartBarcodeDB.tenant_id == tenant_id,
+                )
+            )
+            if barcode is None:
+                raise not_found("Barcode")
+            db.delete(barcode)
+            commit(db)
+        except Exception:
+            db.rollback()
+            raise
+
+    @staticmethod
+    def set_image(db: Session, tenant_id: uuid.UUID, part_id: uuid.UUID,
+                  content: bytes) -> PartDB:
+        """Replace the part's image with `content` (any accepted format).
+
+        The new file is written before the row points to it and the old
+        file is removed after the commit, so the row never names a missing
+        file. If the commit fails, the new file is removed again.
+        """
+        image = part_images.process_image(content)
+        try:
+            part = lock_part(db, tenant_id, part_id)
+        except Exception:
+            db.rollback()
+            raise
+        old_file = part.image_file
+        new_file = part_images.write_image(tenant_id, image)
+        try:
+            part.image_file = new_file
+            commit(db)
+        except Exception:
+            part_images.delete_image(tenant_id, new_file)
+            raise
+        part_images.delete_image(tenant_id, old_file)
+        return _with_details(db, tenant_id, part_id)
+
+    @staticmethod
+    def remove_image(db: Session, tenant_id: uuid.UUID, part_id: uuid.UUID) -> PartDB:
+        try:
+            part = lock_part(db, tenant_id, part_id)
+            old_file = part.image_file
+            part.image_file = None
+            commit(db)
+        except Exception:
+            db.rollback()
+            raise
+        part_images.delete_image(tenant_id, old_file)
+        return _with_details(db, tenant_id, part_id)
+
+    @staticmethod
+    def image_file(db: Session, tenant_id: uuid.UUID, part_id: uuid.UUID):
+        """Path of the part's image file, or 404."""
+        part = db.scalar(
+            select(PartDB).where(PartDB.id == part_id, PartDB.tenant_id == tenant_id)
+        )
+        if part is None:
+            raise not_found("Part")
+        if part.image_file is None:
+            raise not_found("Image")
+        path = part_images.image_path(tenant_id, part.image_file)
+        if not path.is_file():
+            raise not_found("Image")
+        return path
 
     @staticmethod
     def get_part_numbers(
@@ -244,6 +427,7 @@ class PartsService:
     ) -> PartNumberDB:
 
         with _number_transaction(db):
+            _claim_number(db, tenant_id, data.number)
             part = lock_part(db, tenant_id, part_id)
 
             # Any active number in the tenant blocks the alias, including
@@ -324,6 +508,7 @@ class PartsService:
     ) -> PartDB:
 
         with _number_transaction(db):
+            _claim_number(db, tenant_id, data.number)
             part = lock_part(db, tenant_id, part_id)
 
             current = db.scalar(
@@ -420,9 +605,8 @@ class PartsService:
             ))
 
             db.commit()
-            db.refresh(part)
 
-            return part
+            return _with_details(db, tenant_id, part.id)
 
 
 parts_service = PartsService()

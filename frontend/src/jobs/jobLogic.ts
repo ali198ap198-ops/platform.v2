@@ -1,6 +1,7 @@
 // Pure helpers for the job flow, tested in tests/jobs.test.ts.
 
 import type { Job, StockPart, WorkOrderStatus } from "./types";
+import { formatQuantity } from "../workshop/quantities.ts";
 
 export const STATUS_LABELS: Record<WorkOrderStatus, string> = {
   open: "Ny",
@@ -55,20 +56,44 @@ function normalize(value: string): string {
   return value.trim().toUpperCase();
 }
 
+export type CodeMatch = {
+  part: StockPart;
+  // Units one scan means: a package barcode's factor, otherwise 1.
+  quantity: number;
+  // The package the code is printed on, if any ("kartong").
+  package: string | null;
+};
+
 /**
- * Parts matching what was typed or scanned. An exact article number or
- * barcode (alias) gives that part only; otherwise name, number or shelf
+ * The part a scanned or typed code identifies exactly: a barcode (with its
+ * package factor), the article number or an active alias. Null when the
+ * code is not exactly one of them.
+ */
+export function partForCode(parts: StockPart[], code: string): CodeMatch | null {
+  const q = normalize(code);
+  if (!q) return null;
+  for (const part of parts) {
+    const barcode = (part.barcodes ?? []).find((item) => normalize(item.code) === q);
+    if (barcode) return { part, quantity: barcode.factor, package: barcode.package };
+  }
+  const part = parts.find(
+    (item) =>
+      normalize(item.article_number) === q ||
+      (item.aliases ?? []).some((alias) => normalize(alias) === q),
+  );
+  return part ? { part, quantity: 1, package: null } : null;
+}
+
+/**
+ * Parts matching what was typed or scanned. An exact barcode, article
+ * number or alias gives that part only; otherwise name, number or shelf
  * containing the text, at most `limit`.
  */
 export function findParts(parts: StockPart[], query: string, limit = 6): StockPart[] {
   const q = normalize(query);
   if (!q) return [];
-  const exact = parts.filter(
-    (part) =>
-      normalize(part.article_number) === q ||
-      (part.aliases ?? []).some((alias) => normalize(alias) === q),
-  );
-  if (exact.length > 0) return exact.slice(0, 1);
+  const exact = partForCode(parts, query);
+  if (exact) return [exact.part];
   return parts
     .filter((part) =>
       normalize(`${part.name} ${part.article_number} ${part.location ?? ""}`).includes(q),
@@ -102,7 +127,14 @@ export function invoiceText(input: {
   hours: string;
   rate: string;
   labor: string;
-  lines: { name: string; article_number: string; quantity: number; unit_price: string; amount: string }[];
+  lines: {
+    name: string;
+    article_number: string;
+    quantity: number;
+    unit?: string;
+    unit_price: string;
+    amount: string;
+  }[];
   total: string;
 }): string {
   return [
@@ -112,7 +144,8 @@ export function invoiceText(input: {
     `Utfört arbete: ${input.workText?.trim() || "–"}`,
     `Arbete: ${formatHours(input.hours)} à ${formatMoney(input.rate)} = ${formatMoney(input.labor)}`,
     ...input.lines.map(
-      (l) => `${l.name} (${l.article_number}) ${l.quantity} st à ${formatMoney(l.unit_price)} = ${formatMoney(l.amount)}`,
+      (l) =>
+        `${l.name} (${l.article_number}) ${formatQuantity(l.quantity, l.unit ?? "st")} à ${formatMoney(l.unit_price)} = ${formatMoney(l.amount)}`,
     ),
     `Summa exkl. moms: ${formatMoney(input.total)}`,
   ].join("\n");

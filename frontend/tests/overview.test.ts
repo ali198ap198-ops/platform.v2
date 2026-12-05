@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
-  LOW_STOCK_THRESHOLD,
   latestWithdrawals,
   lowStockParts,
   openWorkOrders,
@@ -17,13 +16,16 @@ import type {
   WorkOrder,
 } from "../src/workshop/types.ts";
 
-function part(article_number: string, stock_quantity: number): Part {
+function part(article_number: string, stock_quantity: number, min_level: number | null = null): Part {
   return {
     id: `id-${article_number}`,
     article_number,
     name: article_number,
     description: null,
     stock_quantity,
+    min_level,
+    below_minimum: min_level !== null && stock_quantity < min_level,
+    unit: "st",
     created_at: "2026-11-30T10:00:00+00:00",
   } as Part;
 }
@@ -54,19 +56,30 @@ function reconciliation(id: string, status: Reconciliation["status"], created_at
 }
 
 describe("lowStockParts", () => {
-  it("uses the threshold 5 and includes parts exactly at it", () => {
-    assert.equal(LOW_STOCK_THRESHOLD, 5);
-    const result = lowStockParts([part("A", 6), part("B", 5), part("C", 0)]);
+  it("lists parts below their minimum level, not those at it", () => {
+    const result = lowStockParts([part("A", 4, 5), part("B", 5, 5), part("C", 6, 5)]);
+    assert.deepEqual(result.map((p) => p.article_number), ["A"]);
+  });
+
+  it("lists parts without a minimum only when they are out of stock", () => {
+    const result = lowStockParts([part("A", 1), part("B", 0), part("C", -2)]);
     assert.deepEqual(result.map((p) => p.article_number), ["C", "B"]);
   });
 
-  it("sorts lowest stock first, then by article number", () => {
-    const result = lowStockParts([part("Z", 2), part("B", 2), part("A", 4), part("Q", 0)]);
-    assert.deepEqual(result.map((p) => p.article_number), ["Q", "B", "Z", "A"]);
+  it("sorts furthest below the minimum first, then by article number", () => {
+    const result = lowStockParts([
+      part("Z", 2, 4), part("B", 0, 2), part("A", 1, 10), part("Q", 0),
+    ]);
+    assert.deepEqual(result.map((p) => p.article_number), ["A", "B", "Z", "Q"]);
+  });
+
+  it("handles decimal quantities", () => {
+    const result = lowStockParts([part("OLJA", 49.5, 50), part("SLANG", 10.25, 10)]);
+    assert.deepEqual(result.map((p) => p.article_number), ["OLJA"]);
   });
 
   it("returns an empty list when no part is low", () => {
-    assert.deepEqual(lowStockParts([part("A", 10)]), []);
+    assert.deepEqual(lowStockParts([part("A", 10, 2)]), []);
     assert.deepEqual(lowStockParts([]), []);
   });
 });

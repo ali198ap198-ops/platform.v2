@@ -57,6 +57,22 @@ const BACKEND_MESSAGES: Record<string, string> = {
     "Primärnumret ändrades samtidigt av någon annan. Kontrollera historiken och försök igen.",
   "The change conflicted with a concurrent change. Try again.":
     "Ändringen krockade med en samtidig ändring. Försök igen.",
+  "The part is counted in whole units":
+    "Artikeln räknas i hela enheter. Ange ett heltal.",
+  "The part has a quantity with decimals (stock, minimum level or a barcode factor). Change it first.":
+    "Artikeln har ett saldo, en miniminivå eller en förpackning med decimaler. Ändra det först, eller låt artikeln säljas i delar.",
+  "The barcode already exists": "Streckkoden finns redan på en artikel.",
+  "The code is already an article number or alias of a part":
+    "Koden används redan som artikelnummer eller alias.",
+  "The number is already a barcode of a part":
+    "Numret används redan som streckkod på en artikel.",
+  "Barcode not found": "Streckkoden hittades inte. Den kan redan vara borttagen.",
+  "Image not found": "Artikeln har ingen bild.",
+  "The file is not a JPEG, PNG or WebP image":
+    "Filen är inte en bild i formatet JPEG, PNG eller WebP.",
+  "The image is larger than 15 MB": "Bilden är större än 15 MB. Välj en mindre bild.",
+  "The image has more than 50 megapixels":
+    "Bilden har för hög upplösning (mer än 50 megapixlar). Välj en mindre bild.",
 };
 
 // 422 from the backend's article number rule
@@ -78,8 +94,8 @@ function isForbiddenCharacterError(detail: unknown): boolean {
 
 export function translateBackendMessage(message: string): string {
   if (message in BACKEND_MESSAGES) return BACKEND_MESSAGES[message];
-  const onOrder = /^Only (\d+) of this part is on the work order$/.exec(message);
-  if (onOrder) return `Det finns bara ${onOrder[1]} st av artikeln på ordern.`;
+  const onOrder = /^Only (-?[\d.]+) of this part is on the work order$/.exec(message);
+  if (onOrder) return `Det finns bara ${onOrder[1].replace(".", ",")} av artikeln på ordern.`;
   if (message.startsWith("Only the office can change")) {
     return "Bara kontoret kan ändra tekniker, uppdrag och timmar.";
   }

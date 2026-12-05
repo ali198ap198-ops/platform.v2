@@ -50,9 +50,10 @@ export function normalizeArticleNumber(value: string): string {
 
 export type PartMatch = {
   part: Part;
-  // What matched: the primary number, an active alias, or the name.
-  via: "primary" | "alias" | "name";
-  // The alias that matched, when via === "alias".
+  // What matched: the primary number, an active alias, a barcode (exact
+  // only) or the name.
+  via: "primary" | "alias" | "barcode" | "name";
+  // The alias or barcode that matched, when via is "alias" or "barcode".
   alias?: string;
   // The query equals the primary number or an alias (normalized).
   exact: boolean;
@@ -95,6 +96,7 @@ type IndexedPart = {
   part: Part;
   primary: string;
   aliases: IndexedNumber[];
+  barcodes: IndexedNumber[];
   name: string;
   retired: IndexedRetired[];
 };
@@ -111,6 +113,13 @@ export function buildPartSearchIndex(parts: Part[]): PartSearchIndex {
     aliases: (part.aliases ?? []).map((alias) => ({
       value: alias,
       key: normalizeArticleNumber(alias),
+    })),
+    // Barcodes are compared like article numbers (the backend's
+    // normalized_code), but only as a whole: a few digits of an EAN code
+    // would match far too many parts.
+    barcodes: (part.barcodes ?? []).map((barcode) => ({
+      value: barcode.code,
+      key: normalizeArticleNumber(barcode.code),
     })),
     name: normalizeArticleNumber(part.name),
     retired: (part.retired_numbers ?? []).map((retired) => ({
@@ -129,6 +138,9 @@ function activeMatch(entry: IndexedPart, needle: string): PartMatch | null {
   if (exactAlias) {
     return { part, via: "alias", alias: exactAlias.value, exact: true };
   }
+
+  const barcode = entry.barcodes.find((item) => item.key === needle);
+  if (barcode) return { part, via: "barcode", alias: barcode.value, exact: true };
 
   if (entry.primary.includes(needle)) return { part, via: "primary", exact: false };
 

@@ -55,8 +55,12 @@ function role(value: unknown): string {
   return typeof value === "string" ? roleLabel(value as UserRole) : "–";
 }
 
+// A difference with its sign. Older entries hold numbers, newer ones text
+// (quantities can have decimals): "2" -> "+2", "-0.5" -> "-0,5".
 function signed(value: unknown): string {
-  return typeof value === "number" && value > 0 ? `+${value}` : text(value);
+  const number = typeof value === "number" || typeof value === "string" ? Number(value) : NaN;
+  if (Number.isNaN(number) || value === "") return text(value);
+  return `${number > 0 ? "+" : ""}${swedishNumber(value)}`;
 }
 
 // One sentence in Swedish describing what was done.
@@ -79,8 +83,11 @@ export function describeEntry(entry: AuditEntry): string {
       return "Bytte sitt eget lösenord";
     case "session.reuse_detected":
       return `En kopierad inloggning upptäcktes för ${text(d.email)}. Alla dess sessioner avslutades.`;
-    case "part.price_changed":
-      return `Ändrade priset på ${text(d.article_number)} från ${swedishNumber(d.from)} kr till ${swedishNumber(d.to)} kr`;
+    case "part.price_changed": {
+      const which = d.price === "purchase" ? "inköpspriset" : "försäljningspriset";
+      const amount = (value: unknown) => (value === null ? "inget" : `${swedishNumber(value)} kr`);
+      return `Ändrade ${which} på ${text(d.article_number)} från ${amount(d.from)} till ${amount(d.to)}`;
+    }
     case "work_order.hours_adjusted":
       return `Justerade timmarna på order ${text(d.order_number)} från ${swedishNumber(d.from)} h till ${swedishNumber(d.to)} h`;
     case "work_order.reopened":
@@ -90,7 +97,7 @@ export function describeEntry(entry: AuditEntry): string {
     case "reconciliation.approved":
     case "reconciliation.rejected": {
       const verb = entry.action === "reconciliation.approved" ? "Godkände" : "Avslog";
-      return `${verb} en räkning: ${text(d.counted)} räknade mot ${text(d.expected)} i systemet (${signed(d.difference)})`;
+      return `${verb} en räkning: ${swedishNumber(d.counted)} räknade mot ${swedishNumber(d.expected)} i systemet (${signed(d.difference)})`;
     }
     default:
       return entry.action;

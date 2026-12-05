@@ -1,23 +1,19 @@
-// Limits of POST /workshop/receipts (backend/app/workshop/schemas.py).
-export const MAX_RECEIPT_QUANTITY = 2_147_483_647;
-export const MAX_RECEIPT_REFERENCE_LENGTH = 100;
+import { formatQuantity, roundQuantity } from "./quantities.ts";
 
-// A whole number from 1 up to the backend's maximum, or null.
-export function parseReceiptQuantity(value: string): number | null {
-  if (value.trim() === "") return null;
-  const quantity = Number(value);
-  return Number.isInteger(quantity) && quantity > 0 && quantity <= MAX_RECEIPT_QUANTITY
-    ? quantity
-    : null;
-}
+// Limit of POST /workshop/receipts (backend/app/workshop/schemas.py). The
+// quantity is checked with parseQuantity (quantities.ts).
+export const MAX_RECEIPT_REFERENCE_LENGTH = 100;
 
 // Trimmed like the backend does; an empty reference is sent as null.
 export function normalizeReceiptReference(value: string): string | null {
   return value.trim() || null;
 }
 
-export function receiptStockPreview(currentStock: number, quantity: number): string {
-  return `Registrerat saldo ${currentStock}, efter inleverans ${currentStock + quantity}.`;
+export function receiptStockPreview(currentStock: number, quantity: number, unit = "st"): string {
+  return `Registrerat saldo ${formatQuantity(currentStock, unit)}, efter inleverans ${formatQuantity(
+    roundQuantity(currentStock + quantity),
+    unit,
+  )}.`;
 }
 
 type RandomSource = Pick<Crypto, "getRandomValues"> & Partial<Pick<Crypto, "randomUUID">>;

@@ -1,4 +1,5 @@
 import type { ReconciliationStatus, WorkshopUser } from "./types";
+import { formatSigned } from "./quantities.ts";
 
 export function formatDateTime(value: string | null): string {
   if (!value) return "–";
@@ -51,8 +52,7 @@ export const RECONCILIATION_STATUS_LABELS: Record<ReconciliationStatus, string> 
 };
 
 export function formatDifference(expected: number, actual: number): string {
-  const difference = actual - expected;
-  return difference > 0 ? `+${difference}` : String(difference);
+  return formatSigned(actual - expected);
 }
 
 export function indexById<T extends { id: string }>(items: T[]): Map<string, T> {

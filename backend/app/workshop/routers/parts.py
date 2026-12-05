@@ -1,10 +1,11 @@
 import uuid
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, File, Response, UploadFile, status
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.workshop import schemas
+from app.workshop import part_images, schemas
 from app.workshop.dependencies import WorkshopActor, parts_manager, viewer
 from app.workshop.parts_service import parts_service
 
@@ -42,8 +43,83 @@ def update_part(
     db: Session = Depends(get_db),
     actor: WorkshopActor = Depends(parts_manager),
 ):
-    """Name, description, price and shelf location."""
+    """Name, description, unit, prices, minimum level and shelf."""
     return parts_service.update_part(db, actor.tenant_id, part_id, data, actor.user_id)
+
+
+@router.post(
+    "/{part_id}/barcodes",
+    response_model=schemas.PartBarcodeResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def add_part_barcode(
+    part_id: uuid.UUID,
+    data: schemas.PartBarcodeCreate,
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(parts_manager),
+):
+    """A barcode for the part or a package of it (`factor` units per scan)."""
+    return parts_service.add_barcode(db, actor.tenant_id, part_id, actor.user_id, data)
+
+
+@router.delete(
+    "/{part_id}/barcodes/{barcode_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def remove_part_barcode(
+    part_id: uuid.UUID,
+    barcode_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(parts_manager),
+):
+    parts_service.remove_barcode(db, actor.tenant_id, part_id, barcode_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.put("/{part_id}/image", response_model=schemas.PartResponse)
+def set_part_image(
+    part_id: uuid.UUID,
+    file: UploadFile = File(description="A JPEG, PNG or WebP image, at most 15 MB"),
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(parts_manager),
+):
+    """Replace the part's image. It is stored upright, at most 1600 pixels
+    on the longest side, as WebP and without metadata."""
+    # One byte more than allowed is enough to tell that it is too large.
+    content = file.file.read(part_images.MAX_UPLOAD_BYTES + 1)
+    return parts_service.set_image(db, actor.tenant_id, part_id, content)
+
+
+@router.delete("/{part_id}/image", response_model=schemas.PartResponse)
+def remove_part_image(
+    part_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(parts_manager),
+):
+    return parts_service.remove_image(db, actor.tenant_id, part_id)
+
+
+@router.get(
+    "/{part_id}/image",
+    response_class=FileResponse,
+    responses={200: {"content": {part_images.CONTENT_TYPE: {}}}},
+)
+def get_part_image(
+    part_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(viewer),
+):
+    """The part's image. A new upload gets a new `image_file` on the part:
+    add it to the URL (?v=...) to fetch the new image."""
+    path = parts_service.image_file(db, actor.tenant_id, part_id)
+    return FileResponse(
+        path,
+        media_type=part_images.CONTENT_TYPE,
+        headers={
+            "Cache-Control": "private, max-age=86400",
+            "Content-Disposition": "inline",
+        },
+    )
 
 
 @router.get("/{part_id}/numbers", response_model=list[schemas.PartNumberResponse])

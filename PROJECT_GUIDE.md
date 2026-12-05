@@ -221,6 +221,29 @@ record is always taken from the logged-in session, never from the request.
 
 - Create (article number, name, optional description, start stock) and
   list. Stock can never become negative (database CHECK).
+- Every part has a unit (`st` by default, `l`, `m`, `kg`, ...). With
+  `whole_units` (default) every quantity of the part must be whole; parts
+  sold by the litre or metre set it to false and take up to three
+  decimals. All quantity columns are `numeric(12, 3)`; the API sends
+  quantities as JSON numbers and money as decimal strings. A decimal for a
+  whole-unit part gives 422 (`check_quantity` in `common.py`).
+- Sales price (`unit_price`) and an optional purchase price; a change of
+  either is written to the audit log (`part.price_changed`, with `price`
+  `sales` or `purchase`). An optional minimum level: `below_minimum` is
+  true while stock is under it.
+- Barcodes (`part_barcodes`, `POST/DELETE /workshop/parts/{id}/barcodes`):
+  any number per part, each with its symbology (EAN-13, EAN-8 and UPC-A
+  have their check digit verified, Code 39 its character set), the
+  package it is printed on and the units one scan means (`factor`, e.g. a
+  box of 100). A code is unique per tenant and is never also an active
+  article number or alias: every operation that gives a part a code takes
+  an advisory lock on the code first (`claim_code`) and then checks both
+  tables.
+- An image (`PUT/DELETE/GET /workshop/parts/{id}/image`): JPEG, PNG or
+  WebP up to 15 MB, decoded with Pillow, turned upright, scaled to at most
+  1600 px and stored as WebP without metadata (no GPS position from phone
+  photos) under `STORAGE_DIR/part-images/<tenant>/`. Every upload gets a
+  new file name; the old file is removed after the commit.
 - Creating a part also creates its first primary number, with the creator
   and time recorded.
 - Part numbers and aliases (table `part_numbers`):
@@ -242,8 +265,8 @@ record is always taken from the logged-in session, never from the request.
   or purchase order number. There is no supplier or purchase order model.
 - Stock is increased atomically under the same row lock as withdrawals and
   reconciliations, so a pending count becomes stale after a receipt.
-- A receipt that would take stock above the maximum integer value returns
-  409.
+- A receipt that would take stock above the largest `numeric(12, 3)`
+  value returns 409.
 - Receipts are never changed or deleted. There is no reversal (see 6).
 - **Idempotency.** Registration requires an `Idempotency-Key` header (a UUID
   chosen by the client for one logical receipt). The key is unique per
@@ -380,9 +403,9 @@ after login) and gets the error above.
 - `WorkshopPage` ("Lager" in the menu) with the tabs Översikt,
   Materialuttag, Arbetsordrar, Artiklar, Inleverans and Avstämning. Forms are shown only to roles that may use them; the lists
   are shown to every workshop role.
-- `OverviewTab`: counters and short lists for open work orders, parts with
-  low stock (at or below a fixed threshold of 5; there is no reorder level
-  per part), pending reconciliations and the latest withdrawals.
+- `OverviewTab`: counters and short lists for open work orders, parts
+  below their minimum level (`min_level` on the part card) or at or below
+  zero, pending reconciliations and the latest withdrawals.
 - `PartPicker` searches current numbers, aliases and names.
   - Enter selects only an unambiguous active match.
   - Retired numbers are shown as history and can never be selected.
@@ -405,7 +428,7 @@ after login) and gets the error above.
 ## 4. Database and migrations
 
 The schema is built by migrations only. The chain has a single head,
-`6b3e0f2c9a71`:
+`8c1d5a7e3f20`:
 
 ```text
 <base> -> 0f1501a3b94c  create tenants and users
@@ -422,7 +445,8 @@ The schema is built by migrations only. The chain has a single head,
        -> e4b7c2a9d1f6  add technician job flow
        -> 1c6e0b7d4a52  drop duplicate users tenant foreign key
        -> 2d7a9c41e8b3  add refresh tokens and login attempts
-       -> 6b3e0f2c9a71  add audit log and user role check (head)
+       -> 6b3e0f2c9a71  add audit log and user role check
+       -> 8c1d5a7e3f20  add part register fields, barcodes and decimal quantities (head)
 ```
 
 - `0f1501a3b94c` creates `tenants` and `users`, which the removed
@@ -469,6 +493,13 @@ The schema is built by migrations only. The chain has a single head,
   CHECK `ck_users_role`. Its preflight aborts if `audit_log` exists or a
   user has a role outside the six. **Downgrading it permanently deletes
   the audit log.**
+- `8c1d5a7e3f20` adds unit, `whole_units`, purchase price, minimum level
+  and image file to `parts`, the `part_barcodes` table, and turns every
+  quantity column into `numeric(12, 3)` (whole numbers are kept exactly).
+  Its preflight aborts if `part_barcodes` exists. **Its downgrade refuses
+  while any quantity has decimals**; otherwise it **permanently deletes
+  barcodes, units, purchase prices and minimum levels** (image files stay
+  on disk).
 - After `alembic upgrade head`, `alembic check` reports no differences
   between the migrations and the models.
 
@@ -550,14 +581,15 @@ Frontend:
 cd frontend && npm run lint && npm test && npm run build
 ```
 
-Baseline on 2026-12-05 (branch `feat/andringslogg`):
+Baseline on 2026-12-05 (branch `feat/artikelregister`):
 
-- Backend: ruff passes; 462 tests pass with `-m "not ollama"`.
+- Backend: ruff passes; 516 tests pass with `-m "not ollama"`.
 - Frontend: type check and build pass. Lint passes with 14 warnings about
   effects in `App.tsx` and `src/jobs/` (the frontend split will remove
-  them). All 114 tests pass (logic tests for sessions, roles and the
-  permission table, the audit log texts, part search, user labels, the
-  overview, receipts, review confirmation and the job flow).
+  them). All 136 tests pass (logic tests for sessions, roles and the
+  permission table, the audit log texts, part search, quantities,
+  barcodes and the part form, user labels, the overview, receipts, review
+  confirmation and the job flow).
 
 ### 5.5 CI
 
@@ -619,13 +651,11 @@ whoever merges:
 9. **The start stock of a part is not recorded as a movement.** It is
    written directly to the stock, so it has no user or reference of its
    own (the part's first primary number records who created the part).
-10. **Work orders cannot be closed.** Every work order stays `open`, and
-   withdrawals are accepted on any work order.
-11. **Low stock uses one fixed threshold (5)** for every part; there is no
-   reorder level per part.
-12. **AI does not use workshop data.** The AI assistant answers from
+10. **Stock is one number per part.** Storage locations, service vans and
+   transfers come with the next step (`feat/lagerplatser`).
+11. **AI does not use workshop data.** The AI assistant answers from
    uploaded PDF documents only.
-13. There is no ERP integration and no barcode support.
+12. There is no ERP integration yet (Pyramid comes in a later step).
 
 ## 7. Development rules
 

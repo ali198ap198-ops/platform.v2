@@ -2,6 +2,7 @@ import { useMemo, useState, type Ref } from "react";
 import type { Part } from "./types";
 import { buildPartSearchIndex, partForEnter, searchParts } from "./partSearch";
 import { formatDateTime } from "./utils";
+import { formatQuantity } from "./quantities";
 
 const MAX_RESULTS = 8;
 
@@ -111,9 +112,14 @@ function PartPicker({
                     Träff på alias {match.alias}
                   </span>
                 )}
+                {match.via === "barcode" && (
+                  <span className="part-picker-alias">
+                    Träff på streckkod {match.alias}
+                  </span>
+                )}
               </span>
               <span className="stock-pill">
-                Saldo: {match.part.stock_quantity}
+                Saldo: {formatQuantity(match.part.stock_quantity, match.part.unit)}
               </span>
             </button>
           ))}

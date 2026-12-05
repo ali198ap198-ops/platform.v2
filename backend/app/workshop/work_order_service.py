@@ -10,7 +10,7 @@ import math
 import uuid
 
 from datetime import datetime
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
@@ -361,9 +361,12 @@ class WorkOrderService:
                 "article_number": part.article_number,
                 "name": part.name,
                 "location": part.location,
+                "unit": part.unit,
                 "quantity": quantity,
                 "unit_price": price,
-                "amount": price * quantity,
+                # Litres and metres have three decimals; amounts are
+                # rounded to whole öre, halves up, as on an invoice.
+                "amount": (price * quantity).quantize(Decimal("0.01"), ROUND_HALF_UP),
             })
         lines.sort(key=lambda line: line["name"].lower())
 

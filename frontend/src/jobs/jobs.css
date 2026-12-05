@@ -704,3 +704,41 @@
     font-size: 34px;
   }
 }
+
+/* Amount of a part sold by the litre or metre */
+
+.part-amount {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+.part-amount label {
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.part-amount-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.part-amount-row input {
+  width: 7em;
+  padding: 8px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 18px;
+}
+
+.job-page .button.small {
+  min-height: 34px;
+  padding: 0 10px;
+  font-size: 14px;
+}

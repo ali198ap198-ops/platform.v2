@@ -4,6 +4,10 @@ import { workshopErrorMessage } from "./messages";
 import { buildPartSearchIndex, searchParts } from "./partSearch";
 import { formatDateTime } from "./utils";
 import PartNumbersPanel, { type PartNumberActions } from "./PartNumbersPanel";
+import PartCardPanel, { type PartCardActions } from "./PartCardPanel";
+import { COMMON_UNITS, EMPTY_DRAFT, draftProblems, partCreate, type PartDraft } from "./partForm";
+import { formatQuantity, quantityProblem } from "./quantities";
+import { formatMoney } from "../jobs/jobLogic";
 
 // Rendering tens of thousands of table rows would be slow; only the first
 // matches are shown and the user is asked to narrow the search.
@@ -15,7 +19,12 @@ type PartsTabProps = {
   canManage: boolean;
   onCreate: (data: PartCreate) => Promise<void>;
   numberActions: PartNumberActions;
+  cardActions: PartCardActions;
 };
+
+// One panel at a time opens above the table: the part card or the number
+// history.
+type OpenPanel = { partId: string; kind: "card" | "numbers" } | null;
 
 function PartsTab({
   parts,
@@ -23,41 +32,41 @@ function PartsTab({
   canManage,
   onCreate,
   numberActions,
+  cardActions,
 }: PartsTabProps) {
   const [query, setQuery] = useState("");
-  // The part whose number history is open. Looked up in `parts` so the
-  // panel always shows the latest primary number and aliases.
-  const [numbersPartId, setNumbersPartId] = useState<string | null>(null);
+  // The open panel's part is looked up in `parts`, so it always shows the
+  // latest numbers, barcodes and prices.
+  const [open, setOpen] = useState<OpenPanel>(null);
   const [articleNumber, setArticleNumber] = useState("");
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
+  const [draft, setDraft] = useState<PartDraft>(EMPTY_DRAFT);
   const [initialStock, setInitialStock] = useState("0");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
-  const stockValue = Number(initialStock);
-  const stockValid = Number.isInteger(stockValue) && stockValue >= 0;
+  const unitInfo = { unit: draft.unit.trim() || "st", whole_units: !draft.decimals };
+  const request = partCreate(draft, articleNumber, initialStock);
+  const problems = [
+    ...(draft.name || articleNumber ? draftProblems(draft) : []),
+    quantityProblem(initialStock, unitInfo, true),
+  ].filter(Boolean);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!articleNumber.trim() || !name.trim() || !stockValid) return;
+    if (!request) return;
 
     setSaving(true);
     setError("");
     setSuccess("");
 
     try {
-      await onCreate({
-        article_number: articleNumber.trim(),
-        name: name.trim(),
-        description: description.trim() || null,
-        initial_stock: stockValue,
-      });
-      setSuccess(`Artikel ${articleNumber.trim()} skapades med saldo ${stockValue}.`);
+      await onCreate(request);
+      setSuccess(
+        `Artikel ${request.article_number} skapades med saldo ${formatQuantity(request.initial_stock, request.unit)}.`,
+      );
       setArticleNumber("");
-      setName("");
-      setDescription("");
+      setDraft(EMPTY_DRAFT);
       setInitialStock("0");
     } catch (err) {
       setError(workshopErrorMessage(err, "Kunde inte skapa artikeln."));
@@ -73,10 +82,12 @@ function PartsTab({
     () => searchParts(index, query, MAX_ROWS),
     [index, query]
   );
-  const numbersPart = numbersPartId
-    ? parts.find((part) => part.id === numbersPartId) ?? null
-    : null;
-  const numbersLabel = canManage ? "Hantera nummer" : "Visa historik";
+  const openPart = open ? parts.find((part) => part.id === open.partId) ?? null : null;
+  const numbersLabel = canManage ? "Nummer" : "Nummerhistorik";
+
+  function toggle(partId: string, kind: "card" | "numbers") {
+    setOpen(open?.partId === partId && open.kind === kind ? null : { partId, kind });
+  }
 
   return (
     <>
@@ -100,8 +111,8 @@ function PartsTab({
               Namn
               <input
                 className="user-role-select"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
+                value={draft.name}
+                onChange={(event) => setDraft({ ...draft, name: event.target.value })}
                 maxLength={255}
                 required
               />
@@ -111,29 +122,79 @@ function PartsTab({
               Beskrivning (valfri)
               <input
                 className="user-role-select"
-                value={description}
-                onChange={(event) => setDescription(event.target.value)}
+                value={draft.description}
+                onChange={(event) => setDraft({ ...draft, description: event.target.value })}
               />
             </label>
 
             <label>
-              Startsaldo
+              Enhet
               <input
                 className="user-role-select"
-                type="number"
-                min={0}
-                step={1}
+                value={draft.unit}
+                maxLength={10}
+                list="new-part-units"
+                onChange={(event) => setDraft({ ...draft, unit: event.target.value })}
+              />
+            </label>
+
+            <label className="checkbox-label">
+              <input
+                type="checkbox"
+                checked={draft.decimals}
+                onChange={(event) => setDraft({ ...draft, decimals: event.target.checked })}
+              />
+              Säljs i delar av enheten (t.ex. 2,5 l)
+            </label>
+
+            <label>
+              Startsaldo ({unitInfo.unit})
+              <input
+                className="user-role-select"
+                inputMode="decimal"
                 value={initialStock}
                 onChange={(event) => setInitialStock(event.target.value)}
-                required
+              />
+            </label>
+
+            <label>
+              Försäljningspris (kr, exkl. moms)
+              <input
+                className="user-role-select"
+                inputMode="decimal"
+                value={draft.unitPrice}
+                onChange={(event) => setDraft({ ...draft, unitPrice: event.target.value })}
+              />
+            </label>
+
+            <label>
+              Inköpspris (valfritt)
+              <input
+                className="user-role-select"
+                inputMode="decimal"
+                value={draft.purchasePrice}
+                onChange={(event) => setDraft({ ...draft, purchasePrice: event.target.value })}
+              />
+            </label>
+
+            <label>
+              Miniminivå (valfri)
+              <input
+                className="user-role-select"
+                inputMode="decimal"
+                value={draft.minLevel}
+                onChange={(event) => setDraft({ ...draft, minLevel: event.target.value })}
               />
             </label>
           </div>
+          <datalist id="new-part-units">
+            {COMMON_UNITS.map((unit) => (
+              <option key={unit} value={unit} />
+            ))}
+          </datalist>
 
-          {!stockValid && (
-            <div className="workshop-warning workshop-form-message">
-              Startsaldot måste vara ett heltal som är 0 eller större.
-            </div>
+          {problems.length > 0 && (
+            <div className="workshop-warning workshop-form-message">{problems.join(" ")}</div>
           )}
           {error && <div className="document-error workshop-form-message">{error}</div>}
           {success && <div className="workshop-success workshop-form-message">{success}</div>}
@@ -141,7 +202,7 @@ function PartsTab({
           <button
             className="user-primary-button"
             type="submit"
-            disabled={saving || !articleNumber.trim() || !name.trim() || !stockValid}
+            disabled={saving || !request}
           >
             {saving ? "Skapar..." : "Skapa artikel"}
           </button>
@@ -161,14 +222,23 @@ function PartsTab({
           />
         </div>
 
-        {numbersPart && (
+        {openPart && open?.kind === "numbers" && (
           <PartNumbersPanel
-            key={numbersPart.id}
-            part={numbersPart}
+            key={openPart.id}
+            part={openPart}
             currentUser={currentUser}
             canManage={canManage}
             actions={numberActions}
-            onClose={() => setNumbersPartId(null)}
+            onClose={() => setOpen(null)}
+          />
+        )}
+        {openPart && open?.kind === "card" && (
+          <PartCardPanel
+            key={openPart.id}
+            part={openPart}
+            canManage={canManage}
+            actions={cardActions}
+            onClose={() => setOpen(null)}
           />
         )}
 
@@ -195,7 +265,7 @@ function PartsTab({
                 <span className="user-row-actions">
                   <button
                     type="button"
-                    onClick={() => setNumbersPartId(match.part.id)}
+                    onClick={() => setOpen({ partId: match.part.id, kind: "numbers" })}
                   >
                     Visa historik
                   </button>
@@ -221,8 +291,8 @@ function PartsTab({
                 <tr>
                   <th>Artikelnummer</th>
                   <th>Namn</th>
-                  <th>Beskrivning</th>
                   <th>Lagersaldo</th>
+                  <th>Pris</th>
                   <th aria-label="Åtgärder" />
                 </tr>
               </thead>
@@ -230,12 +300,15 @@ function PartsTab({
                 {matches.map(({ part, via, alias }) => (
                   <tr
                     key={part.id}
-                    className={part.id === numbersPartId ? "workshop-selected-row" : ""}
+                    className={part.id === open?.partId ? "workshop-selected-row" : ""}
                   >
                     <td className="part-number-cell">
                       <strong>{part.article_number}</strong>
                       {via === "alias" && (
                         <span className="part-picker-alias">Träff på alias {alias}</span>
+                      )}
+                      {via === "barcode" && (
+                        <span className="part-picker-alias">Träff på streckkod {alias}</span>
                       )}
                       {(part.aliases ?? []).length > 0 && (
                         <span className="part-number-aliases">
@@ -253,27 +326,40 @@ function PartsTab({
                         </span>
                       ))}
                     </td>
-                    <td>{part.name}</td>
-                    <td>{part.description || "–"}</td>
+                    <td>
+                      {part.name}
+                      {part.description && <small className="part-row-description">{part.description}</small>}
+                    </td>
                     <td>
                       <span
-                        className={`stock-pill ${part.stock_quantity === 0 ? "empty" : ""}`}
+                        className={`stock-pill ${part.stock_quantity <= 0 ? "empty" : ""}`}
                       >
-                        {part.stock_quantity}
+                        {formatQuantity(part.stock_quantity, part.unit)}
                       </span>
+                      {part.below_minimum && (
+                        <span className="part-number-badge warn">
+                          Under min ({formatQuantity(part.min_level ?? 0, part.unit)})
+                        </span>
+                      )}
+                    </td>
+                    <td>
+                      {formatMoney(part.unit_price)}/{part.unit}
                     </td>
                     <td>
                       <div className="user-row-actions">
                         <button
                           type="button"
-                          onClick={() =>
-                            setNumbersPartId(
-                              part.id === numbersPartId ? null : part.id
-                            )
-                          }
-                          aria-expanded={part.id === numbersPartId}
+                          onClick={() => toggle(part.id, "card")}
+                          aria-expanded={open?.partId === part.id && open.kind === "card"}
                         >
-                          {part.id === numbersPartId ? "Stäng" : numbersLabel}
+                          {open?.partId === part.id && open.kind === "card" ? "Stäng" : "Artikelkort"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => toggle(part.id, "numbers")}
+                          aria-expanded={open?.partId === part.id && open.kind === "numbers"}
+                        >
+                          {open?.partId === part.id && open.kind === "numbers" ? "Stäng" : numbersLabel}
                         </button>
                       </div>
                     </td>

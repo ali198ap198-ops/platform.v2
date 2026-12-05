@@ -11,8 +11,10 @@ import type {
   ApiRequest,
   Part,
   PartAliasCreate,
+  PartBarcodeCreate,
   PartCreate,
   PartNumber,
+  PartUpdate,
   PartWithdrawal,
   PartWithdrawalCreate,
   PrimaryNumberChange,
@@ -213,6 +215,38 @@ function WorkshopPage({ apiRequest, currentUser }: WorkshopPageProps) {
     await changePartNumbers(`${ENDPOINTS.parts}/${partId}/primary-number`, payload);
   }
 
+  // The part card. Every change reloads the parts afterwards, also on
+  // failure, for the same reason as the number changes above.
+  async function changePart(path: string, options: RequestInit) {
+    try {
+      await apiRequest(path, options);
+    } finally {
+      await refresh("parts");
+    }
+  }
+
+  const cardActions = {
+    update: (partId: string, data: PartUpdate) =>
+      changePart(`${ENDPOINTS.parts}/${partId}`, { method: "PATCH", body: JSON.stringify(data) }),
+    addBarcode: (partId: string, data: PartBarcodeCreate) =>
+      changePart(`${ENDPOINTS.parts}/${partId}/barcodes`, { method: "POST", body: JSON.stringify(data) }),
+    removeBarcode: (partId: string, barcodeId: string) =>
+      changePart(`${ENDPOINTS.parts}/${partId}/barcodes/${barcodeId}`, { method: "DELETE" }),
+    setImage: (partId: string, file: File) => {
+      const form = new FormData();
+      form.append("file", file);
+      return changePart(`${ENDPOINTS.parts}/${partId}/image`, { method: "PUT", body: form });
+    },
+    removeImage: (partId: string) =>
+      changePart(`${ENDPOINTS.parts}/${partId}/image`, { method: "DELETE" }),
+    // image_file in the URL: a new image is a new URL, so the browser never
+    // shows a cached old one.
+    loadImage: async (partId: string, imageFile: string) =>
+      (await apiRequest(
+        `${ENDPOINTS.parts}/${partId}/image?v=${encodeURIComponent(imageFile)}`,
+      )) as Blob,
+  };
+
   async function createWithdrawal(payload: PartWithdrawalCreate) {
     try {
       await apiRequest(ENDPOINTS.withdrawals, {
@@ -381,6 +415,7 @@ function WorkshopPage({ apiRequest, currentUser }: WorkshopPageProps) {
                 retireAlias: retirePartAlias,
                 changePrimary: changePrimaryNumber,
               }}
+              cardActions={cardActions}
             />
           </div>
 

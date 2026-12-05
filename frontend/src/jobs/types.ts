@@ -45,6 +45,7 @@ export type JobLine = {
   article_number: string;
   name: string;
   location: string | null;
+  unit: string;
   quantity: number;
   unit_price: string;
   amount: string;
@@ -76,10 +77,15 @@ export type StockPart = {
   article_number: string;
   name: string;
   stock_quantity: number;
+  unit: string;
+  // false: litres, metres... taken with up to three decimals.
+  whole_units: boolean;
   unit_price?: string;
   location?: string | null;
   needs_count?: boolean;
   aliases?: string[];
+  // A scan of a package barcode means `factor` units.
+  barcodes?: { code: string; package: string | null; factor: number }[];
 };
 
 export type Person = { id: string; email: string };

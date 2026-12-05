@@ -4,6 +4,8 @@ import { workshopErrorMessage } from "../workshop/messages";
 import type { ApiRequest, WorkshopUser } from "../workshop/types";
 import { can, worksInTheField } from "../roles";
 import PartAdder from "./PartAdder";
+import LineAmount from "./LineAmount";
+import { formatQuantity, roundQuantity } from "../workshop/quantities";
 import {
   STATUS_LABELS,
   billableHours,
@@ -16,7 +18,7 @@ import {
   mapsHref,
   telHref,
 } from "./jobLogic";
-import type { JobDetail, Person, StockPart } from "./types";
+import type { JobDetail, JobLine, Person, StockPart } from "./types";
 
 type Props = {
   apiRequest: ApiRequest;
@@ -202,16 +204,30 @@ function JobView({
   const machine = detail.machine;
   const customer = detail.customer;
 
-  const withdraw = (part: StockPart) =>
+  const withdraw = (part: StockPart, quantity = 1) =>
     act(
       () =>
         apiRequest("/workshop/withdrawals", {
           method: "POST",
-          body: JSON.stringify({ part_id: part.id, work_order_id: job.id, quantity: 1 }),
+          body: JSON.stringify({ part_id: part.id, work_order_id: job.id, quantity }),
         }),
       "Artikeln kunde inte läggas till.",
-      `${part.name} tillagd${part.stock_quantity < 1 ? ". Saldot räckte inte, artikeln är flaggad för inventering." : "."}`,
+      `${formatQuantity(quantity, part.unit)} ${part.name} tillagd${
+        part.stock_quantity < quantity ? ". Saldot räckte inte, artikeln är flaggad för inventering." : "."
+      }`,
     );
+
+  const wholeUnits = (line: JobLine) =>
+    parts.find((part) => part.id === line.part_id)?.whole_units ?? true;
+
+  // A part sold in decimals: the new total on the order, as typed.
+  const setTotal = (line: JobLine, total: number) => {
+    const difference = roundQuantity(total - line.quantity);
+    const part = parts.find((p) => p.id === line.part_id);
+    if (difference > 0 && part) return withdraw(part, difference);
+    if (difference < 0) return giveBack(line.part_id, -difference);
+    return Promise.resolve();
+  };
 
   const giveBack = (partId: string, quantity: number) =>
     act(
@@ -359,11 +375,13 @@ function JobView({
                   <strong>{line.name}</strong>
                   <small>
                     {line.article_number}
-                    {line.location ? ` · hylla ${line.location}` : ""} · {formatMoney(line.unit_price)}/st
+                    {line.location ? ` · hylla ${line.location}` : ""} · {formatMoney(line.unit_price)}/{line.unit}
                   </small>
                 </div>
                 <div className="line-qty">
-                  {mayWork ? (
+                  {mayWork && !wholeUnits(line) ? (
+                    <LineAmount line={line} busy={busy} onSave={(total) => void setTotal(line, total)} />
+                  ) : mayWork ? (
                     <>
                       <button type="button" className="icon-button" aria-label="Ta bort en" disabled={busy}
                         onClick={() => giveBack(line.part_id, 1)}>
@@ -379,7 +397,7 @@ function JobView({
                       </button>
                     </>
                   ) : (
-                    <span>{line.quantity} st</span>
+                    <span>{formatQuantity(line.quantity, line.unit)}</span>
                   )}
                 </div>
                 <div className="line-amount">{formatMoney(line.amount)}</div>

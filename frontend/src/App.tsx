@@ -137,19 +137,25 @@ function App() {
     }
   }, []);
 
+  // JSON in and out. A FormData body is sent as multipart (the browser
+  // sets the boundary), and an image response is returned as a Blob.
   async function apiRequest(path: string, options: RequestInit = {}) {
     let response: Response;
+    const form = options.body instanceof FormData;
     try {
       response = await session.fetch(path, {
         ...options,
-        headers: {
-          "Content-Type": "application/json",
-          ...options.headers,
-        },
+        headers: form
+          ? options.headers
+          : { "Content-Type": "application/json", ...options.headers },
       });
     } catch (err) {
       if (err instanceof SessionExpiredError) throw err;
       throw new Error(CONNECTION_ERROR_MESSAGE);
+    }
+
+    if (response.ok && (response.headers.get("Content-Type") ?? "").startsWith("image/")) {
+      return response.blob();
     }
 
     const data = await response.json().catch(() => ({}));

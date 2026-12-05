@@ -10,9 +10,12 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    PlainSerializer,
     StringConstraints,
+    model_validator,
 )
 
+from app.workshop.barcodes import barcode_problem
 from app.workshop.part_number_rules import find_forbidden_character
 
 
@@ -28,6 +31,36 @@ def _reject_forbidden_characters(value: str) -> str:
         )
     return value
 
+
+# Largest quantity the numeric(12, 3) quantity columns hold.
+MAX_QUANTITY = Decimal("999999999.999")
+
+# Quantities travel as JSON numbers: they have at most three decimals and
+# are shown, not summed to the cent like money (which stays a string).
+_as_number = PlainSerializer(float, return_type=float, when_used="json")
+
+# A quantity in a response.
+QuantityOut = Annotated[Decimal, _as_number]
+
+# A quantity in a request: more than zero, at most three decimals. Whether
+# the part allows decimals is checked by the services (PartDB.whole_units).
+Quantity = Annotated[
+    Decimal,
+    Field(gt=0, le=MAX_QUANTITY, max_digits=12, decimal_places=3),
+    _as_number,
+]
+
+# Zero or more: initial stock, counted quantity, minimum level.
+QuantityOrZero = Annotated[
+    Decimal,
+    Field(ge=0, le=MAX_QUANTITY, max_digits=12, decimal_places=3),
+    _as_number,
+]
+
+Unit = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=10),
+]
 
 # Leading/trailing whitespace is trimmed; internal ordinary spaces and
 # hyphens are kept. Case-insensitive comparison is done by the database
@@ -140,7 +173,8 @@ class WorkOrderLine(BaseModel):
     article_number: str
     name: str
     location: str | None
-    quantity: int
+    unit: str
+    quantity: QuantityOut
     unit_price: Decimal
     amount: Decimal
 
@@ -172,7 +206,7 @@ class WorkOrderDetail(BaseModel):
 class PartReturnCreate(BaseModel):
     part_id: uuid.UUID
     work_order_id: uuid.UUID
-    quantity: int = Field(gt=0)
+    quantity: Quantity
 
 
 class PartReturnResponse(BaseModel):
@@ -182,7 +216,7 @@ class PartReturnResponse(BaseModel):
     part_id: uuid.UUID
     work_order_id: uuid.UUID
     user_id: uuid.UUID
-    quantity: int
+    quantity: QuantityOut
     created_at: datetime
 
 
@@ -204,16 +238,72 @@ class PartCreate(BaseModel):
     article_number: ArticleNumber
     name: str = Field(min_length=1, max_length=255)
     description: str | None = None
-    initial_stock: int = Field(default=0, ge=0)
+    initial_stock: QuantityOrZero = Decimal("0")
+    unit: Unit = "st"
+    whole_units: bool = True
     unit_price: Price = Decimal("0")
+    purchase_price: Price | None = None
+    min_level: QuantityOrZero | None = None
     location: Location | None = None
 
 
 class PartUpdate(BaseModel):
+    """Only the fields sent are changed. purchase_price and min_level can
+    be cleared with null."""
+
     name: str | None = Field(default=None, min_length=1, max_length=255)
     description: str | None = None
+    unit: Unit | None = None
+    whole_units: bool | None = None
     unit_price: Price | None = None
+    purchase_price: Price | None = None
+    min_level: QuantityOrZero | None = None
     location: Location | None = None
+
+
+# A barcode as scanned or typed: trimmed, the same characters as an
+# article number.
+BarcodeText = ArticleNumber
+
+Package = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=30),
+]
+
+
+# The same names as models.BARCODE_SYMBOLOGIES (checked by a test).
+BarcodeSymbology = Literal[
+    "ean13", "ean8", "upca", "code128", "code39", "qr", "datamatrix", "other",
+]
+
+
+class PartBarcodeCreate(BaseModel):
+    code: BarcodeText
+    symbology: BarcodeSymbology
+    # What the code is printed on, e.g. "kartong"; empty for a single unit.
+    package: Package | None = None
+    # Units of the part per scan.
+    factor: Quantity = Decimal("1")
+
+    @model_validator(mode="after")
+    def check_code(self):
+        problem = barcode_problem(self.symbology, self.code)
+        if problem:
+            raise ValueError(problem)
+        return self
+
+
+class PartBarcodeResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    part_id: uuid.UUID
+    code: str
+    symbology: str
+    package: str | None
+    factor: QuantityOut
+    created_by: uuid.UUID | None
+    created_at: datetime
 
 
 class RetiredPartNumber(BaseModel):
@@ -230,11 +320,20 @@ class PartResponse(BaseModel):
     article_number: str
     name: str
     description: str | None
-    stock_quantity: int
+    stock_quantity: QuantityOut
     created_at: datetime
+    unit: str = "st"
+    whole_units: bool = True
     unit_price: Decimal = Decimal("0")
+    purchase_price: Decimal | None = None
+    min_level: QuantityOut | None = None
+    below_minimum: bool = False
     location: str | None = None
     needs_count: bool = False
+    has_image: bool = False
+    # Changes with every new image; use it to refetch the image.
+    image_file: str | None = None
+    barcodes: list[PartBarcodeResponse] = []
     # Active aliases (searchable), and a summary of retired numbers for
     # historical matches: one per normalized number, excluding numbers
     # that are active on this part again.
@@ -278,7 +377,7 @@ class PrimaryNumberChange(BaseModel):
 class PartWithdrawalCreate(BaseModel):
     part_id: uuid.UUID
     work_order_id: uuid.UUID
-    quantity: int = Field(gt=0)
+    quantity: Quantity
 
 
 class PartWithdrawalResponse(BaseModel):
@@ -288,19 +387,15 @@ class PartWithdrawalResponse(BaseModel):
     part_id: uuid.UUID
     work_order_id: uuid.UUID
     user_id: uuid.UUID
-    quantity: int
+    quantity: QuantityOut
     # Part of `quantity` not covered by the recorded stock (flagged for count).
-    shortfall: int = 0
+    shortfall: QuantityOut = Decimal("0")
     created_at: datetime
 
 
 # -------------------------
 # Stock receipt
 # -------------------------
-
-# Largest value of the PostgreSQL integer columns holding quantities.
-MAX_QUANTITY = 2_147_483_647
-
 
 def _blank_to_none(value: str) -> str | None:
     return value or None
@@ -316,7 +411,7 @@ ReceiptReference = Annotated[
 
 class StockReceiptCreate(BaseModel):
     part_id: uuid.UUID
-    quantity: int = Field(gt=0, le=MAX_QUANTITY)
+    quantity: Quantity
     # Free text, e.g. delivery note or purchase order number.
     reference: ReceiptReference | None = None
     # Goods ordered for a repair go straight onto this work order.
@@ -331,7 +426,7 @@ class StockReceiptResponse(BaseModel):
     id: uuid.UUID
     part_id: uuid.UUID
     user_id: uuid.UUID
-    quantity: int
+    quantity: QuantityOut
     reference: str | None
     work_order_id: uuid.UUID | None = None
     created_at: datetime
@@ -352,7 +447,7 @@ class WorkshopUserIdentity(BaseModel):
 
 class ReconciliationCreate(BaseModel):
     part_id: uuid.UUID
-    actual_quantity: int = Field(ge=0)
+    actual_quantity: QuantityOrZero
     notes: str | None = None
 
 
@@ -365,8 +460,8 @@ class ReconciliationResponse(BaseModel):
 
     id: uuid.UUID
     part_id: uuid.UUID
-    expected_quantity: int
-    actual_quantity: int
+    expected_quantity: QuantityOut
+    actual_quantity: QuantityOut
     status: str
     notes: str | None
     # NULL for reconciliations registered before this was recorded.
