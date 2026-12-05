@@ -37,6 +37,7 @@ work order** (the Workshop module):
 backend/
   app/
     main.py              create_app(): middleware and one router per domain
+    manage.py            server commands: create-platform-admin, create-tenant
     all_models.py        every ORM model; `metadata` for Alembic and tests
     core/config.py       settings (pydantic-settings, reads backend/.env);
                          refuses to start in production with unsafe values
@@ -66,6 +67,15 @@ backend/
   migrations/            Alembic
   tests/                 pytest (every warning is an error, see pytest.ini)
   ruff.toml              lint rules: `ruff check .`
+  Dockerfile             the API image
+  requirements.txt       what the server needs; requirements-dev.txt adds
+                         the test and lint tools
+deploy/
+  Caddyfile              HTTPS, the app and /api for the web image
+  web.Dockerfile         builds the frontend into a Caddy image
+  backup.sh, restore.sh  daily backups and restoring them
+  smoke-test.sh          checks a running stack from the outside
+docker-compose.yml       production stack; settings in .env (.env.example)
 .github/workflows/ci.yml  CI (see 5.5)
 frontend/
   src/App.tsx            main app (login, chat, documents, users)
@@ -448,7 +458,7 @@ The schema is built by migrations only. The chain has a single head,
 ```sh
 cd backend
 python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 ```
 
 `backend/.env` is optional for local development. `app/core/config.py` has
@@ -513,9 +523,9 @@ Frontend:
 cd frontend && npm run lint && npm test && npm run build
 ```
 
-Baseline on 2026-12-05 (branch `feat/sakerhet`):
+Baseline on 2026-12-05 (branch `feat/drift`):
 
-- Backend: ruff passes; 423 tests pass with `-m "not ollama"`.
+- Backend: ruff passes; 440 tests pass with `-m "not ollama"`.
 - Frontend: type check and build pass. Lint passes with 14 warnings about
   effects in `App.tsx` and `src/jobs/` (the frontend split will remove
   them). All 106 tests pass (logic tests for sessions, roles and the
@@ -534,6 +544,10 @@ on pushes to `main`:
   3. `alembic check`;
   4. `pytest -m "not ollama"` (warnings fail the run).
 - **Frontend**, on Node 22: `npm ci`, lint, test and build.
+- **Docker stack**, with `SITE_DOMAIN=localhost` (Caddy's own
+  certificate): builds both images, starts the stack, runs
+  `deploy/smoke-test.sh` with a new tenant and login through HTTPS, makes a
+  backup, adds data, restores the backup and checks the data is gone.
 
 A pull request must be green in CI before it is merged. This is a
 mandatory project rule.
@@ -554,9 +568,9 @@ whoever merges:
      which does not scale to tens of thousands of parts.
    - The withdrawal, receipt, reconciliation and work order lists also use
      this full list (`partsById`) to show part numbers and names.
-2. **There is no user interface or script for creating a tenant or the
-   first platform administrator.** See `docs/demo-guide.md` for how to
-   prepare a demo environment.
+2. **Tenants and the first platform administrator are created from the
+   command line** (`python -m app.manage`, see `docs/drift.md`); there is
+   no user interface for it.
 3. **No component tests** for the React views, only logic tests for the
    helper modules.
 4. **Uppercasing differs between JavaScript and PostgreSQL** for about 100

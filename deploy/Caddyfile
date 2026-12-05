@@ -1,0 +1,58 @@
+# Fältkoll web server. Caddy gets and renews the HTTPS certificate for
+# SITE_DOMAIN by itself (Let's Encrypt or ZeroSSL), redirects http to https,
+# serves the app and passes /api/* on to the backend. See docs/drift.md.
+{
+	email {$ACME_EMAIL}
+	admin off
+}
+
+{$SITE_DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+
+	# The API. The backend runs with API_ROOT_PATH=/api and sets its own
+	# security headers. Caddy replaces any X-Forwarded-For sent by the
+	# client with the client's address, which the backend trusts one hop of
+	# (TRUSTED_PROXY_HOPS=1).
+	handle /api/* {
+		request_body {
+			max_size 25MB
+		}
+		reverse_proxy backend:8000 {
+			health_uri /health
+			health_interval 15s
+		}
+	}
+
+	# The app. Unknown paths get index.html, so links into the app work.
+	handle {
+		root * /srv
+
+		header {
+			Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+			X-Content-Type-Options "nosniff"
+			X-Frame-Options "DENY"
+			Referrer-Policy "no-referrer"
+			Cross-Origin-Opener-Policy "same-origin"
+			Permissions-Policy "camera=(self), microphone=(self), geolocation=(self), payment=(), usb=()"
+		}
+
+		# Built files carry a content hash in their name and never change.
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		@pages not path /assets/*
+		header @pages Cache-Control "no-cache"
+
+		try_files {path} /index.html
+		file_server
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

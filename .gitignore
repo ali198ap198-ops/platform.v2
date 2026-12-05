@@ -33,3 +33,5 @@ frontend/dist/
 
 # macOS
 .DS_Store
+# Backups made by docker compose (deploy/backup.sh)
+backups/
