@@ -3,7 +3,8 @@ import { ChevronRight, RefreshCw } from "lucide-react";
 import { workshopErrorMessage } from "../workshop/messages";
 import type { ApiRequest, StockLocation, WorkshopUser } from "../workshop/types";
 import JobView from "./JobView";
-import { STATUS_LABELS, myJobs } from "./jobLogic";
+import { PRIORITY_LABELS, STATUS_LABELS, isClosed, jobDay, myJobs, plannedDayText } from "./jobLogic";
+import { todayIso } from "../workshop/lots";
 import type { Customer, Job, Machine, StockPart } from "./types";
 
 type Props = {
@@ -107,7 +108,8 @@ function MyJobsPage({ apiRequest, currentUser, openJobId = null, onOpenJob }: Pr
     );
   }
 
-  const { mine, free, done } = myJobs(jobs, currentUser.id);
+  const today = todayIso();
+  const { running, today: todays, upcoming, unplanned, free, done } = myJobs(jobs, currentUser.id, today);
 
   const card = (job: Job) => {
     const machine = job.machine_id ? machineById.get(job.machine_id) : undefined;
@@ -120,6 +122,19 @@ function MyJobsPage({ apiRequest, currentUser, openJobId = null, onOpenJob }: Pr
               <strong>{customer?.name ?? `Arbetsorder ${job.order_number}`}</strong>
               <span className={`status-pill ${job.status}`}>{STATUS_LABELS[job.status]}</span>
             </span>
+            {(job.priority !== "normal" || job.planned_date) && (
+              <span className="job-row">
+                {job.priority !== "normal" && (
+                  <span className={`priority-pill ${job.priority}`}>{PRIORITY_LABELS[job.priority]}</span>
+                )}
+                {job.planned_date && !isClosed(job.status) && (
+                  <span className={jobDay(job, today) === "overdue" ? "job-late" : "job-muted"}>
+                    {jobDay(job, today) === "overdue" ? "Försenad, " : ""}
+                    {plannedDayText(job.planned_date, today)}
+                  </span>
+                )}
+              </span>
+            )}
             {machine && (
               <span>
                 {machine.machine_number} · {machine.model}
@@ -147,13 +162,36 @@ function MyJobsPage({ apiRequest, currentUser, openJobId = null, onOpenJob }: Pr
         <p className="job-note">Hämtar jobb...</p>
       ) : (
         <>
+          {running.length > 0 && (
+            <>
+              <h2 className="job-subhead">Pågår nu</h2>
+              <ul className="job-list">{running.map(card)}</ul>
+            </>
+          )}
+          <h2 className="job-subhead">Idag</h2>
           <ul className="job-list">
-            {mine.length ? mine.map(card) : <li className="job-empty">Du har inga öppna jobb just nu.</li>}
+            {todays.length ? (
+              todays.map(card)
+            ) : (
+              <li className="job-empty">Inga jobb planerade för idag.</li>
+            )}
           </ul>
+          {upcoming.length > 0 && (
+            <>
+              <h2 className="job-subhead">Kommande</h2>
+              <ul className="job-list">{upcoming.map(card)}</ul>
+            </>
+          )}
+          {unplanned.length > 0 && (
+            <>
+              <h2 className="job-subhead">Utan planerad dag</h2>
+              <ul className="job-list">{unplanned.map(card)}</ul>
+            </>
+          )}
           {free.length > 0 && (
             <>
               <h2 className="job-subhead">Lediga jobb</h2>
-              <p className="job-note">Öppna ett ledigt jobb för att ta det. Klockan startar direkt.</p>
+              <p className="job-note">Öppna ett ledigt jobb och tryck Påbörja för att ta det.</p>
               <ul className="job-list">{free.map(card)}</ul>
             </>
           )}

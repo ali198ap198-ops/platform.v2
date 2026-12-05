@@ -14,6 +14,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.security.permissions import Permission, has_permission
 from app.workshop.models import PartDB, WorkOrderDB
 
 
@@ -176,3 +177,19 @@ def get_open_work_order(
     if work_order.status in CLOSED_STATUSES:
         raise conflict(WORK_ORDER_CLOSED)
     return work_order
+
+
+NOT_YOUR_JOB = "The work order is assigned to another technician"
+
+
+def is_office(role: str) -> bool:
+    """Plans and assigns work orders, so may act on anyone's job."""
+    return has_permission(role, Permission.MANAGE_WORK_ORDERS)
+
+
+def check_may_work_on(work_order: WorkOrderDB, user_id: uuid.UUID, role: str) -> None:
+    """A technician works on their own jobs and on unassigned ones."""
+    if is_office(role):
+        return
+    if work_order.assigned_to is not None and work_order.assigned_to != user_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=NOT_YOUR_JOB)

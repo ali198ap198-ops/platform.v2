@@ -50,6 +50,13 @@ def _refuse(detail: str, code: int = status.HTTP_422_UNPROCESSABLE_CONTENT) -> H
 
 def process_image(data: bytes) -> bytes:
     """The upload as an upright WebP image of at most MAX_SIDE pixels."""
+    content, _ = encode_webp(data, MAX_SIDE)
+    return content
+
+
+def encode_webp(data: bytes, max_side: int) -> tuple[bytes, tuple[int, int]]:
+    """The upload as an upright WebP image of at most `max_side` pixels,
+    and its size. Refuses anything that is not a JPEG, PNG or WebP image."""
     if len(data) > MAX_UPLOAD_BYTES:
         raise _refuse(IMAGE_TOO_LARGE, status.HTTP_413_CONTENT_TOO_LARGE)
 
@@ -73,20 +80,24 @@ def process_image(data: bytes) -> bytes:
     except (UnidentifiedImageError, OSError, ValueError, SyntaxError) as error:
         raise _refuse(NOT_AN_IMAGE) from error
 
-    upright.thumbnail((MAX_SIDE, MAX_SIDE))
+    upright.thumbnail((max_side, max_side))
     mode = "RGBA" if "A" in upright.getbands() or "transparency" in upright.info else "RGB"
     output = io.BytesIO()
     upright.convert(mode).save(output, format="WEBP", quality=82, method=4)
-    return output.getvalue()
+    return output.getvalue(), upright.size
 
 
 def write_image(tenant_id: uuid.UUID, content: bytes) -> str:
-    """Store `content` under a new file name and return the name.
+    return write_webp(image_dir(tenant_id), content)
+
+
+def write_webp(directory: Path, content: bytes) -> str:
+    """Store `content` in `directory` under a new file name and return the
+    name.
 
     Written to a temporary file and renamed, so a reader never sees a
     half-written image.
     """
-    directory = image_dir(tenant_id)
     directory.mkdir(parents=True, exist_ok=True)
     file_name = f"{uuid.uuid4().hex}.webp"
     temporary = directory / f".{file_name}.partial"

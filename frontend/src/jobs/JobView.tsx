@@ -1,29 +1,38 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { Check, ChevronLeft, Copy, MapPin, Mic, Minus, Pause, Phone, Play, Plus, RotateCcw } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Check, ChevronLeft, Copy, MapPin, Mic, Minus, Phone, Plus, RotateCcw } from "lucide-react";
 import { workshopErrorMessage } from "../workshop/messages";
 import type { ApiRequest, LotLine, PartWithdrawal, StockLocation, WorkshopUser } from "../workshop/types";
 import { ApiError } from "../api";
-import { formatLots, lotsToReturn, trackingOf } from "../workshop/lots";
+import { formatLots, lotsToReturn, todayIso, trackingOf } from "../workshop/lots";
 import type { Gs1 } from "../workshop/gs1";
 import LotPrompt, { type LotQuestion } from "./LotPrompt";
 import { KIND_LABELS, balanceAt, locationForTaking, locationLabel, vehicleOf } from "../workshop/locations";
-import { can, worksInTheField } from "../roles";
+import { can } from "../roles";
+import { buildUserDirectory, EMPTY_USER_DIRECTORY, type UserDirectory } from "../workshop/utils";
+import JobClock from "./JobClock";
+import JobCharges from "./JobCharges";
+import JobPhotos from "./JobPhotos";
+import MachineHistory from "./MachineHistory";
 import PartAdder from "./PartAdder";
 import LineAmount from "./LineAmount";
 import { formatQuantity, roundQuantity } from "../workshop/quantities";
 import {
+  CHARGE_LABELS,
+  PRIORITIES,
+  PRIORITY_LABELS,
   STATUS_LABELS,
-  billableHours,
   elapsedSeconds,
+  formatCharge,
   formatClock,
   formatHours,
   formatMoney,
   invoiceText,
   isClosed,
   mapsHref,
+  plannedText,
   telHref,
 } from "./jobLogic";
-import type { JobDetail, JobLine, Person, StockPart } from "./types";
+import type { ChargeKind, JobCharge, JobDetail, JobLine, JobPhoto, Person, PhotoKind, Priority, StockPart } from "./types";
 
 type Props = {
   apiRequest: ApiRequest;
@@ -80,9 +89,12 @@ function JobView({
   const [hoursInput, setHoursInput] = useState("");
   // Which serial numbers (or which batch) the technician takes.
   const [lotQuestion, setLotQuestion] = useState<LotQuestion | null>(null);
+  // Where material is taken from; "" leaves it to the backend (the van,
+  // else the part's shelf).
+  const [takeFrom, setTakeFrom] = useState("");
+  const [directory, setDirectory] = useState<UserDirectory>(EMPTY_USER_DIRECTORY);
   const recognition = useRef<SpeechRecognitionLike | null>(null);
   const saveTimer = useRef<number | undefined>(undefined);
-  const startedOnce = useRef(false);
 
   // The office plans and closes jobs; people in the field work them.
   const isOffice = can(currentUser.role, "manage_work_orders");
@@ -95,37 +107,16 @@ function JobView({
     return data;
   }
 
-  // The parent's callback, read when it is needed so that the effect below
-  // does not start again each time the parent renders.
-  const notifyChanged = useEffectEvent(() => onChanged());
-
-  // Open the job; a technician opening a new job of theirs (or a free one)
-  // starts the clock right away. Runs once per job (the parent also gives
-  // each job its own key).
+  // Open the job. The clock does not start until the technician presses
+  // Påbörja. Runs once per job (the parent also gives each job its own key).
   useEffect(() => {
     let cancelled = false;
-    const path = `/workshop/work-orders/${jobId}`;
-    (apiRequest(path) as Promise<JobDetail>)
-      .then(async (data) => {
+    (apiRequest(`/workshop/work-orders/${jobId}`) as Promise<JobDetail>)
+      .then((data) => {
         if (cancelled) return;
         setDetail(data);
         setText(data.work_order.work_text ?? "");
         setHoursInput(data.work_order.billed_hours ?? "");
-        const job = data.work_order;
-        const mineOrFree = job.assigned_to === null || job.assigned_to === currentUser.id;
-        if (
-          !startedOnce.current &&
-          worksInTheField(currentUser.role) &&
-          job.status === "open" &&
-          mineOrFree
-        ) {
-          startedOnce.current = true;
-          await apiRequest(`${path}/start`, { method: "POST" });
-          const started = (await apiRequest(path)) as JobDetail;
-          if (cancelled) return;
-          setDetail(started);
-          notifyChanged();
-        }
       })
       .catch((err) => {
         if (!cancelled) setError(workshopErrorMessage(err, "Kunde inte hämta arbetsordern."));
@@ -133,7 +124,21 @@ function JobView({
     return () => {
       cancelled = true;
     };
-  }, [apiRequest, jobId, currentUser.id, currentUser.role]);
+  }, [apiRequest, jobId]);
+
+  // Who worked, drove and took the photos; without it they show as
+  // "Okänd användare", and the job still works.
+  useEffect(() => {
+    let cancelled = false;
+    (apiRequest("/workshop/users") as Promise<Person[]>)
+      .then((users) => {
+        if (!cancelled) setDirectory(buildUserDirectory(users));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [apiRequest]);
 
   const running = Boolean(detail?.work_order.timer_started_at);
   useEffect(() => {
@@ -145,11 +150,12 @@ function JobView({
   useEffect(() => () => window.clearTimeout(saveTimer.current), []);
 
   // `success` may read the answer, e.g. where a withdrawal was taken from.
+  // True when the action went through.
   async function act(
     run: () => Promise<unknown>,
     fallback: string,
     success?: string | ((result: unknown) => string),
-  ) {
+  ): Promise<boolean> {
     setBusy(true);
     setError("");
     setNotice("");
@@ -159,9 +165,11 @@ function JobView({
       setHoursInput(data.work_order.billed_hours ?? "");
       onChanged();
       if (success) setNotice(typeof success === "string" ? success : success(result));
+      return true;
     } catch (err) {
       setError(workshopErrorMessage(err, fallback));
       await load().catch(() => undefined);
+      return false;
     } finally {
       setBusy(false);
     }
@@ -223,9 +231,17 @@ function JobView({
   const closed = isClosed(job.status);
   const mine = job.assigned_to === null || job.assigned_to === currentUser.id;
   const mayWork = canWork && (isOffice || mine) && !closed;
+  // Travel and photos: whoever works on the job, and the office, which
+  // corrects them before invoicing. Travel until the job is completed; a
+  // photo of the finished work may still be added until it is invoiced.
+  const mayEditExtras = isOffice || (canWork && mine);
+  const mayCharge = mayEditExtras && !closed;
+  const mayPhotograph = mayEditExtras && job.status !== "invoiced";
+  const planned = plannedText(job, todayIso());
   const seconds = elapsedSeconds(job, now);
   const machine = detail.machine;
   const customer = detail.customer;
+  const jobPath = `/workshop/work-orders/${job.id}`;
 
   // Where a withdrawal is taken from when nothing is chosen, as the backend
   // decides it: the user's van, else the part's shelf.
@@ -234,24 +250,34 @@ function JobView({
     if (!location) return "lagret";
     return location.kind === "vehicle" ? location.name : locationLabel(location);
   };
+  const sourceOf = (part: StockPart) =>
+    takeFrom ? locations.find((item) => item.id === takeFrom) ?? null : locationForTaking(locations, part, currentUser.id);
   const takenFrom = (part: StockPart) => {
-    const location = locationForTaking(locations, part, currentUser.id);
+    const location = sourceOf(part);
     if (!location) return null;
     const label = location.kind === "vehicle" ? KIND_LABELS.vehicle : locationLabel(location);
     return { label, quantity: balanceAt(part, location.id) };
   };
   const van = vehicleOf(locations, currentUser.id);
+  const activeLocations = locations.filter((item) => !item.archived_at);
 
-  // No location is sent: the backend takes it from the van or the shelf,
-  // and batches first expired first. Serial numbers are asked for (unless
-  // a GS1 code named one); a batch only when none can be picked there.
+  // The location chosen under "Ta material från" is sent; with none chosen
+  // the backend takes it from the van or the shelf. Batches go first
+  // expired first. Serial numbers are asked for (unless a GS1 code named
+  // one); a batch only when none can be picked there.
   const takeLots = (part: StockPart, quantity: number, lots: LotLine[] | null) =>
     act(
       async () => {
         try {
           return await apiRequest("/workshop/withdrawals", {
             method: "POST",
-            body: JSON.stringify({ part_id: part.id, work_order_id: job.id, quantity, lots }),
+            body: JSON.stringify({
+              part_id: part.id,
+              work_order_id: job.id,
+              quantity,
+              lots,
+              location_id: takeFrom || null,
+            }),
           });
         } catch (err) {
           // No batch within its best-before date where it is taken from.
@@ -260,12 +286,7 @@ function JobView({
             typeof err.detail === "string" &&
             err.detail.startsWith("Give the batch number:");
           if (batchNeeded && lots === null) {
-            setLotQuestion({
-              part,
-              quantity,
-              kind: "batch",
-              locationId: locationForTaking(locations, part, currentUser.id)?.id ?? null,
-            });
+            setLotQuestion({ part, quantity, kind: "batch", locationId: sourceOf(part)?.id ?? null });
           }
           throw err;
         }
@@ -287,12 +308,7 @@ function JobView({
     const tracking = trackingOf(part);
     if (tracking === "serial") {
       if (gs1?.serial) return takeLots(part, 1, [{ number: gs1.serial, quantity: 1 }]);
-      setLotQuestion({
-        part,
-        quantity,
-        kind: "serial",
-        locationId: locationForTaking(locations, part, currentUser.id)?.id ?? null,
-      });
+      setLotQuestion({ part, quantity, kind: "serial", locationId: sourceOf(part)?.id ?? null });
       return Promise.resolve();
     }
     const lots = tracking === "batch" && gs1?.batch ? [{ number: gs1.batch, quantity }] : null;
@@ -359,21 +375,12 @@ function JobView({
               </span>
             </div>
             <div>{machine.model}</div>
-            <details>
-              <summary>Maskinhistorik ({detail.machine_history.length})</summary>
-              {detail.machine_history.length === 0 ? (
-                <p className="job-note">Inga tidigare jobb.</p>
-              ) : (
-                <ul className="history">
-                  {detail.machine_history.map((entry) => (
-                    <li key={entry.work_order_id}>
-                      <strong>{entry.completed_at ? entry.completed_at.slice(0, 10) : "–"}</strong>{" "}
-                      {entry.text ?? "–"} <span className="job-muted">AO {entry.order_number}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </details>
+            <MachineHistory
+              apiRequest={apiRequest}
+              history={detail.machine_history}
+              currentUser={currentUser}
+              directory={directory}
+            />
           </div>
         )}
 
@@ -381,6 +388,61 @@ function JobView({
           <p className="job-task">
             <strong>Uppdrag:</strong> {job.description}
           </p>
+        )}
+
+        {(job.planned_date || job.priority !== "normal") && (
+          <p className="job-plan">
+            {job.priority !== "normal" && (
+              <span className={`priority-pill ${job.priority}`}>{PRIORITY_LABELS[job.priority]}</span>
+            )}
+            {planned && <span className={planned.late ? "job-late" : "job-muted"}>{planned.text}</span>}
+          </p>
+        )}
+
+        {isOffice && !closed && (
+          <div className="job-row">
+            <label className="job-field grow">
+              <span>Prioritet</span>
+              <select
+                value={job.priority}
+                disabled={busy}
+                onChange={(event) =>
+                  act(
+                    () => apiRequest(jobPath, {
+                      method: "PATCH",
+                      body: JSON.stringify({ priority: event.target.value as Priority }),
+                    }),
+                    "Kunde inte ändra prioriteten.",
+                    "Prioriteten är ändrad.",
+                  )
+                }
+              >
+                {PRIORITIES.map((priority) => (
+                  <option key={priority} value={priority}>
+                    {PRIORITY_LABELS[priority]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="job-field grow">
+              <span>Planerad dag</span>
+              <input
+                type="date"
+                value={job.planned_date ?? ""}
+                disabled={busy}
+                onChange={(event) =>
+                  act(
+                    () => apiRequest(jobPath, {
+                      method: "PATCH",
+                      body: JSON.stringify({ planned_date: event.target.value || null }),
+                    }),
+                    "Kunde inte ändra dagen.",
+                    event.target.value ? "Dagen är ändrad." : "Jobbet har ingen planerad dag.",
+                  )
+                }
+              />
+            </label>
+          </div>
         )}
 
         {isOffice && technicians && !closed && (
@@ -418,45 +480,36 @@ function JobView({
         </p>
       )}
 
-      <section className="job-card clock-card">
-        <div>
-          <div className="job-muted">Arbetstid</div>
-          <div className={`clock ${running ? "running" : ""}`}>{formatClock(seconds)}</div>
-          <div className="job-muted">
-            {closed
-              ? `${formatHours(job.billed_hours)} debiteras`
-              : `Debiteras ${formatHours(billableHours(seconds))} (per påbörjad kvart)`}
-          </div>
-        </div>
-        {mayWork &&
-          (running ? (
-            <button
-              type="button"
-              className="button secondary big-round"
-              disabled={busy}
-              onClick={() => act(() => apiRequest(`/workshop/work-orders/${job.id}/pause`, { method: "POST" }), "Kunde inte pausa.")}
-            >
-              <Pause size={22} /> Pausa
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="button primary big-round"
-              disabled={busy}
-              onClick={() => act(() => apiRequest(`/workshop/work-orders/${job.id}/start`, { method: "POST" }), "Kunde inte starta.")}
-            >
-              <Play size={22} /> {job.worked_seconds > 0 ? "Fortsätt" : "Starta"}
-            </button>
-          ))}
-      </section>
+      <JobClock
+        job={job}
+        sessions={detail.sessions}
+        seconds={seconds}
+        closed={closed}
+        mayWork={mayWork}
+        busy={busy}
+        currentUser={currentUser}
+        directory={directory}
+        onStart={() => void act(() => apiRequest(`${jobPath}/start`, { method: "POST" }), "Kunde inte starta klockan.")}
+        onPause={() => void act(() => apiRequest(`${jobPath}/pause`, { method: "POST" }), "Kunde inte pausa.")}
+      />
 
       <section className="job-card">
         <h2>Artiklar</h2>
         {mayWork && (
           <>
-            <p className="job-note">
-              {van ? `Material tas från ${van.name}.` : "Material tas från artikelns hylla i lagret."}
-            </p>
+            <label className="job-field">
+              <span>Ta material från</span>
+              <select value={takeFrom} disabled={busy} onChange={(event) => setTakeFrom(event.target.value)}>
+                <option value="">{van ? `${van.name} (din bil)` : "Artikelns hylla i lagret"}</option>
+                {activeLocations
+                  .filter((location) => location.id !== van?.id && location.kind !== "warehouse" && location.kind !== "zone")
+                  .map((location) => (
+                    <option key={location.id} value={location.id}>
+                      {location.kind === "vehicle" ? location.name : locationLabel(location)}
+                    </option>
+                  ))}
+              </select>
+            </label>
             <PartAdder parts={parts} onPick={withdraw} busy={busy} where={takenFrom} />
             {lotQuestion && (
               <LotPrompt
@@ -540,6 +593,57 @@ function JobView({
         {mayWork && <p className="job-note">Texten sparas automatiskt och följer med till fakturan.</p>}
       </section>
 
+      <JobCharges
+        charges={detail.charges}
+        mayAdd={mayCharge}
+        mayRemoveAny={isOffice}
+        busy={busy}
+        currentUser={currentUser}
+        directory={directory}
+        onAdd={(kind: ChargeKind, quantity: number, note: string | null) =>
+          act(
+            () => apiRequest(`${jobPath}/charges`, { method: "POST", body: JSON.stringify({ kind, quantity, note }) }),
+            "Kunde inte lägga till raden.",
+            `${CHARGE_LABELS[kind]} ${formatCharge(kind, quantity)} är tillagd.`,
+          )
+        }
+        onRemove={(charge: JobCharge) =>
+          void act(
+            () => apiRequest(`${jobPath}/charges/${charge.id}`, { method: "DELETE" }),
+            "Kunde inte ta bort raden.",
+            `${CHARGE_LABELS[charge.kind]} är borttagen.`,
+          )
+        }
+      />
+
+      <JobPhotos
+        apiRequest={apiRequest}
+        photos={detail.photos}
+        mayAdd={mayPhotograph}
+        mayRemoveAny={isOffice}
+        busy={busy}
+        currentUser={currentUser}
+        directory={directory}
+        onAdd={(file: File, kind: PhotoKind, caption: string | null) => {
+          const form = new FormData();
+          form.append("file", file);
+          form.append("kind", kind);
+          if (caption) form.append("caption", caption);
+          return act(
+            () => apiRequest(`${jobPath}/photos`, { method: "POST", body: form }),
+            "Bilden kunde inte sparas.",
+            "Bilden är sparad.",
+          );
+        }}
+        onRemove={(photo: JobPhoto) =>
+          void act(
+            () => apiRequest(`${jobPath}/photos/${photo.id}`, { method: "DELETE" }),
+            "Kunde inte ta bort bilden.",
+            "Bilden är borttagen.",
+          )
+        }
+      />
+
       {mayWork && (
         <button
           type="button"
@@ -570,11 +674,20 @@ function JobView({
               Arbete {formatHours(detail.hours)} à {formatMoney(detail.hourly_rate)}
             </dt>
             <dd>{formatMoney(detail.labor_amount)}</dd>
+            {detail.charges.map((charge) => (
+              <FragmentCharge key={charge.id} charge={charge} />
+            ))}
             <dt>Artiklar</dt>
             <dd>{formatMoney(detail.parts_amount)}</dd>
             <dt className="sum-total">Summa exkl. moms</dt>
             <dd className="sum-total">{formatMoney(detail.total_amount)}</dd>
           </dl>
+          {detail.unpriced_charges > 0 && (
+            <p className="job-note warn">
+              {detail.unpriced_charges === 1 ? "En rad" : `${detail.unpriced_charges} rader`} saknar pris och ingår inte i
+              summan.
+            </p>
+          )}
           <p className="job-note">
             Klockan visade {formatClock(job.worked_seconds)}
             {job.completed_at ? `, klar ${job.completed_at.slice(0, 10)}` : ""}
@@ -628,6 +741,7 @@ function JobView({
                       rate: detail.hourly_rate,
                       labor: detail.labor_amount,
                       lines: detail.lines,
+                      charges: detail.charges,
                       total: detail.total_amount,
                     });
                     navigator.clipboard
@@ -674,6 +788,19 @@ function JobView({
         </section>
       )}
     </div>
+  );
+}
+
+// A travel row on the invoice basis.
+function FragmentCharge({ charge }: { charge: JobCharge }) {
+  return (
+    <>
+      <dt>
+        {CHARGE_LABELS[charge.kind]} {formatCharge(charge.kind, charge.quantity)}
+        {charge.unit_price !== null ? ` à ${formatMoney(charge.unit_price)}` : ""}
+      </dt>
+      <dd>{charge.amount !== null ? formatMoney(charge.amount) : "pris saknas"}</dd>
+    </>
   );
 }
 

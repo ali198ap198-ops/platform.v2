@@ -4,8 +4,9 @@ import { workshopErrorMessage } from "../workshop/messages";
 import type { ApiRequest, StockLocation, WorkshopUser } from "../workshop/types";
 import { can } from "../roles";
 import JobView from "./JobView";
-import { STATUS_LABELS, formatHours, officeGroups } from "./jobLogic";
-import type { Customer, Job, Machine, Person, StockPart } from "./types";
+import { PRIORITIES, PRIORITY_LABELS, STATUS_LABELS, formatHours, officeGroups, plannedText } from "./jobLogic";
+import { todayIso } from "../workshop/lots";
+import type { Customer, Job, Machine, Person, Priority, StockPart } from "./types";
 
 type Props = {
   apiRequest: ApiRequest;
@@ -133,10 +134,12 @@ function OfficePage({ apiRequest, currentUser }: Props) {
       .some((value) => String(value).toLowerCase().includes(query));
   };
   const groups = officeGroups(jobs.filter(matches));
+  const today = todayIso();
 
   const row = (job: Job) => {
     const { machine, customer } = describe(job);
     const person = job.assigned_to ? personById.get(job.assigned_to) : undefined;
+    const planned = plannedText(job, today);
     return (
       <li key={job.id}>
         <button type="button" className="job-list-item" onClick={() => setSelected(job.id)}>
@@ -152,7 +155,11 @@ function OfficePage({ apiRequest, currentUser }: Props) {
               {job.description ? ` – ${job.description}` : ""}
             </span>
             <span className="job-muted">
+              {job.priority !== "normal" && (
+                <span className={`priority-pill ${job.priority}`}>{PRIORITY_LABELS[job.priority]}</span>
+              )}{" "}
               {person ? person.email : job.assigned_to ? "Tilldelad" : "Ej tilldelad"}
+              {planned && <span className={planned.late ? "job-late" : undefined}> · {planned.text.toLowerCase()}</span>}
               {job.billed_hours ? ` · ${formatHours(job.billed_hours)}` : ""}
             </span>
           </span>
@@ -272,6 +279,8 @@ function NewJobForm({
   const [machineId, setMachineId] = useState(initialMachine);
   const [description, setDescription] = useState("");
   const [assignee, setAssignee] = useState("");
+  const [priority, setPriority] = useState<Priority>("normal");
+  const [plannedDate, setPlannedDate] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -289,6 +298,8 @@ function NewJobForm({
           machine_id: machineId || null,
           description: description.trim() || null,
           assigned_to: assignee || null,
+          priority,
+          planned_date: plannedDate || null,
         }),
       })) as Job;
       await onCreated(job);
@@ -341,6 +352,22 @@ function NewJobForm({
           ))}
         </select>
       </label>
+      <div className="job-row">
+        <label className="job-field grow">
+          <span>Prioritet</span>
+          <select value={priority} onChange={(event) => setPriority(event.target.value as Priority)}>
+            {PRIORITIES.map((option) => (
+              <option key={option} value={option}>
+                {PRIORITY_LABELS[option]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="job-field grow">
+          <span>Planerad dag (valfri)</span>
+          <input type="date" value={plannedDate} onChange={(event) => setPlannedDate(event.target.value)} />
+        </label>
+      </div>
       {error && <p className="job-error">{error}</p>}
       <button type="submit" className="button primary big" disabled={busy}>
         Skapa arbetsorder

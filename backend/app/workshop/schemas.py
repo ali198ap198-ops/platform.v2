@@ -135,12 +135,19 @@ WorkOrderStatus = Literal[
 ]
 
 
+WorkOrderPriority = Literal["low", "normal", "high", "urgent"]
+ChargeKind = Literal["travel_time", "callout", "mileage"]
+PhotoKind = Literal["damage", "nameplate", "finished", "other"]
+
+
 class WorkOrderCreate(BaseModel):
     # Optional: the next free number is used when it is left out.
     order_number: str | None = Field(default=None, min_length=1, max_length=100)
     description: str | None = None
     machine_id: uuid.UUID | None = None
     assigned_to: uuid.UUID | None = None
+    priority: WorkOrderPriority = "normal"
+    planned_date: date | None = None
 
 
 class WorkOrderResponse(BaseModel):
@@ -154,6 +161,10 @@ class WorkOrderResponse(BaseModel):
     machine_id: uuid.UUID | None = None
     assigned_to: uuid.UUID | None = None
     work_text: str | None = None
+    priority: WorkOrderPriority = "normal"
+    planned_date: date | None = None
+    # The start of the running work session, and the seconds of the
+    # finished ones.
     timer_started_at: datetime | None = None
     worked_seconds: int = 0
     billed_hours: Decimal | None = None
@@ -172,10 +183,77 @@ class WorkOrderUpdate(BaseModel):
     billed_hours: Decimal | None = Field(
         default=None, ge=0, le=9999, max_digits=6, decimal_places=2,
     )
+    priority: WorkOrderPriority | None = None
+    planned_date: date | None = None
 
 
 class WorkOrderComplete(BaseModel):
     work_text: str | None = Field(default=None, max_length=10_000)
+
+
+# Most of one kind on one row: a day of travel, ten call-outs, 5 000 km.
+CHARGE_LIMITS = {"travel_time": Decimal("24"), "callout": Decimal("10"), "mileage": Decimal("5000")}
+CHARGE_STEPS = {"travel_time": Decimal("0.25"), "callout": Decimal("1"), "mileage": Decimal("0.1")}
+CHARGE_STEP_TEXT = {
+    "travel_time": "Travel time is given in quarter hours",
+    "callout": "Call-outs are whole numbers",
+    "mileage": "Kilometres have at most one decimal",
+}
+
+
+class WorkOrderChargeCreate(BaseModel):
+    kind: ChargeKind
+    # Hours, call-outs or kilometres, by kind.
+    quantity: Decimal = Field(gt=0, max_digits=8, decimal_places=2)
+    note: str | None = Field(default=None, max_length=500)
+
+    @model_validator(mode="after")
+    def check_quantity(self):
+        if self.quantity > CHARGE_LIMITS[self.kind]:
+            raise ValueError(f"At most {CHARGE_LIMITS[self.kind]} on one row")
+        if self.quantity % CHARGE_STEPS[self.kind]:
+            raise ValueError(CHARGE_STEP_TEXT[self.kind])
+        if self.note is not None:
+            self.note = self.note.strip() or None
+        return self
+
+
+class WorkSessionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    # Both None for the time worked before sessions were recorded.
+    user_id: uuid.UUID | None
+    started_at: datetime | None
+    ended_at: datetime | None
+    # Up to now for the running session.
+    seconds: int
+
+
+class WorkOrderChargeResponse(BaseModel):
+    id: uuid.UUID
+    kind: ChargeKind
+    quantity: Decimal
+    note: str | None
+    user_id: uuid.UUID
+    created_at: datetime
+    # None when no price is configured for the kind.
+    unit_price: Decimal | None
+    amount: Decimal | None
+
+
+class WorkOrderPhotoResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    work_order_id: uuid.UUID
+    machine_id: uuid.UUID | None
+    kind: PhotoKind
+    caption: str | None
+    width: int
+    height: int
+    user_id: uuid.UUID
+    created_at: datetime
 
 
 # -------------------------
@@ -235,11 +313,26 @@ class WorkOrderLine(BaseModel):
     lots: list[DocumentLot] = []
 
 
+class MachineHistoryPart(BaseModel):
+    part_id: uuid.UUID
+    article_number: str
+    name: str
+    unit: str
+    quantity: QuantityOut
+
+
 class MachineHistoryEntry(BaseModel):
+    """An earlier job on the machine: what was done, the parts fitted and
+    the photos taken."""
+
     work_order_id: uuid.UUID
     order_number: str
+    status: str
     completed_at: datetime | None
+    completed_by: uuid.UUID | None = None
     text: str | None
+    parts: list[MachineHistoryPart] = []
+    photos: list[WorkOrderPhotoResponse] = []
 
 
 class WorkOrderDetail(BaseModel):
@@ -250,12 +343,19 @@ class WorkOrderDetail(BaseModel):
     machine: MachineResponse | None
     machine_history: list[MachineHistoryEntry]
     lines: list[WorkOrderLine]
+    sessions: list[WorkSessionResponse]
+    charges: list[WorkOrderChargeResponse]
+    photos: list[WorkOrderPhotoResponse]
     hourly_rate: Decimal
     # billed_hours once completed, otherwise the running time rounded up
     # to a started quarter.
     hours: Decimal
     labor_amount: Decimal
     parts_amount: Decimal
+    # Travel, call-outs and mileage with a price.
+    charges_amount: Decimal
+    # Rows without a configured price, left out of the total.
+    unpriced_charges: int
     total_amount: Decimal
 
 

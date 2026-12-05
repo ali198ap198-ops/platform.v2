@@ -34,6 +34,16 @@ from app.workshop.part_number_rules import FORBIDDEN_POSTGRES_CLASS
 # kilograms with up to three decimals (see PartDB.whole_units).
 QUANTITY = Numeric(12, 3)
 
+WORK_ORDER_PRIORITIES = ("low", "normal", "high", "urgent")
+# Time and travel on a work order besides the clock: hours of travel,
+# call-outs, and kilometres driven.
+CHARGE_KINDS = ("travel_time", "callout", "mileage")
+PHOTO_KINDS = ("damage", "nameplate", "finished", "other")
+
+
+def _in(column: str, values: tuple[str, ...]) -> str:
+    return "{} IN ({})".format(column, ", ".join(f"'{value}'" for value in values))
+
 BARCODE_SYMBOLOGIES = (
     "ean13", "ean8", "upca", "code128", "code39", "qr", "datamatrix", "other",
 )
@@ -95,8 +105,8 @@ class WorkOrderDB(Base):
             name="ck_work_orders_status",
         ),
         CheckConstraint(
-            "worked_seconds >= 0",
-            name="ck_work_orders_worked_seconds_nonnegative",
+            "priority IN ('low', 'normal', 'high', 'urgent')",
+            name="ck_work_orders_priority",
         ),
         CheckConstraint(
             "billed_hours IS NULL OR billed_hours >= 0",
@@ -164,19 +174,16 @@ class WorkOrderDB(Base):
         nullable=True,
     )
 
-    # Time tracking. worked_seconds holds finished intervals; while the
-    # clock runs, timer_started_at marks the start of the current one.
-    timer_started_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True),
-        nullable=True,
+    # How urgent the job is and the day it is planned for; the
+    # technician's list is ordered by them.
+    priority: Mapped[str] = mapped_column(
+        String(10),
+        nullable=False,
+        default="normal",
+        server_default="normal",
     )
 
-    worked_seconds: Mapped[int] = mapped_column(
-        Integer,
-        nullable=False,
-        default=0,
-        server_default="0",
-    )
+    planned_date: Mapped[date | None] = mapped_column(Date, nullable=True)
 
     # Hours to invoice, set when the job is completed (rounded up to a
     # started quarter) and adjustable by the office before invoicing.
@@ -205,6 +212,178 @@ class WorkOrderDB(Base):
         UUID(as_uuid=True),
         ForeignKey("users.id", name="fk_work_orders_invoiced_by_users"),
         nullable=True,
+    )
+
+    # Every work session, oldest first; the time worked is their sum.
+    sessions: Mapped[list["WorkSessionDB"]] = relationship(
+        lazy="selectin",
+        order_by="WorkSessionDB.started_at.asc().nulls_first()",
+        primaryjoin="and_(WorkSessionDB.work_order_id == WorkOrderDB.id, "
+                    "WorkSessionDB.tenant_id == WorkOrderDB.tenant_id)",
+        foreign_keys="[WorkSessionDB.work_order_id, WorkSessionDB.tenant_id]",
+        viewonly=True,
+    )
+
+    @property
+    def running_session(self) -> "WorkSessionDB | None":
+        return next((session for session in self.sessions if session.running), None)
+
+    @property
+    def timer_started_at(self) -> datetime | None:
+        """When the running session started; None while the clock is stopped."""
+        running = self.running_session
+        return running.started_at if running else None
+
+    @property
+    def worked_seconds(self) -> int:
+        """Seconds of the finished sessions (the running one not included)."""
+        return sum(session.seconds for session in self.sessions if not session.running)
+
+
+class WorkSessionDB(Base):
+    """One stretch of work on a work order, from Påbörja to Pausa or Klar.
+
+    A running session has no end. Each user has at most one running
+    session, and each work order at most one. A session with neither user
+    nor start holds the time worked before sessions were recorded
+    (migration e5c3a9d7b1f4).
+    """
+
+    __tablename__ = "work_sessions"
+
+    __table_args__ = (
+        CheckConstraint("seconds >= 0", name="ck_work_sessions_seconds"),
+        CheckConstraint(
+            "(started_at IS NULL) = (user_id IS NULL)",
+            name="ck_work_sessions_recorded",
+        ),
+        CheckConstraint(
+            "started_at IS NOT NULL OR (ended_at IS NULL AND seconds > 0)",
+            name="ck_work_sessions_before_recording",
+        ),
+        CheckConstraint(
+            "ended_at IS NULL OR (started_at IS NOT NULL AND ended_at >= started_at)",
+            name="ck_work_sessions_order",
+        ),
+        CheckConstraint(
+            "started_at IS NULL OR ended_at IS NOT NULL OR seconds = 0",
+            name="ck_work_sessions_running",
+        ),
+        ForeignKeyConstraint(
+            ["work_order_id", "tenant_id"],
+            ["work_orders.id", "work_orders.tenant_id"],
+            name="fk_work_sessions_work_order_same_tenant",
+        ),
+        Index(
+            "uq_work_sessions_running_work_order", "work_order_id", unique=True,
+            postgresql_where=text("started_at IS NOT NULL AND ended_at IS NULL"),
+        ),
+        Index(
+            "uq_work_sessions_running_user", "tenant_id", "user_id", unique=True,
+            postgresql_where=text("started_at IS NOT NULL AND ended_at IS NULL"),
+        ),
+        Index("ix_work_sessions_work_order", "work_order_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", name="fk_work_sessions_tenant_id_tenants"),
+        nullable=False,
+    )
+    work_order_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", name="fk_work_sessions_user_id_users"),
+        nullable=True,
+    )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Whole seconds from start to end, set when the session ends.
+    seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+
+    @property
+    def running(self) -> bool:
+        return self.started_at is not None and self.ended_at is None
+
+
+class WorkOrderChargeDB(Base):
+    """Travel and call-outs on a work order, besides the clock: hours of
+    travel (travel_time), call-outs (callout) or kilometres (mileage)."""
+
+    __tablename__ = "work_order_charges"
+
+    __table_args__ = (
+        CheckConstraint(_in("kind", CHARGE_KINDS), name="ck_work_order_charges_kind"),
+        CheckConstraint("quantity > 0", name="ck_work_order_charges_quantity"),
+        ForeignKeyConstraint(
+            ["work_order_id", "tenant_id"],
+            ["work_orders.id", "work_orders.tenant_id"],
+            name="fk_work_order_charges_work_order_same_tenant",
+        ),
+        Index("ix_work_order_charges_work_order", "work_order_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", name="fk_work_order_charges_tenant_id_tenants"),
+        nullable=False,
+    )
+    work_order_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    # Hours, call-outs or kilometres, by kind.
+    quantity: Mapped[Decimal] = mapped_column(Numeric(8, 2), nullable=False)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", name="fk_work_order_charges_user_id_users"),
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False,
+    )
+
+
+class WorkOrderPhotoDB(Base):
+    """A photo taken on a job: damage, the nameplate, the finished work.
+    It belongs to the work order and to the machine the order was for, so
+    the machine card shows it too."""
+
+    __tablename__ = "work_order_photos"
+
+    __table_args__ = (
+        CheckConstraint(_in("kind", PHOTO_KINDS), name="ck_work_order_photos_kind"),
+        UniqueConstraint("tenant_id", "file_name", name="uq_work_order_photos_file"),
+        ForeignKeyConstraint(
+            ["work_order_id", "tenant_id"],
+            ["work_orders.id", "work_orders.tenant_id"],
+            name="fk_work_order_photos_work_order_same_tenant",
+        ),
+        ForeignKeyConstraint(
+            ["machine_id", "tenant_id"],
+            ["machines.id", "machines.tenant_id"],
+            name="fk_work_order_photos_machine_same_tenant",
+        ),
+        Index("ix_work_order_photos_work_order", "work_order_id"),
+        Index("ix_work_order_photos_machine", "machine_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", name="fk_work_order_photos_tenant_id_tenants"),
+        nullable=False,
+    )
+    work_order_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    machine_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    caption: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Under STORAGE_DIR/work-order-photos/<tenant id>/.
+    file_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    width: Mapped[int] = mapped_column(Integer, nullable=False)
+    height: Mapped[int] = mapped_column(Integer, nullable=False)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", name="fk_work_order_photos_user_id_users"),
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False,
     )
 
 
@@ -1776,10 +1955,6 @@ STOCK_COUNT_STATUSES = ("counting", "review", "approved", "cancelled")
 COUNT_REASONS = (
     "damaged", "expired", "shrinkage", "misplaced", "registration_error", "found", "other",
 )
-
-
-def _in(column: str, values: tuple[str, ...]) -> str:
-    return "{} IN ({})".format(column, ", ".join(f"'{value}'" for value in values))
 
 
 class StockCountDB(Base):

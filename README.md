@@ -2,7 +2,7 @@
 
 Version 2 av AI Platform, byggd på en kopia av [Inooferno/ai-platform](https://github.com/Inooferno/ai-platform) (commit `cebc074`). Originalet ändras inte härifrån.
 
-Nytt i v2 är **teknikerns arbetsorder**, byggd efter hur en verkstad jobbar i dag: teknikern öppnar jobbet i mobilen, klockan startar, artiklar läggs till med streckkod eller sökning, arbetet beskrivs i fritext och "Klar" skickar ordern till fakturering. Se avsnitt 1.1 och [testa själv](#testa-sj%C3%A4lv-med-demodata).
+Nytt i v2 är **teknikerns arbetsorder**, byggd efter hur en verkstad jobbar i dag: teknikern öppnar jobbet i mobilen, trycker Påbörja, lägger till artiklar med streckkod eller sökning, restid och foton, beskriver arbetet i fritext och "Klar" skickar ordern till fakturering. Se avsnitt 1.1 och [testa själv](#testa-sj%C3%A4lv-med-demodata).
 
 En säker multi-tenant-plattform för verkstäder och serviceföretag. Fokus är **lagerprecision och spårbarhet från lagerhylla till arbetsorder** (Workshop-modulen). Plattformen har också AI-stöd med lokal bearbetning via Ollama.
 
@@ -12,13 +12,15 @@ Utvecklarguide och regler finns i [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md), och pl
 
 ### 1.1 Arbetsordern i fält (nytt i v2)
 
-- **Mina jobb** (tekniker, startsida i mobilen): egna jobb först, sedan lediga jobb som vem som helst kan ta.
-- **Arbetsordern** visar kundens namn, telefon (ring med ett tryck) och adress (öppnar kartan), maskinkortet (MK-nummer, modell, årsmodell, reg.nr) och maskinens tidigare jobb.
-- **Klockan** startar när teknikern öppnar ett nytt jobb. Den kan pausas och fortsättas. "Klar" stoppar den och debiterar per påbörjad kvart.
-- **Artiklar** läggs till genom att skanna streckkod/QR med kameran, skriva koden (även handskanner) eller söka på namn eller hylla. En förpacknings streckkod lägger till hela förpackningen (till exempel 12 st). Artiklar som säljs per liter, meter eller kilo anges med decimaler. Varje artikel prissätts på ordern och dras från teknikerns servicebil (eller från artikelns hylla om teknikern inte har någon bil), utan att något behöver väljas. Finns inte saldot där i systemet registreras uttaget ändå och platsen flaggas för inventering, så att teknikern aldrig blir stoppad.
+- **Mina jobb** (tekniker, startsida i mobilen): det som pågår, dagens jobb, kommande jobb per planerad dag och jobb utan dag, sedan lediga jobb som vem som helst kan ta. Akuta och högprioriterade jobb står först, och ett jobb vars planerade dag har passerat visas i rött.
+- **Arbetsordern** visar kundens namn, telefon (ring med ett tryck) och adress (öppnar kartan), maskinkortet (MK-nummer, modell, årsmodell, reg.nr) och maskinens historik: tidigare jobb med utfört arbete, monterade artiklar och foton.
+- **Klockan** startar först när teknikern trycker Påbörja. Den kan pausas och fortsättas, också över flera dagar, och varje arbetspass sparas med vem och när. Startar teknikern ett annat jobb pausas det första. "Klar" stoppar klockan och debiterar per påbörjad kvart.
+- **Restid, framkörning och milersättning** registreras som egna rader på ordern och följer med till fakturaunderlaget. Priserna ställs in med `WORKSHOP_TRAVEL_RATE` (annars timpriset), `WORKSHOP_CALLOUT_FEE` och `WORKSHOP_MILEAGE_RATE` (per km); en rad utan pris markeras "pris saknas".
+- **Foton** (skada, typskylt, färdigt arbete, övrigt) tas med mobilens kamera, sparas utan GPS-position och syns både på ordern och på maskinkortet.
+- **Artiklar** läggs till genom att skanna streckkod/QR med kameran (med ficklampa där kameran har en), med en hand- eller Bluetooth-skanner, genom att skriva koden eller söka på namn eller hylla. Ett pip och en vibration bekräftar skanningen. En förpacknings streckkod lägger till hela förpackningen (till exempel 12 st). Artiklar som säljs per liter, meter eller kilo anges med decimaler. Varje artikel prissätts på ordern och dras från teknikerns servicebil (eller från artikelns hylla om teknikern inte har någon bil) utan att något behöver väljas; under "Ta material från" kan en annan plats väljas. Finns inte saldot där i systemet registreras uttaget ändå och platsen flaggas för inventering, så att teknikern aldrig blir stoppad.
 - **Batch och serienummer** i fält: batcher tas automatiskt i ordningen först utgående (den som går ut först), utan någon fråga. För artiklar med serienummer väljer teknikern serienumret bland dem i bilen med ett tryck, eller skannar det. En GS1-kod på förpackningen (GTIN med batch, serienummer eller bäst före) fyller i allt direkt.
 - **Utfört arbete** skrivs eller dikteras (svenska) och sparas automatiskt. Texten följer med till fakturaunderlaget.
-- **Kontoret** (Arbetsordrar): klara att fakturera, pågående och nya jobb. Kontoret skapar arbetsordrar (nummer sätts automatiskt), väljer tekniker, justerar timmar, kopierar fakturaunderlaget, markerar fakturerad eller öppnar ordern igen. Kunder och maskinkort läggs upp i samma vy.
+- **Kontoret** (Arbetsordrar): klara att fakturera, pågående och nya jobb. Kontoret skapar arbetsordrar (nummer sätts automatiskt), sätter prioritet och planerad dag, väljer tekniker, rättar restid och foton, justerar timmar, kopierar fakturaunderlaget, markerar fakturerad eller öppnar ordern igen. Kunder och maskinkort läggs upp i samma vy.
 - **Inleverans direkt till en arbetsorder**: materialet registreras som inlevererat och uttaget på ordern i ett steg.
 - Timpris: `WORKSHOP_HOURLY_RATE` (standard 895 kr/h). Verkstadens tidszon, som avgör när en batch är utgången: `WORKSHOP_TIMEZONE` (standard Europe/Stockholm).
 
@@ -170,7 +172,7 @@ cd backend
 python create_demo_data.py
 ```
 
-Det skapar företaget "Demoverkstad" med påhittade kunder, maskiner, artiklar (med streckkoder), ett huvudlager med zoner och hyllor, en servicebil per tekniker som är påfylld från lagret, fyra arbetsordrar och en inventering av zon B som väntar på godkännande (två differenser och okänt gods, räknad av lager@demo.se). Lösenord för alla: `Demo1234!`
+Det skapar företaget "Demoverkstad" med påhittade kunder, maskiner, artiklar (med streckkoder), ett huvudlager med zoner och hyllor, en servicebil per tekniker som är påfylld från lagret, fem arbetsordrar med prioritet och planerad dag (idag, imorgon och utan dag), ett tidigare fakturerat bromsjobb på Scanian (MK-0877) så att maskinkortet har historik, och en inventering av zon B som väntar på godkännande (två differenser och okänt gods, räknad av lager@demo.se). Lösenord för alla: `Demo1234!`
 
 - `patrik@demo.se` och `sara@demo.se`: tekniker. Öppna sidan i mobilen (eller smalt fönster) för teknikervyn.
 - `kontor@demo.se`: kontoret.

@@ -10,7 +10,12 @@ import {
   formatHours,
   formatMoney,
   invoiceText,
+  jobDay,
   myJobs,
+  parseChargeQuantity,
+  photoPath,
+  plannedDayText,
+  plannedText,
   officeGroups,
   telHref,
 } from "../src/jobs/jobLogic.ts";
@@ -20,7 +25,8 @@ function job(overrides: Partial<Job>): Job {
   return {
     id: "j", order_number: "1001", description: null, status: "open",
     created_at: "2026-12-05T08:00:00Z", machine_id: null, assigned_to: null,
-    work_text: null, timer_started_at: null, worked_seconds: 0, billed_hours: null,
+    work_text: null, priority: "normal", planned_date: null,
+    timer_started_at: null, worked_seconds: 0, billed_hours: null,
     completed_at: null, completed_by: null, invoiced_at: null, invoiced_by: null,
     ...overrides,
   };
@@ -78,18 +84,81 @@ describe("findParts", () => {
 });
 
 describe("myJobs", () => {
-  it("splits mine, free and recently done", () => {
+  const today = "2026-12-07";
+
+  it("puts the running job first, then today, upcoming, undated, free and done", () => {
     const jobs = [
-      job({ id: "1", assigned_to: "me", status: "open", order_number: "1001" }),
-      job({ id: "2", assigned_to: "me", status: "in_progress", order_number: "1002" }),
-      job({ id: "3", assigned_to: null, status: "open" }),
-      job({ id: "4", assigned_to: "other", status: "open" }),
-      job({ id: "5", assigned_to: "me", status: "completed", completed_at: "2026-12-05T09:00:00Z" }),
+      job({ id: "today", assigned_to: "me", planned_date: today, order_number: "1001" }),
+      job({ id: "running", assigned_to: "me", status: "in_progress", timer_started_at: "2026-12-07T07:00:00Z" }),
+      job({ id: "late", assigned_to: "me", status: "paused", planned_date: "2026-12-04", order_number: "1003" }),
+      job({ id: "later", assigned_to: "me", planned_date: "2026-12-09" }),
+      job({ id: "sooner", assigned_to: "me", planned_date: "2026-12-08", priority: "low" }),
+      job({ id: "undated", assigned_to: "me" }),
+      job({ id: "free", assigned_to: null }),
+      job({ id: "theirs", assigned_to: "other", planned_date: today }),
+      job({ id: "done", assigned_to: "me", status: "completed", completed_at: "2026-12-05T09:00:00Z" }),
     ];
-    const { mine, free, done } = myJobs(jobs, "me");
-    assert.deepEqual(mine.map((j) => j.id), ["2", "1"]);
-    assert.deepEqual(free.map((j) => j.id), ["3"]);
-    assert.deepEqual(done.map((j) => j.id), ["5"]);
+    const groups = myJobs(jobs, "me", today);
+    assert.deepEqual(groups.running.map((j) => j.id), ["running"]);
+    assert.deepEqual(groups.today.map((j) => j.id), ["late", "today"]);
+    assert.deepEqual(groups.upcoming.map((j) => j.id), ["sooner", "later"]);
+    assert.deepEqual(groups.unplanned.map((j) => j.id), ["undated"]);
+    assert.deepEqual(groups.free.map((j) => j.id), ["free"]);
+    assert.deepEqual(groups.done.map((j) => j.id), ["done"]);
+  });
+
+  it("puts the most urgent of a day first", () => {
+    const jobs = [
+      job({ id: "normal", assigned_to: "me", planned_date: today, order_number: "1001" }),
+      job({ id: "urgent", assigned_to: "me", planned_date: today, priority: "urgent", order_number: "1009" }),
+      job({ id: "high", assigned_to: "me", planned_date: today, priority: "high", order_number: "1005" }),
+    ];
+    assert.deepEqual(myJobs(jobs, "me", today).today.map((j) => j.id), ["urgent", "high", "normal"]);
+  });
+
+  it("tells the day of a job", () => {
+    assert.equal(jobDay({ planned_date: null }, today), "unplanned");
+    assert.equal(jobDay({ planned_date: "2026-12-06" }, today), "overdue");
+    assert.equal(jobDay({ planned_date: today }, today), "today");
+    assert.equal(jobDay({ planned_date: "2026-12-08" }, today), "upcoming");
+    assert.equal(plannedDayText(today, today), "Idag");
+    assert.equal(plannedDayText("2026-12-08", today), "Imorgon");
+    assert.match(plannedDayText("2026-12-10", today), /10 dec/);
+  });
+});
+
+describe("travel rows", () => {
+  it("accepts quantities as the backend does", () => {
+    assert.deepEqual(parseChargeQuantity("travel_time", "1,25"), { quantity: 1.25 });
+    assert.deepEqual(parseChargeQuantity("callout", "1"), { quantity: 1 });
+    assert.deepEqual(parseChargeQuantity("mileage", "84.5"), { quantity: 84.5 });
+  });
+
+  it("refuses what the backend refuses", () => {
+    for (const [kind, text] of [
+      ["travel_time", "0,3"], ["travel_time", "25"], ["callout", "1,5"], ["callout", "11"],
+      ["mileage", "12,25"], ["mileage", "5001"], ["mileage", "0"], ["mileage", ""], ["mileage", "abc"],
+    ] as const) {
+      assert.ok("problem" in parseChargeQuantity(kind, text), `${kind} ${text}`);
+    }
+  });
+});
+
+describe("plannedText", () => {
+  it("says the day in words, and that an open job is late", () => {
+    assert.equal(plannedText(job({ planned_date: null }), "2026-12-05"), null);
+    assert.deepEqual(plannedText(job({ planned_date: "2026-12-05" }), "2026-12-05"), { text: "Planerad idag", late: false });
+    assert.deepEqual(plannedText(job({ planned_date: "2026-12-06" }), "2026-12-05"), { text: "Planerad imorgon", late: false });
+    const late = plannedText(job({ planned_date: "2026-12-03", status: "paused" }), "2026-12-05");
+    assert.equal(late?.late, true);
+    assert.match(late?.text ?? "", /^Försenad, planerad tors? 3 dec/);
+    assert.equal(plannedText(job({ planned_date: "2026-12-03", status: "completed" }), "2026-12-05")?.late, false);
+  });
+});
+
+describe("photos", () => {
+  it("are served under their work order", () => {
+    assert.equal(photoPath({ work_order_id: "w1", id: "p1" }), "/workshop/work-orders/w1/photos/p1");
   });
 });
 
@@ -105,6 +174,22 @@ describe("invoiceText", () => {
     assert.match(text, /Arbete: 1,25 h/);
     assert.match(text, /Bromsskiva fram \(10-4410\) 2 st/);
     assert.match(text, /Summa exkl\. moms: 4.018,75 kr/);
+    assert.doesNotMatch(text, /Restid|Milersättning/);
+  });
+
+  it("lists travel rows, and says when a row has no price", () => {
+    const text = invoiceText({
+      orderNumber: "1002", customer: "Ekholms Åkeri AB", machine: "MK-0877 Scania R450",
+      workText: null, hours: "1", rate: "895", labor: "895",
+      lines: [],
+      charges: [
+        { kind: "travel_time", quantity: "0.50", note: "Till Kumla", unit_price: "895", amount: "447.50" },
+        { kind: "mileage", quantity: "84.50", note: null, unit_price: null, amount: null },
+      ],
+      total: "1342.50",
+    });
+    assert.match(text, /^Restid \(Till Kumla\) 0,5 h à 895 kr = 447,50 kr$/m);
+    assert.match(text, /^Milersättning 84,5 km – pris saknas$/m);
   });
 });
 

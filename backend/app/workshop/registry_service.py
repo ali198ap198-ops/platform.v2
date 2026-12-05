@@ -26,7 +26,10 @@ from app.workshop.models import (
     StockLotDB,
     StockMovementDB,
     StockReceiptDB,
+    WorkOrderChargeDB,
     WorkOrderDB,
+    WorkOrderPhotoDB,
+    WorkSessionDB,
 )
 
 
@@ -125,8 +128,9 @@ class RegistryService:
         """Users that appear in the tenant's workshop records, as (id, email).
 
         Only users referenced by withdrawals, stock receipts, returns, part
-        number history, reconciliations, work orders, the stock ledger,
-        locations, lots or stock counts are returned, so the endpoint does
+        number history, reconciliations, work orders and their sessions,
+        travel and photos, the stock ledger, locations, lots or stock
+        counts are returned, so the endpoint does
         not list every user of the tenant. Users outside the
         tenant are never returned, even if referenced; the frontend shows
         them as unknown.
@@ -176,6 +180,9 @@ class RegistryService:
                     (StockCountEntryDB, StockCountEntryDB.user_id),
                     (StockCountUnknownDB, StockCountUnknownDB.user_id),
                     (StockCountUnknownDB, StockCountUnknownDB.resolved_by),
+                    (WorkSessionDB, WorkSessionDB.user_id),
+                    (WorkOrderChargeDB, WorkOrderChargeDB.user_id),
+                    (WorkOrderPhotoDB, WorkOrderPhotoDB.user_id),
                 )
             ),
         ).subquery()

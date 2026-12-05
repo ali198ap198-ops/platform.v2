@@ -67,16 +67,32 @@ class Settings(BaseSettings):
     OLLAMA_BASE_URL: str = "http://localhost:11434"
     OLLAMA_MODEL: str = "llama3.1:8b"
 
-    # Uploaded files (part images, knowledge documents). A volume that the
-    # backup includes in the Docker setup.
+    # Uploaded files (part images, work order photos, knowledge documents).
+    # A volume that the backup includes in the Docker setup.
     STORAGE_DIR: Path = Path("storage")
 
     # Labour rate per hour, excluding VAT, on the invoice basis.
     WORKSHOP_HOURLY_RATE: float = Field(default=895.0, ge=0)
 
+    # Prices, excluding VAT, of travel registered on a work order. Travel
+    # time is billed at the labour rate unless WORKSHOP_TRAVEL_RATE is set.
+    # A call-out fee or mileage rate that is not set leaves those rows
+    # unpriced on the invoice basis, for the office to price.
+    WORKSHOP_TRAVEL_RATE: float | None = Field(default=None, ge=0)
+    WORKSHOP_CALLOUT_FEE: float | None = Field(default=None, ge=0)
+    # Per kilometre.
+    WORKSHOP_MILEAGE_RATE: float | None = Field(default=None, ge=0)
+
     # The workshop's time zone (IANA name). Decides which day it is, e.g.
     # whether a batch is past its best-before date.
     WORKSHOP_TIMEZONE: str = "Europe/Stockholm"
+
+    @field_validator("WORKSHOP_TRAVEL_RATE", "WORKSHOP_CALLOUT_FEE", "WORKSHOP_MILEAGE_RATE",
+                     mode="before")
+    @classmethod
+    def empty_price_is_unset(cls, value):
+        # Docker Compose passes a variable missing from .env as "".
+        return None if isinstance(value, str) and not value.strip() else value
 
     @field_validator("WORKSHOP_TIMEZONE")
     @classmethod

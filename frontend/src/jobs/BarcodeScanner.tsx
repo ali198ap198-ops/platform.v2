@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { Flashlight, FlashlightOff, X } from "lucide-react";
 import { BrowserMultiFormatReader, type IScannerControls } from "@zxing/browser";
 
 type Props = {
@@ -7,7 +7,8 @@ type Props = {
   onClose: () => void;
 };
 
-// Reads a barcode or QR code with the camera. If the camera cannot be used
+// Reads a barcode or QR code with the camera, with the torch on where the
+// phone has one and it is dark. If the camera cannot be used
 // (no camera, permission denied, insecure page), a photo can be taken
 // instead and is read the same way.
 // Browsers offer the camera only on secure pages (https or localhost).
@@ -21,6 +22,8 @@ function BarcodeScanner({ onCode, onClose }: Props) {
     cameraAvailable() ? "" : "Kameran kan inte användas här. Ta ett foto av koden i stället."
   );
   const [reading, setReading] = useState(false);
+  // The torch, where the camera has one (most phones' back cameras).
+  const [torch, setTorch] = useState<{ on: boolean; switch: (on: boolean) => Promise<void> } | null>(null);
   // The latest onCode, without restarting the camera when it changes.
   const codeRead = useEffectEvent((code: string) => onCode(code));
 
@@ -41,7 +44,12 @@ function BarcodeScanner({ onCode, onClose }: Props) {
       })
       .then((ctl) => {
         controls = ctl;
-        if (done) ctl.stop();
+        if (done) {
+          ctl.stop();
+          return;
+        }
+        const switchTorch = ctl.switchTorch;
+        if (switchTorch) setTorch({ on: false, switch: (on) => switchTorch(on) });
       })
       .catch(() => {
         setError("Kameran gick inte att starta. Ta ett foto av koden i stället.");
@@ -73,9 +81,28 @@ function BarcodeScanner({ onCode, onClose }: Props) {
       <div className="scanner-box">
         <div className="scanner-head">
           <strong>Rikta kameran mot streckkoden</strong>
-          <button type="button" className="icon-button" onClick={onClose} aria-label="Stäng">
-            <X size={22} />
-          </button>
+          <span className="job-row">
+            {torch && (
+              <button
+                type="button"
+                className={`icon-button ${torch.on ? "on" : ""}`}
+                aria-pressed={torch.on}
+                aria-label={torch.on ? "Släck ficklampan" : "Tänd ficklampan"}
+                onClick={() => {
+                  const on = !torch.on;
+                  torch
+                    .switch(on)
+                    .then(() => setTorch({ ...torch, on }))
+                    .catch(() => setTorch(null));
+                }}
+              >
+                {torch.on ? <FlashlightOff size={22} /> : <Flashlight size={22} />}
+              </button>
+            )}
+            <button type="button" className="icon-button" onClick={onClose} aria-label="Stäng">
+              <X size={22} />
+            </button>
+          </span>
         </div>
         <video ref={videoRef} className="scanner-video" muted playsInline />
         {error && <p className="job-error">{error}</p>}

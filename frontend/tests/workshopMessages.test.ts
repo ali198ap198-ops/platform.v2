@@ -42,3 +42,17 @@ describe("batch and serial number messages in Swedish", () => {
     );
   });
 });
+
+describe("clock, travel and photo messages in Swedish", () => {
+  it("translates them", () => {
+    assert.equal(
+      translateBackendMessage("The clock on this work order runs for someone else. Pause it first."),
+      "Klockan på jobbet går redan för någon annan. Den måste pausas först.",
+    );
+    assert.equal(
+      translateBackendMessage("Travel can be changed until the job is completed. The office can reopen it."),
+      "Restid och resor kan ändras tills jobbet är klart. Kontoret kan öppna jobbet igen.",
+    );
+    assert.equal(translateBackendMessage("Photo not found"), "Fotot hittades inte. Det kan redan vara borttaget.");
+  });
+});

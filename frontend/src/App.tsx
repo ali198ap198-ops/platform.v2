@@ -135,6 +135,9 @@ function App() {
   const [loading, setLoading] = useState(false);
 
   const [page, setPage] = useState<Page>("chat");
+  // Tapping the page you are on starts it over, e.g. back from a job to
+  // the list: the page is mounted again with a new key.
+  const [pageVisit, setPageVisit] = useState(0);
   const [sidebarOpen, setSidebarOpen] = useState(() => !isNarrowScreen());
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -389,6 +392,7 @@ function App() {
 
   // The documents and the users are loaded when their page is opened.
   function openPage(next: Page) {
+    if (next === page) setPageVisit((visit) => visit + 1);
     setPage(next);
     if (next === "documents") void loadDocuments();
     if (next === "users") void loadUsers();
@@ -1155,14 +1159,14 @@ function App() {
           {/* Workshop data is tenant data: platform admins get neither the
               menu item nor the page. */}
           {page === "workshop" && canAccessWorkshop && currentUser && (
-            <WorkshopPage apiRequest={apiRequest} currentUser={currentUser} />
+            <WorkshopPage key={pageVisit} apiRequest={apiRequest} currentUser={currentUser} />
           )}
 
           {page === "jobs" && canAccessWorkshop && currentUser &&
             (worksInTheField(currentUser.role) ? (
-              <MyJobsPage apiRequest={apiRequest} currentUser={currentUser} />
+              <MyJobsPage key={pageVisit} apiRequest={apiRequest} currentUser={currentUser} />
             ) : (
-              <OfficePage apiRequest={apiRequest} currentUser={currentUser} />
+              <OfficePage key={pageVisit} apiRequest={apiRequest} currentUser={currentUser} />
             ))}
 
           {page === "audit" && canManageUsers && <AuditLogPage apiRequest={apiRequest} />}

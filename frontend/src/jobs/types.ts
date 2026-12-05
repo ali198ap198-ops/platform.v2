@@ -4,6 +4,10 @@ import type { DocumentLot, PartBalance, Tracking } from "../workshop/types";
 // as strings in JSON.
 
 export type WorkOrderStatus = "open" | "in_progress" | "paused" | "completed" | "invoiced";
+export type Priority = "low" | "normal" | "high" | "urgent";
+// Travel time in hours, call-outs, mileage in kilometres.
+export type ChargeKind = "travel_time" | "callout" | "mileage";
+export type PhotoKind = "damage" | "nameplate" | "finished" | "other";
 
 export type Job = {
   id: string;
@@ -14,6 +18,11 @@ export type Job = {
   machine_id: string | null;
   assigned_to: string | null;
   work_text: string | null;
+  priority: Priority;
+  // "2026-12-07", the day the job is planned for.
+  planned_date: string | null;
+  // The start of the running work session, and the seconds of the
+  // finished ones.
   timer_started_at: string | null;
   worked_seconds: number;
   billed_hours: string | null;
@@ -55,11 +64,50 @@ export type JobLine = {
   lots?: DocumentLot[];
 };
 
+export type WorkSession = {
+  id: string;
+  // Both null for the time worked before sessions were recorded.
+  user_id: string | null;
+  started_at: string | null;
+  ended_at: string | null;
+  // Up to now for the running session.
+  seconds: number;
+};
+
+export type JobCharge = {
+  id: string;
+  kind: ChargeKind;
+  quantity: string;
+  note: string | null;
+  user_id: string;
+  created_at: string;
+  // Null when no price is configured for the kind.
+  unit_price: string | null;
+  amount: string | null;
+};
+
+export type JobPhoto = {
+  id: string;
+  work_order_id: string;
+  machine_id: string | null;
+  kind: PhotoKind;
+  caption: string | null;
+  width: number;
+  height: number;
+  user_id: string;
+  created_at: string;
+};
+
 export type MachineHistoryEntry = {
   work_order_id: string;
   order_number: string;
+  status: WorkOrderStatus;
   completed_at: string | null;
+  completed_by: string | null;
   text: string | null;
+  // Parts fitted, net of returns.
+  parts: { part_id: string; article_number: string; name: string; unit: string; quantity: number }[];
+  photos: JobPhoto[];
 };
 
 export type JobDetail = {
@@ -68,10 +116,17 @@ export type JobDetail = {
   machine: Machine | null;
   machine_history: MachineHistoryEntry[];
   lines: JobLine[];
+  sessions: WorkSession[];
+  charges: JobCharge[];
+  photos: JobPhoto[];
   hourly_rate: string;
   hours: string;
   labor_amount: string;
   parts_amount: string;
+  // Travel, call-outs and mileage with a price.
+  charges_amount: string;
+  // Rows without a configured price, left out of the total.
+  unpriced_charges: number;
   total_amount: string;
 };
 
