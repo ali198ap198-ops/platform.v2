@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronRight, RefreshCw } from "lucide-react";
 import { workshopErrorMessage } from "../workshop/messages";
-import type { ApiRequest, WorkshopUser } from "../workshop/types";
+import type { ApiRequest, StockLocation, WorkshopUser } from "../workshop/types";
 import JobView from "./JobView";
 import { STATUS_LABELS, myJobs } from "./jobLogic";
 import type { Customer, Job, Machine, StockPart } from "./types";
@@ -19,30 +19,34 @@ type JobData = {
   machines: Machine[];
   customers: Customer[];
   parts: StockPart[];
+  // Where material is taken from (the technician's van).
+  locations: StockLocation[];
 };
 
-const NO_DATA: JobData = { jobs: [], machines: [], customers: [], parts: [] };
+const NO_DATA: JobData = { jobs: [], machines: [], customers: [], parts: [], locations: [] };
 const LOAD_ERROR = "Kunde inte hämta jobben.";
 
 async function fetchJobData(apiRequest: ApiRequest): Promise<JobData> {
-  const [jobs, machines, customers, parts] = await Promise.all([
+  const [jobs, machines, customers, parts, locations] = await Promise.all([
     apiRequest("/workshop/work-orders"),
     apiRequest("/workshop/machines"),
     apiRequest("/workshop/customers"),
     apiRequest("/workshop/parts"),
+    apiRequest("/workshop/locations"),
   ]);
   return {
     jobs: jobs as Job[],
     machines: machines as Machine[],
     customers: customers as Customer[],
     parts: parts as StockPart[],
+    locations: locations as StockLocation[],
   };
 }
 
 // "Mina jobb": the technician's start page, made for a phone.
 function MyJobsPage({ apiRequest, currentUser, openJobId = null, onOpenJob }: Props) {
   const [data, setData] = useState<JobData>(NO_DATA);
-  const { jobs, machines, customers, parts } = data;
+  const { jobs, machines, customers, parts, locations } = data;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [localOpen, setLocalOpen] = useState<string | null>(null);
@@ -93,6 +97,7 @@ function MyJobsPage({ apiRequest, currentUser, openJobId = null, onOpenJob }: Pr
         currentUser={currentUser}
         jobId={selected}
         parts={parts}
+        locations={locations}
         onBack={() => {
           open(null);
           void reload();

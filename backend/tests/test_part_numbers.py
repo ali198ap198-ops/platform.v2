@@ -812,10 +812,7 @@ def test_database_rejects_numbers_breaking_the_rule(setup, number):
 
 def add_legacy_part(db, tenant_id, number):
     # Simulates data that exists before the migration (no API validation).
-    part = PartDB(
-        tenant_id=tenant_id, article_number=number, name="Legacy",
-        stock_quantity=0,
-    )
+    part = PartDB(tenant_id=tenant_id, article_number=number, name="Legacy")
     db.add(part)
     db.commit()
     return part.id
@@ -909,8 +906,7 @@ def test_primary_change_and_create_part_racing_for_same_number_cannot_deadlock(
     holder = TestingSessionLocal()
     new_part_id = uuid.uuid4()
     holder.add(PartDB(
-        id=new_part_id, tenant_id=tenant_id, article_number="Z",
-        name="Filter", stock_quantity=0,
+        id=new_part_id, tenant_id=tenant_id, article_number="Z", name="Filter",
     ))
     holder.flush()
 

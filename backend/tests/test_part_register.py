@@ -13,6 +13,7 @@ from typing import get_args
 import pytest
 
 from alembic import command
+from alembic.script import ScriptDirectory
 from fastapi import HTTPException
 from PIL import Image
 from sqlalchemy import select, text
@@ -28,6 +29,10 @@ from app.workshop.models import BARCODE_SYMBOLOGIES, PartNumberDB
 from app.workshop.parts_service import CODE_IS_BARCODE, CODE_IS_NUMBER, parts_service
 
 from test_workshop import act_as, create_tenant, create_user
+
+
+# The newest migration: what the test database is at.
+HEAD = ScriptDirectory.from_config(alembic_config(None)).get_current_head()
 
 
 EAN = "7350012405991"
@@ -615,19 +620,23 @@ def test_whole_quantities_survive_a_downgrade_and_upgrade(client, shop):
         ).scalar() == 7
         command.upgrade(config, "head")
         stock, unit, whole = connection.execute(
-            text("SELECT stock_quantity, unit, whole_units FROM parts WHERE id = :id"), {"id": part["id"]}
+            text("SELECT (SELECT sum(quantity) FROM stock_balances WHERE part_id = p.id), "
+                 "unit, whole_units FROM parts p WHERE id = :id"), {"id": part["id"]}
         ).one()
     assert (stock, unit, whole) == (Decimal("7.000"), "st", True)
 
 
 def test_the_downgrade_refuses_while_quantities_have_decimals(client, shop):
     part = new_part(client, shop, unit="l", whole_units=False, initial_stock="1.5")
-    with test_engine.begin() as connection:
+    with test_engine.connect() as connection:
         config = alembic_config(connection)
         with pytest.raises(RuntimeError, match=r"decimals in parts\.stock_quantity"):
-            command.downgrade(config, "6b3e0f2c9a71")
+            # One transaction for the whole run, as `alembic downgrade` uses: the
+            # step that already went down (the ledger) is rolled back with it.
+            with connection.begin():
+                command.downgrade(config, "6b3e0f2c9a71")
     with TestingSessionLocal() as db:
         assert db.execute(select(text("version_num")).select_from(text("alembic_version"))).scalar() \
-            == "8c1d5a7e3f20"
-        assert db.execute(text("SELECT stock_quantity FROM parts WHERE id = :id"),
+            == HEAD
+        assert db.execute(text("SELECT sum(quantity) FROM stock_balances WHERE part_id = :id"),
                           {"id": part["id"]}).scalar() == Decimal("1.500")

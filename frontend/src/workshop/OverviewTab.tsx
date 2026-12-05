@@ -1,8 +1,9 @@
 import { useMemo } from "react";
-import type { Part, PartWithdrawal, Reconciliation, WorkOrder, WorkshopUser } from "./types";
+import type { Part, PartWithdrawal, Reconciliation, StockLocation, WorkOrder, WorkshopUser } from "./types";
 import { formatDateTime, formatDifference, indexById, userLabel } from "./utils";
 import { useUserDirectory } from "./userDirectory";
 import { formatQuantity } from "./quantities";
+import { balanceAt, flaggedLocations, KIND_LABELS, locationLabel } from "./locations";
 import {
   LATEST_WITHDRAWALS_LIMIT,
   latestWithdrawals,
@@ -12,12 +13,13 @@ import {
   withdrawalCountByWorkOrder,
 } from "./overview";
 
-export type OverviewTarget = "withdrawals" | "work-orders" | "parts" | "reconciliations";
+export type OverviewTarget = "withdrawals" | "work-orders" | "parts" | "reconciliations" | "locations";
 
 type OverviewTabProps = {
   workOrders: WorkOrder[];
   parts: Part[];
   partsById: Map<string, Part>;
+  locations: StockLocation[];
   withdrawals: PartWithdrawal[];
   reconciliations: Reconciliation[];
   currentUser: WorkshopUser;
@@ -42,6 +44,7 @@ function OverviewTab({
   workOrders,
   parts,
   partsById,
+  locations,
   withdrawals,
   reconciliations,
   currentUser,
@@ -55,6 +58,7 @@ function OverviewTab({
   const latest = useMemo(() => latestWithdrawals(withdrawals), [withdrawals]);
   const countByOrder = useMemo(() => withdrawalCountByWorkOrder(withdrawals), [withdrawals]);
   const workOrdersById = useMemo(() => indexById(workOrders), [workOrders]);
+  const toCount = useMemo(() => flaggedLocations(locations, parts), [locations, parts]);
 
   const cards: { label: string; value: number; hint: string; target: OverviewTarget; warn?: boolean }[] = [
     { label: "Öppna arbetsordrar", value: open.length, hint: "Visa arbetsordrar", target: "work-orders" },
@@ -72,6 +76,13 @@ function OverviewTab({
       hint: "Visa avstämningar",
       target: "reconciliations",
       warn: pending.length > 0,
+    },
+    {
+      label: "Platser att inventera",
+      value: toCount.length,
+      hint: "Visa platser",
+      target: "locations",
+      warn: toCount.length > 0,
     },
   ];
 
@@ -93,6 +104,40 @@ function OverviewTab({
       </div>
 
       <div className="overview-sections">
+        {toCount.length > 0 && (
+          <section className="overview-section">
+            <div className="overview-section-heading">
+              <h3>Att inventera</h3>
+              <button type="button" className="overview-link" onClick={() => onNavigate("reconciliations")}>
+                Till avstämning
+              </button>
+            </div>
+            <p className="part-picker-hint">
+              Mer togs ut än systemet visade på platsen. Räkna artiklarna där och registrera en avstämning.
+            </p>
+            <ul className="overview-list">
+              {toCount.slice(0, LIST_LIMIT).map(({ location, partIds }) => (
+                <li key={location.id}>
+                  <span>
+                    {location.kind === "vehicle" ? `${KIND_LABELS.vehicle}: ` : ""}
+                    <strong>{locationLabel(location)}</strong>
+                  </span>
+                  <span>
+                    {partIds
+                      .map((id) => partsById.get(id))
+                      .filter((part): part is Part => part !== undefined)
+                      .map(
+                        (part) =>
+                          `${part.article_number} (${formatQuantity(balanceAt(part, location.id), part.unit)})`,
+                      )
+                      .join(", ")}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         <section className="overview-section">
           <div className="overview-section-heading">
             <h3>Under miniminivå eller slut</h3>

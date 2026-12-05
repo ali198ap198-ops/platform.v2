@@ -23,6 +23,7 @@ export type Permission =
   | "manage_registry"
   | "manage_parts"
   | "receive_goods"
+  | "move_stock"
   | "count_stock"
   | "approve_counts";
 
@@ -39,6 +40,7 @@ const ALL_PERMISSIONS: readonly Permission[] = [
   "manage_registry",
   "manage_parts",
   "receive_goods",
+  "move_stock",
   "count_stock",
   "approve_counts",
 ];
@@ -57,6 +59,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "manage_registry",
     "manage_parts",
     "receive_goods",
+    "move_stock",
     "count_stock",
     "approve_counts",
   ],
@@ -75,9 +78,10 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "work_on_jobs",
     "manage_parts",
     "receive_goods",
+    "move_stock",
     "count_stock",
   ],
-  technician: ["view_data", "use_ai", "work_on_jobs"],
+  technician: ["view_data", "use_ai", "work_on_jobs", "move_stock"],
   viewer: ["view_data"],
 };
 

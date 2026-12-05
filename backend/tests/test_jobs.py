@@ -55,11 +55,26 @@ def make_machine(as_, number="MK-1042"):
     return customer.json(), machine.json()
 
 
+def shelf(as_, code):
+    """The active shelf `code` in the default warehouse, created if needed."""
+    api = as_("admin")
+    locations = api.get("/workshop/locations").json()
+    for location in locations:
+        if location["code"] == code and location["archived_at"] is None:
+            return location
+    warehouse = next(location for location in locations if location["is_default"])
+    response = api.post("/workshop/locations", json={
+        "kind": "shelf", "code": code, "name": f"Hylla {code}", "parent_id": warehouse["id"],
+    })
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
 def make_part(as_, stock=5, price="1450.00", number=None):
     response = as_("admin").post("/workshop/parts", json={
         "article_number": number or uuid.uuid4().hex[:8],
         "name": "Bromsskiva fram", "initial_stock": stock,
-        "unit_price": price, "location": "14b",
+        "unit_price": price, "default_location_id": shelf(as_, "14B")["id"],
     })
     assert response.status_code == 201, response.text
     return response.json()
@@ -369,24 +384,32 @@ def test_receipt_for_a_repair_goes_straight_onto_the_work_order(shop):
     assert line["quantity"] == 1
 
 
-def test_receipt_to_shelf_updates_location(shop):
+def test_receipt_goes_to_the_chosen_location(shop):
     _, _, as_ = shop
     part = make_part(as_, stock=2)
-    as_("admin").post(
+    other = shelf(as_, "2A")
+    response = as_("admin").post(
         "/workshop/receipts",
-        json={"part_id": part["id"], "quantity": 3, "location": " 2a "},
+        json={"part_id": part["id"], "quantity": 3, "location_id": other["id"]},
         headers={"Idempotency-Key": str(uuid.uuid4())},
     )
+    assert response.status_code == 201, response.text
+    assert response.json()["location_id"] == other["id"]
     [listed] = as_("tech").get("/workshop/parts").json()
     assert listed["stock_quantity"] == 5
-    assert listed["location"] == "2A"
+    # The part is still kept on 14B; 2A now holds some of it too.
+    assert listed["location"] == "14B"
+    assert {(b["location_code"], b["quantity"]) for b in listed["stock_balances"]} == {
+        ("14B", 2), ("2A", 3),
+    }
 
 
-def test_office_sets_price_and_location(shop):
+def test_office_sets_price_and_default_location(shop):
     _, _, as_ = shop
     part = make_part(as_)
-    updated = as_("admin").patch(f"/workshop/parts/{part['id']}",
-                                 json={"unit_price": "99.50", "location": "1c"})
+    updated = as_("admin").patch(f"/workshop/parts/{part['id']}", json={
+        "unit_price": "99.50", "default_location_id": shelf(as_, "1C")["id"],
+    })
     assert updated.status_code == 200
     assert Decimal(updated.json()["unit_price"]) == Decimal("99.50")
     assert updated.json()["location"] == "1C"

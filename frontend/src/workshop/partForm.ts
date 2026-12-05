@@ -20,6 +20,8 @@ export type PartDraft = {
   unitPrice: string;
   purchasePrice: string;
   minLevel: string;
+  // The part's location (its shelf); "" for the company's default.
+  locationId: string;
 };
 
 export const EMPTY_DRAFT: PartDraft = {
@@ -30,6 +32,7 @@ export const EMPTY_DRAFT: PartDraft = {
   unitPrice: "0",
   purchasePrice: "",
   minLevel: "",
+  locationId: "",
 };
 
 export function draftFromPart(part: Part): PartDraft {
@@ -41,6 +44,7 @@ export function draftFromPart(part: Part): PartDraft {
     unitPrice: part.unit_price.replace(".", ","),
     purchasePrice: part.purchase_price?.replace(".", ",") ?? "",
     minLevel: part.min_level === null ? "" : String(part.min_level).replace(".", ","),
+    locationId: part.default_location_id ?? "",
   };
 }
 
@@ -102,6 +106,7 @@ export function partCreate(
     unit_price: price,
     purchase_price: parsePrice(draft.purchasePrice) ?? null,
     min_level: minLevel(draft),
+    default_location_id: draft.locationId || null,
   };
 }
 
@@ -126,6 +131,9 @@ export function partUpdate(part: Part, draft: PartDraft): PartUpdate | null {
     update.purchase_price = purchasePrice;
   }
   if (level !== part.min_level) update.min_level = level;
+  if ((draft.locationId || null) !== part.default_location_id) {
+    update.default_location_id = draft.locationId || null;
+  }
 
   return Object.keys(update).length > 0 ? update : null;
 }

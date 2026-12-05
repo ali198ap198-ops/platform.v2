@@ -1,8 +1,10 @@
 """Fill a development database with a demo workshop.
 
 Creates the company "Demoverkstad" with an administrator, an office user,
-a warehouse worker, two technicians, customers, machine cards, parts with prices, shelves and barcodes, and a few
-work orders, so the whole flow can be tried at once. All data is made up.
+a warehouse worker, two technicians, customers, machine cards, parts with
+prices and barcodes, a main warehouse with zones and shelves, a service van
+per technician loaded from the warehouse, and a few work orders, so the
+whole flow can be tried at once. All data is made up.
 
 Run after `alembic upgrade head`:
 
@@ -13,6 +15,8 @@ development (ENVIRONMENT must be development, the default): the passwords
 below are public.
 """
 
+import uuid
+
 from decimal import Decimal
 
 from sqlalchemy import select
@@ -22,12 +26,16 @@ from app.database import SessionLocal
 from app.security.permissions import UserRole
 from app.security.user_service import user_service
 from app.tenants.db_models import TenantDB
+from app.workshop import ledger
+from app.workshop.locations_service import ensure_default_location
 from app.workshop.models import (
     CustomerDB,
     MachineDB,
     PartBarcodeDB,
     PartDB,
     PartNumberDB,
+    StockLocationDB,
+    StockTransferDB,
     WorkOrderDB,
 )
 
@@ -57,7 +65,6 @@ MACHINES = [
     ("MK-0951", "Toyota Hilux", "BXT 19C", 2019, "byggmark"),
 ]
 
-# article number, name, barcode (stored as an alias), price, shelf, stock
 # article, name, EAN-13, sales price, purchase price, shelf, stock, unit,
 # minimum level. Hose and loose oil are sold by the metre and the litre.
 PARTS = [
@@ -72,6 +79,29 @@ PARTS = [
     ("50-1212", "Hydraulslang 1/2 tum", "7350012512125", "310", "150", "11A", "25.5", "m", "10"),
     ("90-0825", "Skruv M8x25", "7350012908256", "4", "1.20", "1A", "200", "st", "100"),
     ("90-0001", "Glödlampa H7", "7350012900014", "65", "28", "1C", "1", "st", "2"),
+]
+
+# Zones of Huvudlager and their shelves.
+ZONES = {
+    "A": ("Zon A – förbrukning", ["1A", "1C", "2A", "2B", "3A"]),
+    "B": ("Zon B – reservdelar", ["8D", "11A", "14B", "16C"]),
+}
+
+# Service vans: code, name, technician.
+VANS = [
+    ("BIL-PATRIK", "Servicebil Patrik", "patrik@demo.se"),
+    ("BIL-SARA", "Servicebil Sara", "sara@demo.se"),
+]
+
+# Loaded into the vans from the shelves: van, article, quantity.
+VAN_STOCK = [
+    ("BIL-PATRIK", "10-4415", "2"),
+    ("BIL-PATRIK", "20-1001", "2"),
+    ("BIL-PATRIK", "40-0610", "4"),
+    ("BIL-PATRIK", "90-0825", "50"),
+    ("BIL-SARA", "40-0610", "2"),
+    ("BIL-SARA", "40-0710", "1"),
+    ("BIL-SARA", "40-0599", "20"),
 ]
 
 # Package barcodes: article, EAN-13, package, units per scan.
@@ -127,17 +157,45 @@ def main() -> None:
         db.flush()
 
         office = users["kontor@demo.se"].id
+        warehouse_worker = users["lager@demo.se"].id
+
+        main = ensure_default_location(db, tenant.id)
+        places: dict[str, StockLocationDB] = {}
+        for code, (name, shelves) in ZONES.items():
+            zone = StockLocationDB(tenant_id=tenant.id, kind="zone", code=code, name=name,
+                                   parent_id=main.id, created_by=warehouse_worker)
+            db.add(zone)
+            db.flush()
+            for shelf in shelves:
+                places[shelf] = StockLocationDB(
+                    tenant_id=tenant.id, kind="shelf", code=shelf, name=f"Hylla {shelf}",
+                    parent_id=zone.id, created_by=warehouse_worker,
+                )
+                db.add(places[shelf])
+        for code, name, technician in VANS:
+            places[code] = StockLocationDB(
+                tenant_id=tenant.id, kind="vehicle", code=code, name=name,
+                technician_id=users[technician].id, created_by=warehouse_worker,
+            )
+            db.add(places[code])
+        db.flush()
+
         parts = {}
         for article, name, barcode, price, purchase, shelf, stock, unit, minimum in PARTS:
             part = PartDB(
                 tenant_id=tenant.id, article_number=article, name=name,
-                stock_quantity=Decimal(stock), unit=unit, whole_units=unit == "st",
+                unit=unit, whole_units=unit == "st",
                 unit_price=Decimal(price), purchase_price=Decimal(purchase),
-                min_level=Decimal(minimum) if minimum else None, location=shelf,
+                min_level=Decimal(minimum) if minimum else None,
+                default_location_id=places[shelf].id,
             )
             db.add(part)
             db.flush()
             parts[article] = part
+            ledger.post(
+                db, tenant_id=tenant.id, part_id=part.id, location_id=places[shelf].id,
+                kind="opening_balance", quantity=Decimal(stock), user_id=warehouse_worker,
+            )
             db.add(PartNumberDB(tenant_id=tenant.id, part_id=part.id, number=article,
                                 kind="primary", created_by=office))
             db.add(PartBarcodeDB(tenant_id=tenant.id, part_id=part.id, code=barcode,
@@ -146,6 +204,27 @@ def main() -> None:
             db.add(PartBarcodeDB(tenant_id=tenant.id, part_id=parts[article].id, code=barcode,
                                  symbology="ean13", package=package, factor=Decimal(factor),
                                  created_by=office))
+
+        for van, article, quantity in VAN_STOCK:
+            part = parts[article]
+            moved = StockTransferDB(
+                tenant_id=tenant.id, part_id=part.id,
+                from_location_id=part.default_location_id, to_location_id=places[van].id,
+                quantity=Decimal(quantity), user_id=warehouse_worker,
+                idempotency_key=uuid.uuid4(),
+            )
+            db.add(moved)
+            db.flush()
+            ledger.post(
+                db, tenant_id=tenant.id, part_id=part.id, location_id=moved.from_location_id,
+                kind="transfer_out", quantity=-moved.quantity, user_id=warehouse_worker,
+                transfer_id=moved.id,
+            )
+            ledger.post(
+                db, tenant_id=tenant.id, part_id=part.id, location_id=moved.to_location_id,
+                kind="transfer_in", quantity=moved.quantity, user_id=warehouse_worker,
+                transfer_id=moved.id,
+            )
 
         for index, (machine, text, technician) in enumerate(ORDERS):
             db.add(WorkOrderDB(

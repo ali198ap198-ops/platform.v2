@@ -1,7 +1,9 @@
-"""Stock counts (reconciliations) and their review.
+"""Stock counts (reconciliations) of one part at one location, and their
+review.
 
 Registering a count never changes stock. Only an approved review does,
-and only if the stock has not changed since the count was registered.
+through a count_adjustment row in the ledger, and only if the location's
+stock has not changed since the count was registered.
 """
 
 import uuid
@@ -10,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.audit.service import AuditAction, record
+from app.workshop import ledger
 from app.workshop.common import (
     check_quantity,
     commit,
@@ -19,6 +22,7 @@ from app.workshop.common import (
     now,
     quantity_text,
 )
+from app.workshop.locations_service import location_for_part
 from app.workshop.models import ReconciliationDB
 
 
@@ -44,11 +48,13 @@ class ReconciliationService:
             # is held until this reconciliation is committed.
             part = lock_part(db, tenant_id, data.part_id)
             check_quantity(part, data.actual_quantity)
+            location = location_for_part(db, tenant_id, part, data.location_id)
 
             reconciliation = ReconciliationDB(
                 tenant_id=tenant_id,
                 part_id=part.id,
-                expected_quantity=part.stock_quantity,
+                location_id=location.id,
+                expected_quantity=ledger.balance(db, tenant_id, part.id, location.id),
                 actual_quantity=data.actual_quantity,
                 status="pending",
                 notes=data.notes,
@@ -104,15 +110,20 @@ class ReconciliationService:
                 # Same lock as withdrawals, so stock cannot change between
                 # the staleness check and the update.
                 part = lock_part(db, tenant_id, reconciliation.part_id)
+                current = ledger.balance(db, tenant_id, part.id, reconciliation.location_id)
 
-                if part.stock_quantity != reconciliation.expected_quantity:
+                if current != reconciliation.expected_quantity:
                     raise conflict(STOCK_CHANGED_SINCE_COUNT)
 
-                # The approved reconciliation is the audit record:
-                # expected_quantity -> actual_quantity, by reviewed_by
-                # at reviewed_at.
-                part.stock_quantity = reconciliation.actual_quantity
-                part.needs_count = False
+                difference = reconciliation.actual_quantity - reconciliation.expected_quantity
+                if difference:
+                    ledger.post(
+                        db, tenant_id=tenant_id, part_id=part.id,
+                        location_id=reconciliation.location_id,
+                        kind="count_adjustment", quantity=difference,
+                        user_id=reviewer_id, reconciliation_id=reconciliation.id,
+                    )
+                ledger.clear_count_flag(db, tenant_id, part.id, reconciliation.location_id)
 
             reconciliation.status = decision
             reconciliation.reviewed_by = reviewer_id
@@ -125,6 +136,7 @@ class ReconciliationService:
                 entity_type="reconciliation", entity_id=reconciliation.id,
                 details={
                     "part_id": str(reconciliation.part_id),
+                    "location_id": str(reconciliation.location_id),
                     "expected": quantity_text(reconciliation.expected_quantity),
                     "counted": quantity_text(reconciliation.actual_quantity),
                     "difference": quantity_text(

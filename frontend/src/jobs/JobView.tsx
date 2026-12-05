@@ -1,7 +1,8 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Check, ChevronLeft, Copy, MapPin, Mic, Minus, Pause, Phone, Play, Plus, RotateCcw } from "lucide-react";
 import { workshopErrorMessage } from "../workshop/messages";
-import type { ApiRequest, WorkshopUser } from "../workshop/types";
+import type { ApiRequest, PartWithdrawal, StockLocation, WorkshopUser } from "../workshop/types";
+import { KIND_LABELS, balanceAt, locationForTaking, locationLabel, vehicleOf } from "../workshop/locations";
 import { can, worksInTheField } from "../roles";
 import PartAdder from "./PartAdder";
 import LineAmount from "./LineAmount";
@@ -25,6 +26,8 @@ type Props = {
   currentUser: WorkshopUser;
   jobId: string;
   parts: StockPart[];
+  // Where material is taken from: the user's van, else the part's shelf.
+  locations: StockLocation[];
   onBack: () => void;
   // Text on the back button: where it leads.
   backLabel?: string;
@@ -57,6 +60,7 @@ function JobView({
   currentUser,
   jobId,
   parts,
+  locations,
   onBack,
   backLabel = "Mina jobb",
   technicians,
@@ -134,16 +138,21 @@ function JobView({
 
   useEffect(() => () => window.clearTimeout(saveTimer.current), []);
 
-  async function act(run: () => Promise<unknown>, fallback: string, success?: string) {
+  // `success` may read the answer, e.g. where a withdrawal was taken from.
+  async function act(
+    run: () => Promise<unknown>,
+    fallback: string,
+    success?: string | ((result: unknown) => string),
+  ) {
     setBusy(true);
     setError("");
     setNotice("");
     try {
-      await run();
+      const result = await run();
       const data = await load();
       setHoursInput(data.work_order.billed_hours ?? "");
       onChanged();
-      if (success) setNotice(success);
+      if (success) setNotice(typeof success === "string" ? success : success(result));
     } catch (err) {
       setError(workshopErrorMessage(err, fallback));
       await load().catch(() => undefined);
@@ -212,6 +221,22 @@ function JobView({
   const machine = detail.machine;
   const customer = detail.customer;
 
+  // Where a withdrawal is taken from when nothing is chosen, as the backend
+  // decides it: the user's van, else the part's shelf.
+  const placeName = (locationId: string) => {
+    const location = locations.find((item) => item.id === locationId);
+    if (!location) return "lagret";
+    return location.kind === "vehicle" ? location.name : locationLabel(location);
+  };
+  const takenFrom = (part: StockPart) => {
+    const location = locationForTaking(locations, part, currentUser.id);
+    if (!location) return null;
+    const label = location.kind === "vehicle" ? KIND_LABELS.vehicle : locationLabel(location);
+    return { label, quantity: balanceAt(part, location.id) };
+  };
+  const van = vehicleOf(locations, currentUser.id);
+
+  // No location is sent: the backend takes it from the van or the shelf.
   const withdraw = (part: StockPart, quantity = 1) =>
     act(
       () =>
@@ -220,9 +245,14 @@ function JobView({
           body: JSON.stringify({ part_id: part.id, work_order_id: job.id, quantity }),
         }),
       "Artikeln kunde inte läggas till.",
-      `${formatQuantity(quantity, part.unit)} ${part.name} tillagd${
-        part.stock_quantity < quantity ? ". Saldot räckte inte, artikeln är flaggad för inventering." : "."
-      }`,
+      (result) => {
+        const taken = result as PartWithdrawal;
+        const short = (taken.shortfall ?? 0) > 0;
+        return (
+          `${formatQuantity(quantity, part.unit)} ${part.name} tillagd från ${placeName(taken.location_id)}` +
+          (short ? ". Saldot där räckte inte, platsen är flaggad för inventering." : ".")
+        );
+      },
     );
 
   const wholeUnits = (line: JobLine) =>
@@ -372,7 +402,14 @@ function JobView({
 
       <section className="job-card">
         <h2>Artiklar</h2>
-        {mayWork && <PartAdder parts={parts} onPick={withdraw} busy={busy} />}
+        {mayWork && (
+          <>
+            <p className="job-note">
+              {van ? `Material tas från ${van.name}.` : "Material tas från artikelns hylla i lagret."}
+            </p>
+            <PartAdder parts={parts} onPick={withdraw} busy={busy} where={takenFrom} />
+          </>
+        )}
         {detail.lines.length === 0 ? (
           <p className="job-note">Inga artiklar på ordern ännu.</p>
         ) : (

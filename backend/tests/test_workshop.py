@@ -1,10 +1,12 @@
 import threading
 import uuid
 
+from decimal import Decimal
+
 import pytest
 from fastapi import HTTPException
-from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import delete, insert, select, update
+from sqlalchemy.exc import IntegrityError, ProgrammingError
 
 from conftest import TestingSessionLocal
 
@@ -12,11 +14,15 @@ from app.security.dependencies import CurrentUser, get_current_user
 from app.security.models import UserDB
 from app.security.permissions import UserRole
 from app.tenants.db_models import TenantDB
-from app.workshop import schemas
+from app.workshop import ledger, schemas
+from app.workshop.locations_service import ensure_default_location
 from app.workshop.models import (
     PartDB,
     PartWithdrawalDB,
     ReconciliationDB,
+    StockBalanceDB,
+    StockLocationDB,
+    StockMovementDB,
     StockReceiptDB,
     WorkOrderDB,
 )
@@ -58,13 +64,21 @@ def create_user(db, tenant_id, role="technician"):
 
 
 def create_part(db, tenant_id, stock=10, article_number=None):
+    """A part with `stock` in the tenant's default location (an opening
+    balance in the ledger)."""
     part = PartDB(
         tenant_id=tenant_id,
         article_number=article_number or uuid.uuid4().hex[:10],
         name="Filter",
-        stock_quantity=stock,
     )
     db.add(part)
+    db.flush()
+    if stock:
+        location = ensure_default_location(db, tenant_id)
+        ledger.post(
+            db, tenant_id=tenant_id, part_id=part.id, location_id=location.id,
+            kind="opening_balance", quantity=Decimal(stock), user_id=None,
+        )
     db.commit()
     return part
 
@@ -77,6 +91,44 @@ def create_work_order(db, tenant_id, order_number=None):
     db.add(work_order)
     db.commit()
     return work_order
+
+
+def create_location(db, tenant_id, code=None, kind="shelf"):
+    """A shelf in the tenant's default warehouse."""
+    warehouse = ensure_default_location(db, tenant_id)
+    location = StockLocationDB(
+        tenant_id=tenant_id, kind=kind, code=code or uuid.uuid4().hex[:8].upper(),
+        name="Hylla", parent_id=warehouse.id,
+    )
+    db.add(location)
+    db.flush()
+    return location
+
+
+def post_movement(db, part, quantity, location_id=None, kind=None, user_id=None):
+    """A ledger row as another document would write it (an opening balance
+    or a count adjustment, which need no document row)."""
+    if location_id is None:
+        location_id = ensure_default_location(db, part.tenant_id).id
+    if kind is None:
+        kind = "opening_balance" if quantity > 0 else "count_adjustment"
+    if kind == "count_adjustment":
+        reconciliation = ReconciliationDB(
+            tenant_id=part.tenant_id, part_id=part.id, location_id=location_id,
+            expected_quantity=0, actual_quantity=0, status="approved",
+        )
+        db.add(reconciliation)
+        db.flush()
+        user = db.scalar(select(UserDB.id).where(UserDB.tenant_id == part.tenant_id))
+        return ledger.post(
+            db, tenant_id=part.tenant_id, part_id=part.id, location_id=location_id,
+            kind=kind, quantity=Decimal(quantity), user_id=user_id or user,
+            reconciliation_id=reconciliation.id,
+        )
+    return ledger.post(
+        db, tenant_id=part.tenant_id, part_id=part.id, location_id=location_id,
+        kind=kind, quantity=Decimal(quantity), user_id=user_id,
+    )
 
 
 def withdrawal_data(part, work_order, quantity=1):
@@ -131,7 +183,10 @@ def test_concurrent_duplicate_part_insert_returns_409_and_rolls_back(
     tenant = create_tenant(db_session)
     create_part(db_session, tenant.id, article_number="A-1")
 
-    monkeypatch.setattr(db_session, "scalar", lambda *args, **kwargs: None)
+    # The pre-checks see nothing, as if the other insert committed after them.
+    from app.workshop import parts_service as parts_module
+    monkeypatch.setattr(parts_module, "_active_number", lambda *args, **kwargs: None)
+    monkeypatch.setattr(parts_module, "_barcode", lambda *args, **kwargs: None)
 
     with pytest.raises(HTTPException) as error:
         parts_service.create_part(
@@ -158,7 +213,10 @@ def test_concurrent_duplicate_work_order_insert_returns_409(
     tenant = create_tenant(db_session)
     create_work_order(db_session, tenant.id, order_number="WO-1")
 
-    monkeypatch.setattr(db_session, "scalar", lambda *args, **kwargs: None)
+    # The pre-checks see nothing, as if the other insert committed after them.
+    from app.workshop import parts_service as parts_module
+    monkeypatch.setattr(parts_module, "_active_number", lambda *args, **kwargs: None)
+    monkeypatch.setattr(parts_module, "_barcode", lambda *args, **kwargs: None)
 
     with pytest.raises(HTTPException) as error:
         work_order_service.create_work_order(
@@ -195,8 +253,9 @@ def test_withdrawal_decreases_stock(db_session):
 def test_withdrawal_beyond_stock_is_registered_and_flags_part_for_count(db_session):
     """The technician is never blocked when the system shows too little.
 
-    The stock goes to zero, the uncovered quantity is recorded as shortfall
-    on the withdrawal, and the part is flagged for count.
+    The location's stock goes below zero, the uncovered quantity is
+    recorded as shortfall on the withdrawal, and the location is flagged
+    for a count.
     """
     tenant = create_tenant(db_session)
     user = create_user(db_session, tenant.id)
@@ -212,7 +271,7 @@ def test_withdrawal_beyond_stock_is_registered_and_flags_part_for_count(db_sessi
 
     assert withdrawal.quantity == 3
     assert withdrawal.shortfall == 2
-    assert stock_of(part.id) == 0
+    assert stock_of(part.id) == -2
     with TestingSessionLocal() as db:
         assert db.get(PartDB, part.id).needs_count is True
 
@@ -294,6 +353,7 @@ def test_database_rejects_cross_tenant_withdrawal(db_session):
             work_order_id=work_order_b.id,
             user_id=user_b.id,
             quantity=1,
+            location_id=ensure_default_location(db_session, tenant_b.id).id,
         )
     )
 
@@ -312,6 +372,7 @@ def test_database_rejects_cross_tenant_reconciliation(db_session):
         ReconciliationDB(
             tenant_id=tenant_b.id,
             part_id=part_a.id,
+            location_id=ensure_default_location(db_session, tenant_b.id).id,
             expected_quantity=1,
             actual_quantity=1,
         )
@@ -323,16 +384,37 @@ def test_database_rejects_cross_tenant_reconciliation(db_session):
     db_session.rollback()
 
 
-def test_database_rejects_negative_stock(db_session):
+def test_database_refuses_stock_changes_outside_the_ledger(db_session):
+    """Balances change only through stock_movements, which never change."""
     tenant = create_tenant(db_session)
-    part = create_part(db_session, tenant.id, stock=0)
-
-    part.stock_quantity = -1
+    part = create_part(db_session, tenant.id, stock=2)
 
     with pytest.raises(IntegrityError):
-        db_session.commit()
-
+        db_session.execute(
+            update(StockBalanceDB)
+            .where(StockBalanceDB.part_id == part.id)
+            .values(quantity=5)
+        )
     db_session.rollback()
+
+    with pytest.raises(IntegrityError):
+        db_session.execute(
+            insert(StockBalanceDB).values(
+                tenant_id=tenant.id, part_id=part.id,
+                location_id=create_location(db_session, tenant.id).id, quantity=1,
+            )
+        )
+    db_session.rollback()
+
+    with pytest.raises(ProgrammingError, match="can only be added to"):
+        db_session.execute(update(StockMovementDB).values(quantity=7))
+    db_session.rollback()
+
+    with pytest.raises(ProgrammingError, match="can only be added to"):
+        db_session.execute(delete(StockMovementDB))
+    db_session.rollback()
+
+    assert stock_of(part.id) == 2
 
 
 def test_withdrawal_waits_for_row_lock_and_rereads_stock(db_session):
@@ -375,7 +457,8 @@ def test_withdrawal_waits_for_row_lock_and_rereads_stock(db_session):
 
     assert worker.is_alive(), "Withdrawal should block on the row lock"
 
-    locked_part.stock_quantity = 0
+    # The lock holder takes the last one (as a concurrent withdrawal would).
+    post_movement(locker, locked_part, -1)
     locker.commit()
     locker.close()
 
@@ -385,13 +468,13 @@ def test_withdrawal_waits_for_row_lock_and_rereads_stock(db_session):
     # It read the committed stock (0), not the stale 1: the withdrawal is
     # registered with the whole quantity as shortfall.
     assert outcome["status"] == 201
-    assert stock_of(part_id) == 0
+    assert stock_of(part_id) == -1
     with TestingSessionLocal() as db:
         withdrawal = db.scalar(select(PartWithdrawalDB))
         assert withdrawal.shortfall == 1
 
 
-def test_concurrent_withdrawals_never_take_stock_below_zero(db_session):
+def test_concurrent_withdrawals_are_serialized_and_record_the_shortfall(db_session):
     tenant = create_tenant(db_session)
     user = create_user(db_session, tenant.id)
     part = create_part(db_session, tenant.id, stock=3)
@@ -432,13 +515,16 @@ def test_concurrent_withdrawals_never_take_stock_below_zero(db_session):
     for thread in threads:
         thread.join(timeout=20)
 
-    # Every withdrawal is registered; the stock never goes below zero and
-    # exactly the uncovered quantity is recorded as shortfall.
+    # Every withdrawal is registered, one after the other: the stock ends
+    # at exactly 3 - workers and exactly the uncovered quantity is
+    # recorded as shortfall.
     assert results == [201] * workers
-    assert stock_of(part_id) == 0
+    assert stock_of(part_id) == 3 - workers
     with TestingSessionLocal() as db:
         shortfalls = db.scalars(select(PartWithdrawalDB.shortfall)).all()
         assert sum(shortfalls) == workers - 3
+        balances = db.scalars(select(StockMovementDB.balance_after).order_by(StockMovementDB.balance_after.desc())).all()
+        assert balances == [3, 2, 1, 0, -1, -2, -3][:workers + 1]
 
 
 # -------------------------
@@ -563,6 +649,7 @@ def create_legacy_reconciliation(db, tenant_id, part, actual):
     reconciliation = ReconciliationDB(
         tenant_id=tenant_id,
         part_id=part.id,
+        location_id=ensure_default_location(db, tenant_id).id,
         expected_quantity=part.stock_quantity,
         actual_quantity=actual,
         status="pending",
@@ -713,7 +800,7 @@ def test_reconciliation_waits_for_inflight_withdrawal(db_session):
     locked_part = withdrawer.scalar(
         select(PartDB).where(PartDB.id == part_id).with_for_update()
     )
-    locked_part.stock_quantity -= 3
+    post_movement(withdrawer, locked_part, -3)
     withdrawer.flush()
 
     outcome = {}
@@ -1288,6 +1375,7 @@ def test_user_identities_skip_referenced_users_outside_the_tenant(db_session):
             work_order_id=work_order.id,
             user_id=user.id,
             quantity=1,
+            location_id=ensure_default_location(db_session, tenant.id).id,
         ))
     db_session.commit()
 
@@ -1451,6 +1539,7 @@ def test_database_rejects_invalid_receipt_rows(db_session):
             part_id=part.id,
             user_id=user.id,
             idempotency_key=uuid.uuid4(),
+            location_id=ensure_default_location(db_session, tenant.id).id,
             **values,
         ))
         with pytest.raises(IntegrityError) as error:
@@ -1472,6 +1561,7 @@ def test_database_rejects_cross_tenant_receipt(db_session):
         user_id=user_b.id,
         quantity=1,
         idempotency_key=uuid.uuid4(),
+        location_id=ensure_default_location(db_session, tenant_b.id).id,
     ))
 
     with pytest.raises(IntegrityError) as error:
@@ -1522,7 +1612,7 @@ def test_receipt_waits_for_inflight_withdrawal(db_session):
     locked_part = withdrawer.scalar(
         select(PartDB).where(PartDB.id == part_id).with_for_update()
     )
-    locked_part.stock_quantity -= 3
+    post_movement(withdrawer, locked_part, -3)
     withdrawer.flush()
 
     def receive():
@@ -1586,7 +1676,7 @@ def test_customer_admin_can_register_receipt_via_api(client, workshop_tenant):
     assert body["reference"] == "FS-9"
     assert set(body) == {
         "id", "part_id", "user_id", "quantity", "reference", "work_order_id",
-        "created_at",
+        "location_id", "created_at",
     }
     assert client.get("/workshop/parts").json()[0]["stock_quantity"] == 6
 
@@ -1948,12 +2038,14 @@ def test_database_rejects_duplicate_idempotency_key_in_tenant(db_session):
     db_session.add(StockReceiptDB(
         tenant_id=tenant.id, part_id=part.id, user_id=user.id,
         quantity=1, idempotency_key=key,
+        location_id=ensure_default_location(db_session, tenant.id).id,
     ))
     db_session.commit()
 
     db_session.add(StockReceiptDB(
         tenant_id=tenant.id, part_id=part.id, user_id=user.id,
         quantity=1, idempotency_key=key,
+        location_id=ensure_default_location(db_session, tenant.id).id,
     ))
     with pytest.raises(IntegrityError) as error:
         db_session.commit()

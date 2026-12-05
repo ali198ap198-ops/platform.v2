@@ -1,11 +1,18 @@
 import uuid
 
-from fastapi import APIRouter, Depends, Header, Response, status
+
+from fastapi import APIRouter, Depends, Header, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.workshop import schemas
-from app.workshop.dependencies import WorkshopActor, goods_receiver, job_worker, viewer
+from app.workshop.dependencies import (
+    WorkshopActor,
+    goods_receiver,
+    job_worker,
+    stock_mover,
+    viewer,
+)
 from app.workshop.stock_service import stock_service
 
 
@@ -96,3 +103,65 @@ def create_return(
 ):
     """Return unused material from a work order to stock."""
     return stock_service.create_return(db, actor.tenant_id, actor.user_id, data)
+
+
+@router.post(
+    "/transfers",
+    response_model=schemas.StockTransferResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_transfer(
+    data: schemas.StockTransferCreate,
+    response: Response,
+    idempotency_key: uuid.UUID = Header(
+        alias="Idempotency-Key",
+        description="UUID for one logical transfer; send the same key when retrying it.",
+    ),
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(stock_mover),
+):
+    """Move stock between two locations, at most once per Idempotency-Key.
+
+    201: created. 200 with `Idempotent-Replayed: true`: already registered.
+    409: the key was used for a different transfer, or a location is
+    archived.
+    """
+    transfer, created = stock_service.create_transfer(
+        db=db,
+        tenant_id=actor.tenant_id,
+        user_id=actor.user_id,
+        idempotency_key=idempotency_key,
+        data=data,
+    )
+    if not created:
+        response.status_code = status.HTTP_200_OK
+        response.headers["Idempotent-Replayed"] = "true"
+    return transfer
+
+
+@router.get("/transfers", response_model=list[schemas.StockTransferResponse])
+def get_transfers(
+    limit: int = Query(default=100, ge=1, le=500),
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(viewer),
+):
+    """The latest transfers, newest first."""
+    return stock_service.get_transfers(db, actor.tenant_id, limit)
+
+
+@router.get("/stock-movements", response_model=list[schemas.StockMovementResponse])
+def get_stock_movements(
+    part_id: uuid.UUID | None = None,
+    location_id: uuid.UUID | None = None,
+    before_sequence: int | None = Query(
+        default=None, ge=1,
+        description="Only movements older than this sequence (the last row of the previous page)",
+    ),
+    limit: int = Query(default=100, ge=1, le=500),
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(viewer),
+):
+    """The stock ledger, newest first."""
+    return stock_service.get_movements(
+        db, actor.tenant_id, part_id, location_id, before_sequence, limit,
+    )

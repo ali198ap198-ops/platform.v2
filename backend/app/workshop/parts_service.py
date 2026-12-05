@@ -43,6 +43,8 @@ from app.workshop.common import (
     now,
     sqlstate,
 )
+from app.workshop import ledger
+from app.workshop.locations_service import active_location, ensure_default_location
 from app.workshop.models import PartBarcodeDB, PartDB, PartNumberDB
 
 
@@ -51,8 +53,8 @@ CODE_IS_BARCODE = "The number is already a barcode of a part"
 CODE_IS_NUMBER = "The code is already an article number or alias of a part"
 BARCODE_EXISTS = "The barcode already exists"
 HAS_DECIMALS = (
-    "The part has a quantity with decimals (stock, minimum level or a "
-    "barcode factor). Change it first."
+    "The part has a quantity with decimals (stock at a location, minimum "
+    "level or a barcode factor). Change it first."
 )
 
 # Unique constraints that mean "this number is already active in the tenant".
@@ -183,6 +185,13 @@ class PartsService:
     ) -> PartDB:
 
         with _number_transaction(db):
+            # Where the initial stock goes: checked before the code lock,
+            # which is the last lock taken before the part's own rows.
+            if data.default_location_id is not None:
+                location = active_location(db, tenant_id, data.default_location_id)
+            else:
+                location = ensure_default_location(db, tenant_id)
+
             normalized = _claim_number(db, tenant_id, data.article_number)
 
             # Active numbers include other parts' aliases, not only their
@@ -200,13 +209,12 @@ class PartsService:
                 article_number=data.article_number,
                 name=data.name,
                 description=data.description,
-                stock_quantity=data.initial_stock,
                 unit=data.unit,
                 whole_units=data.whole_units,
                 unit_price=data.unit_price,
                 purchase_price=data.purchase_price,
                 min_level=data.min_level,
-                location=data.location or None,
+                default_location_id=data.default_location_id,
             )
             if part.whole_units and not (
                 _is_whole(data.initial_stock) and _is_whole(data.min_level)
@@ -227,6 +235,14 @@ class PartsService:
                 created_at=part.created_at,
             ))
 
+            if data.initial_stock:
+                # The starting stock is the first row of the part's ledger.
+                ledger.post(
+                    db, tenant_id=tenant_id, part_id=part.id, location_id=location.id,
+                    kind="opening_balance", quantity=data.initial_stock,
+                    user_id=created_by,
+                )
+
             db.commit()
 
             return _with_details(db, tenant_id, part.id)
@@ -243,7 +259,8 @@ class PartsService:
     @staticmethod
     def update_part(db: Session, tenant_id: uuid.UUID, part_id: uuid.UUID, data,
                     user_id: uuid.UUID) -> PartDB:
-        """Name, description, unit, prices, minimum level and shelf.
+        """Name, description, unit, prices, minimum level and default
+        location.
 
         Numbers, barcodes, the image and stock have their own operations.
         A change of the sales or purchase price is recorded in the audit
@@ -263,7 +280,7 @@ class PartsService:
             if "whole_units" in fields and data.whole_units is not None:
                 part.whole_units = data.whole_units
             if part.whole_units and (
-                not _is_whole(part.stock_quantity)
+                any(not _is_whole(balance.quantity) for balance in part.balances)
                 or not _is_whole(part.min_level)
                 or any(not _is_whole(code.factor) for code in part.barcodes)
             ):
@@ -279,8 +296,10 @@ class PartsService:
                 _record_price(db, part, user_id, "purchase",
                               part.purchase_price, data.purchase_price)
                 part.purchase_price = data.purchase_price
-            if "location" in fields:
-                part.location = data.location or None
+            if "default_location_id" in fields and data.default_location_id != part.default_location_id:
+                if data.default_location_id is not None:
+                    active_location(db, tenant_id, data.default_location_id)
+                part.default_location_id = data.default_location_id
             commit(db)
             return _with_details(db, tenant_id, part.id)
         except Exception:

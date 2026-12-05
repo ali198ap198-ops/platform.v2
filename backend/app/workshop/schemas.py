@@ -207,6 +207,9 @@ class PartReturnCreate(BaseModel):
     part_id: uuid.UUID
     work_order_id: uuid.UUID
     quantity: Quantity
+    # Where the material is put back. Default: the user's vehicle, else
+    # the part's default location, else the company's.
+    location_id: uuid.UUID | None = None
 
 
 class PartReturnResponse(BaseModel):
@@ -217,17 +220,13 @@ class PartReturnResponse(BaseModel):
     work_order_id: uuid.UUID
     user_id: uuid.UUID
     quantity: QuantityOut
+    location_id: uuid.UUID
     created_at: datetime
 
 
 # -------------------------
 # Parts
 # -------------------------
-
-Location = Annotated[
-    str,
-    StringConstraints(strip_whitespace=True, to_upper=True, max_length=30),
-]
 
 Price = Annotated[
     Decimal, Field(ge=0, le=99_999_999, max_digits=10, decimal_places=2),
@@ -244,12 +243,14 @@ class PartCreate(BaseModel):
     unit_price: Price = Decimal("0")
     purchase_price: Price | None = None
     min_level: QuantityOrZero | None = None
-    location: Location | None = None
+    # Where the part is kept and the initial stock is put. Default: the
+    # company's default location.
+    default_location_id: uuid.UUID | None = None
 
 
 class PartUpdate(BaseModel):
-    """Only the fields sent are changed. purchase_price and min_level can
-    be cleared with null."""
+    """Only the fields sent are changed. purchase_price, min_level and
+    default_location_id can be cleared with null."""
 
     name: str | None = Field(default=None, min_length=1, max_length=255)
     description: str | None = None
@@ -258,7 +259,7 @@ class PartUpdate(BaseModel):
     unit_price: Price | None = None
     purchase_price: Price | None = None
     min_level: QuantityOrZero | None = None
-    location: Location | None = None
+    default_location_id: uuid.UUID | None = None
 
 
 # A barcode as scanned or typed: trimmed, the same characters as an
@@ -313,6 +314,17 @@ class RetiredPartNumber(BaseModel):
     retired_at: datetime
 
 
+class PartBalance(BaseModel):
+    """Stock of the part at one location."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    location_id: uuid.UUID
+    location_code: str
+    quantity: QuantityOut
+    needs_count: bool
+
+
 class PartResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -320,6 +332,8 @@ class PartResponse(BaseModel):
     article_number: str
     name: str
     description: str | None
+    # Total over all locations; below zero when more was taken than the
+    # system knew of.
     stock_quantity: QuantityOut
     created_at: datetime
     unit: str = "st"
@@ -328,8 +342,13 @@ class PartResponse(BaseModel):
     purchase_price: Decimal | None = None
     min_level: QuantityOut | None = None
     below_minimum: bool = False
+    default_location_id: uuid.UUID | None = None
+    # Code of the default location, shown as the part's shelf.
     location: str | None = None
+    # Some location is flagged for a count.
     needs_count: bool = False
+    # Locations that hold stock of the part or are flagged.
+    stock_balances: list[PartBalance] = []
     has_image: bool = False
     # Changes with every new image; use it to refetch the image.
     image_file: str | None = None
@@ -378,6 +397,9 @@ class PartWithdrawalCreate(BaseModel):
     part_id: uuid.UUID
     work_order_id: uuid.UUID
     quantity: Quantity
+    # Where the material is taken from. Default: the user's vehicle, else
+    # the part's default location, else the company's.
+    location_id: uuid.UUID | None = None
 
 
 class PartWithdrawalResponse(BaseModel):
@@ -388,7 +410,9 @@ class PartWithdrawalResponse(BaseModel):
     work_order_id: uuid.UUID
     user_id: uuid.UUID
     quantity: QuantityOut
-    # Part of `quantity` not covered by the recorded stock (flagged for count).
+    location_id: uuid.UUID
+    # Part of `quantity` not covered by the location's recorded stock (the
+    # location is flagged for a count).
     shortfall: QuantityOut = Decimal("0")
     created_at: datetime
 
@@ -416,8 +440,9 @@ class StockReceiptCreate(BaseModel):
     reference: ReceiptReference | None = None
     # Goods ordered for a repair go straight onto this work order.
     work_order_id: uuid.UUID | None = None
-    # Shelf to store the goods on; updates the part's location.
-    location: Location | None = None
+    # Where the goods are put. Default: the part's default location, else
+    # the company's.
+    location_id: uuid.UUID | None = None
 
 
 class StockReceiptResponse(BaseModel):
@@ -429,6 +454,7 @@ class StockReceiptResponse(BaseModel):
     quantity: QuantityOut
     reference: str | None
     work_order_id: uuid.UUID | None = None
+    location_id: uuid.UUID
     created_at: datetime
 
 
@@ -449,6 +475,9 @@ class ReconciliationCreate(BaseModel):
     part_id: uuid.UUID
     actual_quantity: QuantityOrZero
     notes: str | None = None
+    # The counted location. Default: the part's default location, else
+    # the company's.
+    location_id: uuid.UUID | None = None
 
 
 class ReconciliationReview(BaseModel):
@@ -460,6 +489,7 @@ class ReconciliationResponse(BaseModel):
 
     id: uuid.UUID
     part_id: uuid.UUID
+    location_id: uuid.UUID
     expected_quantity: QuantityOut
     actual_quantity: QuantityOut
     status: str
@@ -468,4 +498,136 @@ class ReconciliationResponse(BaseModel):
     created_by: uuid.UUID | None
     reviewed_by: uuid.UUID | None
     reviewed_at: datetime | None
+    created_at: datetime
+
+
+# -------------------------
+# Locations, balances, transfers and the ledger
+# -------------------------
+
+LocationKind = Literal["warehouse", "zone", "shelf", "bin", "vehicle"]
+
+
+def _reject_hidden_characters(value: str) -> str:
+    char = find_forbidden_character(value)
+    if char is not None:
+        raise ValueError(
+            "Code must not contain tabs, line breaks, invisible characters "
+            f"or special spaces (found U+{ord(char):04X})"
+        )
+    return value
+
+
+def _reject_hidden_characters_in_name(value: str) -> str:
+    char = find_forbidden_character(value)
+    if char is not None:
+        raise ValueError(
+            "Name must not contain tabs, line breaks, invisible characters "
+            f"or special spaces (found U+{ord(char):04X})"
+        )
+    return value
+
+
+# Stored in upper case, e.g. "14B" or "BIL-3".
+LocationCode = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, to_upper=True, min_length=1, max_length=30),
+    AfterValidator(_reject_hidden_characters),
+]
+
+LocationName = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=100),
+    AfterValidator(_reject_hidden_characters_in_name),
+]
+
+
+class StockLocationCreate(BaseModel):
+    kind: LocationKind
+    code: LocationCode
+    name: LocationName
+    parent_id: uuid.UUID | None = None
+    # The van's technician; required for a vehicle, refused otherwise.
+    technician_id: uuid.UUID | None = None
+
+
+class StockLocationUpdate(BaseModel):
+    """Only the fields sent are changed. The kind never changes."""
+
+    code: LocationCode | None = None
+    name: LocationName | None = None
+    parent_id: uuid.UUID | None = None
+    technician_id: uuid.UUID | None = None
+
+
+class StockLocationResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    kind: str
+    code: str
+    name: str
+    # "Huvudlager › Zon A › Hylla 14B"
+    path: str
+    parent_id: uuid.UUID | None
+    technician_id: uuid.UUID | None
+    is_default: bool
+    created_at: datetime
+    archived_at: datetime | None
+
+
+class StockBalanceResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    part_id: uuid.UUID
+    location_id: uuid.UUID
+    quantity: QuantityOut
+    needs_count: bool
+    updated_at: datetime
+
+
+class StockTransferCreate(BaseModel):
+    part_id: uuid.UUID
+    from_location_id: uuid.UUID
+    to_location_id: uuid.UUID
+    quantity: Quantity
+
+    @model_validator(mode="after")
+    def check_locations(self):
+        if self.from_location_id == self.to_location_id:
+            raise ValueError("Choose two different locations")
+        return self
+
+
+class StockTransferResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    part_id: uuid.UUID
+    from_location_id: uuid.UUID
+    to_location_id: uuid.UUID
+    quantity: QuantityOut
+    user_id: uuid.UUID
+    created_at: datetime
+
+
+class StockMovementResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    # Ledger order; pass the last one as before_sequence for the next page.
+    sequence: int
+    part_id: uuid.UUID
+    location_id: uuid.UUID
+    kind: str
+    # Signed: positive in, negative out.
+    quantity: QuantityOut
+    balance_after: QuantityOut
+    # NULL for opening balances from the move to locations.
+    user_id: uuid.UUID | None
+    receipt_id: uuid.UUID | None
+    withdrawal_id: uuid.UUID | None
+    return_id: uuid.UUID | None
+    transfer_id: uuid.UUID | None
+    reconciliation_id: uuid.UUID | None
     created_at: datetime

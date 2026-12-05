@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowLeftRight,
   ClipboardCheck,
   ClipboardList,
   LayoutDashboard,
+  MapPin,
   Package,
   PackagePlus,
   Wrench,
@@ -21,8 +23,14 @@ import type {
   Reconciliation,
   ReconciliationCreate,
   ReviewDecision,
+  StockLocation,
+  StockLocationCreate,
+  StockLocationUpdate,
+  StockMovement,
   StockReceipt,
   StockReceiptCreate,
+  StockTransfer,
+  StockTransferCreate,
   WorkOrder,
   WorkOrderCreate,
   WorkshopUser,
@@ -38,8 +46,11 @@ import WithdrawalsTab from "./WithdrawalsTab";
 import ReconciliationsTab from "./ReconciliationsTab";
 import ReceiptsTab from "./ReceiptsTab";
 import OverviewTab, { type OverviewTarget } from "./OverviewTab";
+import LocationsTab, { type LocationActions } from "./LocationsTab";
+import TransfersTab from "./TransfersTab";
+import type { MovementFilter } from "./StockHistory";
 
-type Tab = "overview" | OverviewTarget | "receipts";
+type Tab = "overview" | OverviewTarget | "receipts" | "transfers";
 
 type Resource =
   | "workOrders"
@@ -47,6 +58,9 @@ type Resource =
   | "withdrawals"
   | "receipts"
   | "reconciliations"
+  | "locations"
+  | "transfers"
+  | "technicians"
   | "users";
 
 const ENDPOINTS: Record<Resource, string> = {
@@ -55,8 +69,23 @@ const ENDPOINTS: Record<Resource, string> = {
   withdrawals: "/workshop/withdrawals",
   receipts: "/workshop/receipts",
   reconciliations: "/workshop/reconciliations",
+  locations: "/workshop/locations",
+  transfers: "/workshop/transfers",
+  technicians: "/workshop/technicians",
   users: "/workshop/users",
 };
+
+const ALL_RESOURCES: Resource[] = [
+  "workOrders",
+  "parts",
+  "withdrawals",
+  "receipts",
+  "reconciliations",
+  "locations",
+  "transfers",
+  "technicians",
+  "users",
+];
 
 type WorkshopData = {
   workOrders: WorkOrder[];
@@ -64,6 +93,10 @@ type WorkshopData = {
   withdrawals: PartWithdrawal[];
   receipts: StockReceipt[];
   reconciliations: Reconciliation[];
+  locations: StockLocation[];
+  transfers: StockTransfer[];
+  // Who can be given a van.
+  technicians: WorkshopUserIdentity[];
   // Users referenced in the records, for showing who did what.
   users: WorkshopUserIdentity[];
 };
@@ -74,6 +107,9 @@ const EMPTY_DATA: WorkshopData = {
   withdrawals: [],
   receipts: [],
   reconciliations: [],
+  locations: [],
+  transfers: [],
+  technicians: [],
   users: [],
 };
 
@@ -90,6 +126,7 @@ function WorkshopPage({ apiRequest, currentUser }: WorkshopPageProps) {
   const canCount = can(currentUser.role, "count_stock");
   const canApprove = can(currentUser.role, "approve_counts");
   const canWithdraw = can(currentUser.role, "work_on_jobs");
+  const canMove = can(currentUser.role, "move_stock");
   const managesStock = canManageParts || canReceive || canCount;
 
   const [tab, setTab] = useState<Tab>("overview");
@@ -130,21 +167,14 @@ function WorkshopPage({ apiRequest, currentUser }: WorkshopPageProps) {
   async function reload() {
     setRefreshing(true);
     setLoadError("");
-    await refresh("workOrders", "parts", "withdrawals", "receipts", "reconciliations");
+    await refresh(...ALL_RESOURCES.filter((resource) => resource !== "users"));
     setRefreshing(false);
   }
 
   useEffect(() => {
     let cancelled = false;
 
-    fetchResources(apiRef.current, [
-      "workOrders",
-      "parts",
-      "withdrawals",
-      "receipts",
-      "reconciliations",
-      "users",
-    ])
+    fetchResources(apiRef.current, ALL_RESOURCES)
       .then((loaded) => {
         if (!cancelled) setData({ ...EMPTY_DATA, ...loaded });
       })
@@ -163,6 +193,7 @@ function WorkshopPage({ apiRequest, currentUser }: WorkshopPageProps) {
   }, []);
 
   const partsById = useMemo(() => indexById(data.parts), [data.parts]);
+  const locationsById = useMemo(() => indexById(data.locations), [data.locations]);
   const userDirectory = useMemo(() => buildUserDirectory(data.users), [data.users]);
 
   async function createWorkOrder(payload: WorkOrderCreate) {
@@ -179,6 +210,55 @@ function WorkshopPage({ apiRequest, currentUser }: WorkshopPageProps) {
       body: JSON.stringify(payload),
     });
     await refresh("parts");
+  }
+
+  // Locations. Every change reloads them afterwards, also on failure (a 409
+  // often means someone else changed them), and the parts, whose location
+  // codes and balances refer to them.
+  async function changeLocations(path: string, options: RequestInit) {
+    try {
+      await apiRequest(path, options);
+    } finally {
+      await refresh("locations", "parts");
+    }
+  }
+
+  async function loadMovements(filter: MovementFilter, beforeSequence: number | null, limit: number) {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (filter.part_id) params.set("part_id", filter.part_id);
+    if (filter.location_id) params.set("location_id", filter.location_id);
+    if (beforeSequence !== null) params.set("before_sequence", String(beforeSequence));
+    return (await apiRequest(`/workshop/stock-movements?${params}`)) as StockMovement[];
+  }
+
+  const locationActions: LocationActions = {
+    create: (payload: StockLocationCreate) =>
+      changeLocations(ENDPOINTS.locations, { method: "POST", body: JSON.stringify(payload) }),
+    update: (locationId: string, payload: StockLocationUpdate) =>
+      changeLocations(`${ENDPOINTS.locations}/${locationId}`, {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      }),
+    makeDefault: (locationId: string) =>
+      changeLocations(`${ENDPOINTS.locations}/${locationId}/default`, { method: "POST" }),
+    archive: (locationId: string) =>
+      changeLocations(`${ENDPOINTS.locations}/${locationId}/archive`, { method: "POST" }),
+    loadMovements,
+  };
+
+  // As for receipts, the key identifies one logical transfer.
+  async function createTransfer(payload: StockTransferCreate, idempotencyKey: string) {
+    try {
+      await apiRequest(ENDPOINTS.transfers, {
+        method: "POST",
+        headers: { "Idempotency-Key": idempotencyKey },
+        body: JSON.stringify(payload),
+      });
+    } catch (err) {
+      await refresh("parts", "locations");
+      throw err;
+    }
+    await refresh("transfers", "parts");
   }
 
   // Part number history. Every change reloads the parts afterwards, also on
@@ -275,8 +355,9 @@ function WorkshopPage({ apiRequest, currentUser }: WorkshopPageProps) {
       await refresh("parts");
       throw err;
     }
-    // Stock has increased, which can make a pending count stale.
-    await refresh("receipts", "parts");
+    // Stock has increased, which can make a pending count stale. A receipt
+    // straight onto a work order is also a withdrawal.
+    await refresh("receipts", "parts", "withdrawals");
   }
 
   async function createReconciliation(payload: ReconciliationCreate) {
@@ -311,6 +392,8 @@ function WorkshopPage({ apiRequest, currentUser }: WorkshopPageProps) {
     { id: "work-orders", label: "Arbetsordrar", icon: ClipboardList },
     { id: "parts", label: "Artiklar", icon: Package },
     { id: "receipts", label: "Inleverans", icon: PackagePlus },
+    { id: "transfers", label: "Flytt", icon: ArrowLeftRight },
+    { id: "locations", label: "Platser", icon: MapPin },
     {
       id: "reconciliations",
       label: pendingCount > 0 ? `Avstämning (${pendingCount})` : "Avstämning",
@@ -325,10 +408,10 @@ function WorkshopPage({ apiRequest, currentUser }: WorkshopPageProps) {
           <h1>Verkstad</h1>
           <p>
             {managesStock
-              ? "Hantera artiklar, materialuttag, inleveranser och lageravstämningar."
+              ? "Hantera artiklar, platser, materialuttag, inleveranser, flyttar och lageravstämningar."
               : canWithdraw
-                ? "Registrera materialuttag och se lagersaldo."
-                : "Se arbetsordrar, lagersaldo, uttag, inleveranser och avstämningar."}
+                ? "Registrera materialuttag, fyll på bilen och se lagersaldo per plats."
+                : "Se arbetsordrar, lagersaldo per plats, uttag, inleveranser och avstämningar."}
           </p>
         </div>
 
@@ -371,6 +454,7 @@ function WorkshopPage({ apiRequest, currentUser }: WorkshopPageProps) {
               workOrders={data.workOrders}
               parts={data.parts}
               partsById={partsById}
+              locations={data.locations}
               withdrawals={data.withdrawals}
               reconciliations={data.reconciliations}
               currentUser={currentUser}
@@ -385,6 +469,8 @@ function WorkshopPage({ apiRequest, currentUser }: WorkshopPageProps) {
               workOrders={data.workOrders}
               parts={data.parts}
               partsById={partsById}
+              locations={data.locations}
+              locationsById={locationsById}
               withdrawals={data.withdrawals}
               currentUser={currentUser}
               canWithdraw={canWithdraw}
@@ -406,6 +492,10 @@ function WorkshopPage({ apiRequest, currentUser }: WorkshopPageProps) {
           <div hidden={tab !== "parts"}>
             <PartsTab
               parts={data.parts}
+              partsById={partsById}
+              locations={data.locations}
+              locationsById={locationsById}
+              loadMovements={loadMovements}
               currentUser={currentUser}
               canManage={canManageParts}
               onCreate={createPart}
@@ -423,10 +513,37 @@ function WorkshopPage({ apiRequest, currentUser }: WorkshopPageProps) {
             <ReceiptsTab
               parts={data.parts}
               partsById={partsById}
+              locations={data.locations}
+              locationsById={locationsById}
+              workOrders={data.workOrders}
               receipts={data.receipts}
               currentUser={currentUser}
               canManage={canReceive}
               onCreate={createReceipt}
+            />
+          </div>
+
+          <div hidden={tab !== "transfers"}>
+            <TransfersTab
+              locations={data.locations}
+              parts={data.parts}
+              partsById={partsById}
+              transfers={data.transfers}
+              currentUser={currentUser}
+              canMove={canMove}
+              onCreate={createTransfer}
+            />
+          </div>
+
+          <div hidden={tab !== "locations"}>
+            <LocationsTab
+              locations={data.locations}
+              parts={data.parts}
+              partsById={partsById}
+              technicians={data.technicians}
+              currentUser={currentUser}
+              canManage={canManageParts}
+              actions={locationActions}
             />
           </div>
 
@@ -435,6 +552,8 @@ function WorkshopPage({ apiRequest, currentUser }: WorkshopPageProps) {
               reconciliations={data.reconciliations}
               parts={data.parts}
               partsById={partsById}
+              locations={data.locations}
+              locationsById={locationsById}
               currentUser={currentUser}
               canCount={canCount}
               mayReview={canApprove}

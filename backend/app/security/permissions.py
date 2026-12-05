@@ -7,9 +7,10 @@ Tenant roles, from most to least access:
 - customer_admin  Administratör: everything in the company, including users.
 - office          Kontor: plans and assigns work orders, invoicing, customers
                   and machine cards, goods receipts.
-- warehouse       Lagermedarbetare: parts and numbers, goods receipts,
-                  returns and stock counts, and approving others' counts.
-- technician      Tekniker: own and unassigned jobs, time, material.
+- warehouse       Lagermedarbetare: parts, numbers and locations, goods
+                  receipts, transfers, returns and stock counts.
+- technician      Tekniker: own and unassigned jobs, time, material, and
+                  moving stock (e.g. loading their van).
 - viewer          Läsare: reads workshop data.
 platform_admin runs the platform and has no tenant; it is denied
 workshop data explicitly (see app/workshop/dependencies.py).
@@ -44,6 +45,8 @@ class Permission(str, Enum):
     # Parts, their numbers, prices and shelves.
     MANAGE_PARTS = "manage_parts"
     RECEIVE_GOODS = "receive_goods"
+    # Move stock between locations, e.g. load a van from the warehouse.
+    MOVE_STOCK = "move_stock"
     COUNT_STOCK = "count_stock"
     APPROVE_COUNTS = "approve_counts"
 
@@ -74,6 +77,7 @@ ROLE_PERMISSIONS: dict[UserRole, set[Permission]] = {
         Permission.MANAGE_REGISTRY,
         Permission.MANAGE_PARTS,
         Permission.RECEIVE_GOODS,
+        Permission.MOVE_STOCK,
         Permission.COUNT_STOCK,
         Permission.APPROVE_COUNTS,
     },
@@ -94,6 +98,7 @@ ROLE_PERMISSIONS: dict[UserRole, set[Permission]] = {
         Permission.WORK_ON_JOBS,
         Permission.MANAGE_PARTS,
         Permission.RECEIVE_GOODS,
+        Permission.MOVE_STOCK,
         Permission.COUNT_STOCK,
     },
 
@@ -101,6 +106,7 @@ ROLE_PERMISSIONS: dict[UserRole, set[Permission]] = {
         Permission.VIEW_DATA,
         Permission.USE_AI,
         Permission.WORK_ON_JOBS,
+        Permission.MOVE_STOCK,
     },
 
     UserRole.VIEWER: {

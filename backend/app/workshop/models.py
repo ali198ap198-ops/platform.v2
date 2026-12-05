@@ -23,6 +23,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.schema import FetchedValue
 
 from app.database import Base
 from app.workshop.part_number_rules import FORBIDDEN_POSTGRES_CLASS
@@ -34,6 +35,18 @@ QUANTITY = Numeric(12, 3)
 
 BARCODE_SYMBOLOGIES = (
     "ean13", "ean8", "upca", "code128", "code39", "qr", "datamatrix", "other",
+)
+
+# Kinds of stock location, from the top of the tree down. A vehicle is a
+# location of its own (a technician's van) with no parent.
+LOCATION_KINDS = ("warehouse", "zone", "shelf", "bin", "vehicle")
+
+# Kinds of ledger row. Receipts, returns, incoming transfers and opening
+# balances add stock; withdrawals and outgoing transfers take it; a count
+# adjustment does either.
+MOVEMENT_KINDS = (
+    "opening_balance", "receipt", "withdrawal", "return",
+    "transfer_out", "transfer_in", "count_adjustment",
 )
 
 
@@ -290,9 +303,10 @@ class PartDB(Base):
             "tenant_id",
             name="uq_parts_id_tenant",
         ),
-        CheckConstraint(
-            "stock_quantity >= 0",
-            name="ck_parts_stock_nonnegative",
+        ForeignKeyConstraint(
+            ["default_location_id", "tenant_id"],
+            ["stock_locations.id", "stock_locations.tenant_id"],
+            name="fk_parts_default_location_same_tenant",
         ),
         CheckConstraint(
             "unit_price >= 0",
@@ -338,12 +352,6 @@ class PartDB(Base):
     description: Mapped[str | None] = mapped_column(
         Text,
         nullable=True,
-    )
-
-    stock_quantity: Mapped[Decimal] = mapped_column(
-        QUANTITY,
-        nullable=False,
-        default=Decimal("0"),
     )
 
     # The unit stock is kept and sold in, e.g. "st", "l" or "m".
@@ -392,17 +400,13 @@ class PartDB(Base):
         nullable=True,
     )
 
-    # Storage location (shelf), e.g. "14B".
-    location: Mapped[str | None] = mapped_column(String(30), nullable=True)
-
-    # Set when a withdrawal took more than the recorded stock: the shelf and
-    # the system disagree, so the part should be counted. Cleared by an
-    # approved reconciliation.
-    needs_count: Mapped[bool] = mapped_column(
-        Boolean,
-        nullable=False,
-        default=False,
-        server_default="false",
+    # Where the part is normally kept: receipts go here unless another
+    # location is given, and it is shown as the part's shelf. NULL: the
+    # tenant's default location.
+    default_location_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        # Enforced by the composite (default_location_id, tenant_id) key.
+        nullable=True,
     )
 
     created_at: Mapped[datetime] = mapped_column(
@@ -423,6 +427,40 @@ class PartDB(Base):
         viewonly=True,
         order_by="PartBarcodeDB.created_at",
     )
+
+    # Stock per location, written only by the ledger (stock_movements).
+    balances: Mapped[list["StockBalanceDB"]] = relationship(
+        viewonly=True,
+        lazy="selectin",
+        order_by="StockBalanceDB.location_id",
+    )
+
+    default_location: Mapped["StockLocationDB | None"] = relationship(
+        viewonly=True,
+        lazy="selectin",
+        primaryjoin="PartDB.default_location_id == StockLocationDB.id",
+        foreign_keys="PartDB.default_location_id",
+    )
+
+    @property
+    def stock_quantity(self) -> Decimal:
+        """Total stock over all locations; may be negative."""
+        return sum((balance.quantity for balance in self.balances), Decimal("0"))
+
+    @property
+    def needs_count(self) -> bool:
+        """Some location of the part is flagged for a count."""
+        return any(balance.needs_count for balance in self.balances)
+
+    @property
+    def stock_balances(self) -> list["StockBalanceDB"]:
+        """Locations that hold stock of the part or are flagged."""
+        return [b for b in self.balances if b.quantity != 0 or b.needs_count]
+
+    @property
+    def location(self) -> str | None:
+        """Code of the default location, shown as the part's shelf."""
+        return self.default_location.code if self.default_location else None
 
     @property
     def below_minimum(self) -> bool:
@@ -721,6 +759,12 @@ class PartWithdrawalDB(Base):
             ["work_orders.id", "work_orders.tenant_id"],
             name="fk_part_withdrawals_work_order_same_tenant",
         ),
+        ForeignKeyConstraint(
+            ["location_id", "tenant_id"],
+            ["stock_locations.id", "stock_locations.tenant_id"],
+            name="fk_part_withdrawals_location_same_tenant",
+        ),
+        UniqueConstraint("id", "tenant_id", name="uq_part_withdrawals_id_tenant"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -761,9 +805,17 @@ class PartWithdrawalDB(Base):
         nullable=False,
     )
 
-    # How much of `quantity` the recorded stock did not cover. The part was
-    # on the shelf but not in the system; the withdrawal is still registered
-    # so the technician is never blocked, and the part is flagged for count.
+    # Where the material was taken from.
+    location_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        # Enforced by the composite (location_id, tenant_id) foreign key.
+        nullable=False,
+    )
+
+    # How much of `quantity` the location's recorded stock did not cover.
+    # The part was there but not in the system; the withdrawal is still
+    # registered so the technician is never blocked, the location's
+    # balance goes below zero and it is flagged for a count.
     shortfall: Mapped[Decimal] = mapped_column(
         QUANTITY,
         nullable=False,
@@ -802,6 +854,12 @@ class PartReturnDB(Base):
             ["work_orders.id", "work_orders.tenant_id"],
             name="fk_part_returns_work_order_same_tenant",
         ),
+        ForeignKeyConstraint(
+            ["location_id", "tenant_id"],
+            ["stock_locations.id", "stock_locations.tenant_id"],
+            name="fk_part_returns_location_same_tenant",
+        ),
+        UniqueConstraint("id", "tenant_id", name="uq_part_returns_id_tenant"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -830,6 +888,13 @@ class PartReturnDB(Base):
     )
 
     quantity: Mapped[Decimal] = mapped_column(QUANTITY, nullable=False)
+
+    # Where the material was put back.
+    location_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        # Enforced by the composite (location_id, tenant_id) foreign key.
+        nullable=False,
+    )
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -877,6 +942,12 @@ class StockReceiptDB(Base):
             "idempotency_key",
             name="uq_stock_receipts_tenant_idempotency_key",
         ),
+        ForeignKeyConstraint(
+            ["location_id", "tenant_id"],
+            ["stock_locations.id", "stock_locations.tenant_id"],
+            name="fk_stock_receipts_location_same_tenant",
+        ),
+        UniqueConstraint("id", "tenant_id", name="uq_stock_receipts_id_tenant"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -917,6 +988,14 @@ class StockReceiptDB(Base):
         nullable=True,
     )
 
+    # Where the goods were put. Goods received straight onto a work order
+    # pass through this location (in and out in the same transaction).
+    location_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        # Enforced by the composite (location_id, tenant_id) foreign key.
+        nullable=False,
+    )
+
     # From the Idempotency-Key request header; unique per tenant.
     # Goods ordered for a specific repair: received and put straight on
     # this work order (a withdrawal is registered in the same transaction).
@@ -946,10 +1025,6 @@ class ReconciliationDB(Base):
             name="ck_reconciliations_status",
         ),
         CheckConstraint(
-            "expected_quantity >= 0",
-            name="ck_reconciliations_expected_nonnegative",
-        ),
-        CheckConstraint(
             "actual_quantity >= 0",
             name="ck_reconciliations_actual_nonnegative",
         ),
@@ -958,6 +1033,12 @@ class ReconciliationDB(Base):
             ["parts.id", "parts.tenant_id"],
             name="fk_reconciliations_part_same_tenant",
         ),
+        ForeignKeyConstraint(
+            ["location_id", "tenant_id"],
+            ["stock_locations.id", "stock_locations.tenant_id"],
+            name="fk_reconciliations_location_same_tenant",
+        ),
+        UniqueConstraint("id", "tenant_id", name="uq_reconciliations_id_tenant"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -980,6 +1061,15 @@ class ReconciliationDB(Base):
         nullable=False,
     )
 
+    # The counted location.
+    location_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        # Enforced by the composite (location_id, tenant_id) foreign key.
+        nullable=False,
+    )
+
+    # The location's recorded stock when the count was registered; below
+    # zero when more was taken than the system knew of.
     expected_quantity: Mapped[Decimal] = mapped_column(
         QUANTITY,
         nullable=False,
@@ -1022,6 +1112,431 @@ class ReconciliationDB(Base):
         DateTime(timezone=True),
         nullable=True,
     )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+
+class StockLocationDB(Base):
+    """A place where stock is kept: warehouse, zone, shelf, bin or vehicle.
+
+    The tree is warehouse -> zone -> shelf -> bin; a shelf may also sit
+    directly in a warehouse. A vehicle is a technician's van, a location
+    of its own without a parent. The database trigger
+    stock_locations_check_parent enforces the tree (see the migration).
+
+    Locations are archived, never deleted: documents and the ledger point
+    at them. An archived location takes no new stock, and its code can be
+    used again.
+    """
+
+    __tablename__ = "stock_locations"
+
+    __table_args__ = (
+        UniqueConstraint("id", "tenant_id", name="uq_stock_locations_id_tenant"),
+        ForeignKeyConstraint(
+            ["parent_id", "tenant_id"],
+            ["stock_locations.id", "stock_locations.tenant_id"],
+            name="fk_stock_locations_parent_same_tenant",
+        ),
+        CheckConstraint(
+            "kind IN ({})".format(", ".join(f"'{kind}'" for kind in LOCATION_KINDS)),
+            name="ck_stock_locations_kind",
+        ),
+        CheckConstraint(
+            "code <> '' AND code = btrim(code) AND code = upper(code)",
+            name="ck_stock_locations_code_trimmed",
+        ),
+        CheckConstraint(
+            "name <> '' AND name = btrim(name)",
+            name="ck_stock_locations_name_trimmed",
+        ),
+        # Only a vehicle belongs to a technician, and it always does.
+        CheckConstraint(
+            "(kind = 'vehicle') = (technician_id IS NOT NULL)",
+            name="ck_stock_locations_vehicle_technician",
+        ),
+        CheckConstraint(
+            "NOT is_default OR (kind <> 'vehicle' AND archived_at IS NULL)",
+            name="ck_stock_locations_default_kind",
+        ),
+        Index(
+            "uq_stock_locations_tenant_code_active",
+            "tenant_id",
+            "code",
+            unique=True,
+            postgresql_where=text("archived_at IS NULL"),
+        ),
+        Index(
+            "uq_stock_locations_tenant_default",
+            "tenant_id",
+            unique=True,
+            postgresql_where=text("is_default"),
+        ),
+        Index(
+            "uq_stock_locations_tenant_vehicle_technician",
+            "tenant_id",
+            "technician_id",
+            unique=True,
+            postgresql_where=text("technician_id IS NOT NULL AND archived_at IS NULL"),
+        ),
+        Index("ix_stock_locations_parent_id", "parent_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", name="fk_stock_locations_tenant_id_tenants"),
+        nullable=False,
+    )
+
+    parent_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        # Enforced by the composite (parent_id, tenant_id) foreign key.
+        nullable=True,
+    )
+
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)
+
+    # Short code on the label, unique among the tenant's active locations,
+    # e.g. "HL", "A", "14B" or "BIL-3". Stored in upper case.
+    code: Mapped[str] = mapped_column(String(30), nullable=False)
+
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+
+    # The van's technician (vehicles only).
+    technician_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", name="fk_stock_locations_technician_id_users"),
+        nullable=True,
+    )
+
+    # Where stock goes when nothing else is given: exactly one per tenant.
+    is_default: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="false",
+    )
+
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", name="fk_stock_locations_created_by_users"),
+        nullable=True,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    archived_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    archived_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", name="fk_stock_locations_archived_by_users"),
+        nullable=True,
+    )
+
+
+class StockBalanceDB(Base):
+    """Stock of one part at one location.
+
+    Written only by the ledger: the trigger on stock_movements adds every
+    movement to its balance in the same statement, and the trigger
+    stock_balances_guard refuses any other change of the quantity. The
+    quantity may go below zero (more was taken than the system knew of);
+    the balance is then flagged for a count until a count is approved.
+    """
+
+    __tablename__ = "stock_balances"
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["part_id", "tenant_id"],
+            ["parts.id", "parts.tenant_id"],
+            name="fk_stock_balances_part_same_tenant",
+        ),
+        ForeignKeyConstraint(
+            ["location_id", "tenant_id"],
+            ["stock_locations.id", "stock_locations.tenant_id"],
+            name="fk_stock_balances_location_same_tenant",
+        ),
+        Index("ix_stock_balances_location_id", "location_id"),
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", name="fk_stock_balances_tenant_id_tenants"),
+        primary_key=True,
+    )
+
+    part_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+
+    location_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+
+    quantity: Mapped[Decimal] = mapped_column(
+        QUANTITY,
+        nullable=False,
+        default=Decimal("0"),
+        server_default="0",
+    )
+
+    # Set by the ledger when the balance goes below zero, and by the
+    # migration for parts that were flagged; cleared by an approved count.
+    needs_count: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="false",
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=text("now()"),
+    )
+
+    location: Mapped["StockLocationDB"] = relationship(
+        viewonly=True,
+        lazy="selectin",
+        primaryjoin="StockBalanceDB.location_id == StockLocationDB.id",
+        foreign_keys="StockBalanceDB.location_id",
+    )
+
+    @property
+    def location_code(self) -> str:
+        return self.location.code
+
+
+class StockTransferDB(Base):
+    """Stock moved from one location to another, e.g. to a van.
+
+    Recorded as two ledger rows (transfer_out and transfer_in). Never
+    changed or deleted. idempotency_key works as for receipts: a repeated
+    request returns the first transfer instead of moving stock twice.
+    """
+
+    __tablename__ = "stock_transfers"
+
+    __table_args__ = (
+        CheckConstraint("quantity > 0", name="ck_stock_transfers_quantity_positive"),
+        CheckConstraint(
+            "from_location_id <> to_location_id",
+            name="ck_stock_transfers_different_locations",
+        ),
+        ForeignKeyConstraint(
+            ["part_id", "tenant_id"],
+            ["parts.id", "parts.tenant_id"],
+            name="fk_stock_transfers_part_same_tenant",
+        ),
+        ForeignKeyConstraint(
+            ["from_location_id", "tenant_id"],
+            ["stock_locations.id", "stock_locations.tenant_id"],
+            name="fk_stock_transfers_from_location_same_tenant",
+        ),
+        ForeignKeyConstraint(
+            ["to_location_id", "tenant_id"],
+            ["stock_locations.id", "stock_locations.tenant_id"],
+            name="fk_stock_transfers_to_location_same_tenant",
+        ),
+        UniqueConstraint("id", "tenant_id", name="uq_stock_transfers_id_tenant"),
+        UniqueConstraint(
+            "tenant_id",
+            "idempotency_key",
+            name="uq_stock_transfers_tenant_idempotency_key",
+        ),
+        Index("ix_stock_transfers_tenant_id_created_at", "tenant_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", name="fk_stock_transfers_tenant_id_tenants"),
+        nullable=False,
+    )
+
+    part_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+
+    from_location_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+
+    to_location_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+
+    quantity: Mapped[Decimal] = mapped_column(QUANTITY, nullable=False)
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", name="fk_stock_transfers_user_id_users"),
+        nullable=False,
+    )
+
+    idempotency_key: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+
+# The document column each movement kind must point at (opening balances
+# point at none).
+MOVEMENT_DOCUMENTS = {
+    "opening_balance": None,
+    "receipt": "receipt_id",
+    "withdrawal": "withdrawal_id",
+    "return": "return_id",
+    "transfer_out": "transfer_id",
+    "transfer_in": "transfer_id",
+    "count_adjustment": "reconciliation_id",
+}
+
+
+def _movement_document_check() -> str:
+    columns = sorted({column for column in MOVEMENT_DOCUMENTS.values() if column})
+    rules = [
+        f"(kind IN ({', '.join(repr(k) for k, c in MOVEMENT_DOCUMENTS.items() if c == column)}))"
+        f" = ({column} IS NOT NULL)"
+        for column in columns
+    ]
+    return " AND ".join(rules)
+
+
+class StockMovementDB(Base):
+    """The stock ledger: one row per change of a balance, never changed.
+
+    `quantity` is signed: positive in, negative out. The BEFORE INSERT
+    trigger stock_movements_apply adds it to the balance of the part at
+    the location, writes the result to `balance_after`, and refuses an
+    archived location. UPDATE and DELETE are refused by
+    stock_movements_append_only.
+    """
+
+    __tablename__ = "stock_movements"
+
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ({})".format(", ".join(f"'{kind}'" for kind in MOVEMENT_KINDS)),
+            name="ck_stock_movements_kind",
+        ),
+        CheckConstraint(
+            "(kind IN ('opening_balance', 'receipt', 'return', 'transfer_in') AND quantity > 0)"
+            " OR (kind IN ('withdrawal', 'transfer_out') AND quantity < 0)"
+            " OR (kind = 'count_adjustment' AND quantity <> 0)",
+            name="ck_stock_movements_quantity_sign",
+        ),
+        CheckConstraint(
+            _movement_document_check(),
+            name="ck_stock_movements_document",
+        ),
+        CheckConstraint(
+            "user_id IS NOT NULL OR kind = 'opening_balance'",
+            name="ck_stock_movements_user",
+        ),
+        ForeignKeyConstraint(
+            ["part_id", "tenant_id"],
+            ["parts.id", "parts.tenant_id"],
+            name="fk_stock_movements_part_same_tenant",
+        ),
+        ForeignKeyConstraint(
+            ["location_id", "tenant_id"],
+            ["stock_locations.id", "stock_locations.tenant_id"],
+            name="fk_stock_movements_location_same_tenant",
+        ),
+        ForeignKeyConstraint(
+            ["receipt_id", "tenant_id"],
+            ["stock_receipts.id", "stock_receipts.tenant_id"],
+            name="fk_stock_movements_receipt_same_tenant",
+        ),
+        ForeignKeyConstraint(
+            ["withdrawal_id", "tenant_id"],
+            ["part_withdrawals.id", "part_withdrawals.tenant_id"],
+            name="fk_stock_movements_withdrawal_same_tenant",
+        ),
+        ForeignKeyConstraint(
+            ["return_id", "tenant_id"],
+            ["part_returns.id", "part_returns.tenant_id"],
+            name="fk_stock_movements_return_same_tenant",
+        ),
+        ForeignKeyConstraint(
+            ["transfer_id", "tenant_id"],
+            ["stock_transfers.id", "stock_transfers.tenant_id"],
+            name="fk_stock_movements_transfer_same_tenant",
+        ),
+        ForeignKeyConstraint(
+            ["reconciliation_id", "tenant_id"],
+            ["reconciliations.id", "reconciliations.tenant_id"],
+            name="fk_stock_movements_reconciliation_same_tenant",
+        ),
+        Index("ix_stock_movements_part_sequence", "tenant_id", "part_id", "sequence"),
+        Index("ix_stock_movements_location_sequence", "tenant_id", "location_id", "sequence"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+
+    # Ledger order assigned by the database. A transfer writes two rows in
+    # one transaction with the same created_at; sequence never ties, so it
+    # orders the ledger and pages it.
+    sequence: Mapped[int] = mapped_column(
+        BigInteger,
+        Identity(always=True),
+        nullable=False,
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenants.id", name="fk_stock_movements_tenant_id_tenants"),
+        nullable=False,
+    )
+
+    part_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+
+    location_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)
+
+    quantity: Mapped[Decimal] = mapped_column(QUANTITY, nullable=False)
+
+    # The location's balance after this movement, set by the trigger.
+    balance_after: Mapped[Decimal] = mapped_column(
+        QUANTITY,
+        nullable=False,
+        server_default=FetchedValue(),
+    )
+
+    # NULL only for opening balances written by the migration.
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", name="fk_stock_movements_user_id_users"),
+        nullable=True,
+    )
+
+    receipt_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    withdrawal_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    return_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    transfer_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    reconciliation_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
