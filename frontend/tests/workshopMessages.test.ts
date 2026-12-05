@@ -50,9 +50,28 @@ describe("clock, travel and photo messages in Swedish", () => {
       "Klockan på jobbet går redan för någon annan. Den måste pausas först.",
     );
     assert.equal(
-      translateBackendMessage("Travel can be changed until the job is completed. The office can reopen it."),
-      "Restid och resor kan ändras tills jobbet är klart. Kontoret kan öppna jobbet igen.",
+      translateBackendMessage("Travel can be changed until the job is completed. The office adjusts it after that."),
+      "Restid och resor kan ändras tills jobbet är klart. Därefter justerar kontoret dem.",
     );
     assert.equal(translateBackendMessage("Photo not found"), "Fotot hittades inte. Det kan redan vara borttaget.");
+    assert.equal(translateBackendMessage("At most 24 on one row"), "Högst 24 på en rad.");
+  });
+});
+
+describe("invoicing, customer and machine messages in Swedish", () => {
+  it("translates them", () => {
+    assert.equal(
+      translateBackendMessage("Every row needs a price before the work order is invoiced"),
+      "Alla rader måste ha ett pris innan ordern markeras fakturerad. Sätt priset på raderna som saknar det.",
+    );
+    assert.equal(
+      translateBackendMessage("The machine's customer is archived"),
+      "Maskinens kund är arkiverad och kan inte få nya arbetsordrar. Återställ kunden först.",
+    );
+    assert.equal(translateBackendMessage("It is already archived"), "Den är redan arkiverad.");
+    assert.equal(
+      translateBackendMessage("Only the office can change hourly_rate, machine_id"),
+      "Bara kontoret kan ändra tekniker, uppdrag, maskin, timmar och timpris.",
+    );
   });
 });

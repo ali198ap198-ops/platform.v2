@@ -4,8 +4,8 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.workshop import schemas
-from app.workshop.dependencies import WorkshopActor, registry_manager, viewer
+from app.workshop import billing, schemas
+from app.workshop.dependencies import WorkshopActor, invoicer, registry_manager, viewer
 from app.workshop.field_service import field_service
 from app.workshop.registry_service import registry_service
 
@@ -34,6 +34,37 @@ def create_customer(
     return registry_service.create_customer(db, actor.tenant_id, data)
 
 
+@router.patch("/customers/{customer_id}", response_model=schemas.CustomerResponse)
+def update_customer(
+    customer_id: uuid.UUID,
+    data: schemas.CustomerUpdate,
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(registry_manager),
+):
+    """Contact details, the customer's hourly rate, discount on parts and
+    terms. Only the fields sent change; every change is logged."""
+    return registry_service.update_customer(db, actor.tenant_id, customer_id, actor.user_id, data)
+
+
+@router.post("/customers/{customer_id}/archive", response_model=schemas.CustomerResponse)
+def archive_customer(
+    customer_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(registry_manager),
+):
+    """No new machines or work orders for the customer; history stays."""
+    return registry_service.set_customer_archived(db, actor.tenant_id, customer_id, actor.user_id, True)
+
+
+@router.post("/customers/{customer_id}/restore", response_model=schemas.CustomerResponse)
+def restore_customer(
+    customer_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(registry_manager),
+):
+    return registry_service.set_customer_archived(db, actor.tenant_id, customer_id, actor.user_id, False)
+
+
 @router.get("/machines", response_model=list[schemas.MachineResponse])
 def get_machines(
     db: Session = Depends(get_db),
@@ -53,6 +84,56 @@ def create_machine(
     actor: WorkshopActor = Depends(registry_manager),
 ):
     return registry_service.create_machine(db, actor.tenant_id, data)
+
+
+@router.patch("/machines/{machine_id}", response_model=schemas.MachineResponse)
+def update_machine(
+    machine_id: uuid.UUID,
+    data: schemas.MachineUpdate,
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(registry_manager),
+):
+    """MK number, model, registration, year, notes or owner. Only the
+    fields sent change; every change is logged."""
+    return registry_service.update_machine(db, actor.tenant_id, machine_id, actor.user_id, data)
+
+
+@router.post("/machines/{machine_id}/archive", response_model=schemas.MachineResponse)
+def archive_machine(
+    machine_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(registry_manager),
+):
+    """No new work orders for the machine; its history stays."""
+    return registry_service.set_machine_archived(db, actor.tenant_id, machine_id, actor.user_id, True)
+
+
+@router.post("/machines/{machine_id}/restore", response_model=schemas.MachineResponse)
+def restore_machine(
+    machine_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(registry_manager),
+):
+    return registry_service.set_machine_archived(db, actor.tenant_id, machine_id, actor.user_id, False)
+
+
+@router.get("/prices", response_model=schemas.PricesResponse)
+def get_prices(
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(viewer),
+):
+    """The company's prices excluding VAT and its VAT rate."""
+    return billing.company_prices(db, actor.tenant_id)
+
+
+@router.put("/prices", response_model=schemas.PricesResponse)
+def update_prices(
+    data: schemas.PricesUpdate,
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(invoicer),
+):
+    """Set every price at once. Applies to work orders not yet invoiced."""
+    return billing.update_prices(db, actor.tenant_id, actor.user_id, data)
 
 
 @router.get("/machines/{machine_id}/history", response_model=list[schemas.MachineHistoryEntry])

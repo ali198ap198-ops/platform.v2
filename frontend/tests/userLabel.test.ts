@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 
 import {
   buildUserDirectory,
+  byUserLabel,
   creatorLabel,
   UNKNOWN_CREATOR_LABEL,
   userLabel,
@@ -57,5 +58,13 @@ describe("creatorLabel", () => {
     const label = creatorLabel("0aaa5c19-1838-4f4c-a23b-50b0724e1887", me, directory);
     assert.equal(label, "Okänd användare");
     assert.ok(!label.includes("0aaa5c19"));
+  });
+});
+
+describe("byUserLabel", () => {
+  it("reads after \"av\": dig, the email, or an unknown user", () => {
+    assert.equal(byUserLabel("me", me, directory), "dig");
+    assert.equal(byUserLabel("tech", me, directory), "demo-technician@example.com");
+    assert.equal(byUserLabel("gone", me, directory), "okänd användare");
   });
 });

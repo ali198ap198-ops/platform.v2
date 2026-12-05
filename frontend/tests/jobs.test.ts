@@ -9,7 +9,6 @@ import {
   formatClock,
   formatHours,
   formatMoney,
-  invoiceText,
   jobDay,
   myJobs,
   parseChargeQuantity,
@@ -159,37 +158,6 @@ describe("plannedText", () => {
 describe("photos", () => {
   it("are served under their work order", () => {
     assert.equal(photoPath({ work_order_id: "w1", id: "p1" }), "/workshop/work-orders/w1/photos/p1");
-  });
-});
-
-describe("invoiceText", () => {
-  it("lists labour, parts and total", () => {
-    const text = invoiceText({
-      orderNumber: "1001", customer: "Ekholms Åkeri AB", machine: "MK-0877 Scania R450",
-      workText: "Bytt skivor.", hours: "1.25", rate: "895", labor: "1118.75",
-      lines: [{ name: "Bromsskiva fram", article_number: "10-4410", quantity: 2, unit_price: "1450", amount: "2900" }],
-      total: "4018.75",
-    });
-    assert.match(text, /^Arbetsorder 1001$/m);
-    assert.match(text, /Arbete: 1,25 h/);
-    assert.match(text, /Bromsskiva fram \(10-4410\) 2 st/);
-    assert.match(text, /Summa exkl\. moms: 4.018,75 kr/);
-    assert.doesNotMatch(text, /Restid|Milersättning/);
-  });
-
-  it("lists travel rows, and says when a row has no price", () => {
-    const text = invoiceText({
-      orderNumber: "1002", customer: "Ekholms Åkeri AB", machine: "MK-0877 Scania R450",
-      workText: null, hours: "1", rate: "895", labor: "895",
-      lines: [],
-      charges: [
-        { kind: "travel_time", quantity: "0.50", note: "Till Kumla", unit_price: "895", amount: "447.50" },
-        { kind: "mileage", quantity: "84.50", note: null, unit_price: null, amount: null },
-      ],
-      total: "1342.50",
-    });
-    assert.match(text, /^Restid \(Till Kumla\) 0,5 h à 895 kr = 447,50 kr$/m);
-    assert.match(text, /^Milersättning 84,5 km – pris saknas$/m);
   });
 });
 

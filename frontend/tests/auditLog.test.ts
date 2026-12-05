@@ -65,6 +65,69 @@ describe("describeEntry", () => {
     );
   });
 
+  it("describes every adjustment of an invoice basis", () => {
+    assert.equal(
+      describeEntry(entry("work_order.rate_adjusted", { order_number: "1001", from: null, to: "950.00" })),
+      "Ändrade timpriset på order 1001 från kundens eller företagets till 950,00 kr",
+    );
+    assert.equal(
+      describeEntry(
+        entry("work_order.charge_adjusted", {
+          order_number: "1001",
+          kind: "travel_time",
+          changes: { quantity: { from: "1.50", to: "1.00" }, unit_price: { from: null, to: "650.00" } },
+        }),
+      ),
+      "Justerade restid på order 1001: antal från 1,5 till 1, pris från inget till 650,00 kr",
+    );
+    assert.equal(
+      describeEntry(
+        entry("work_order.price_adjusted", { order_number: "1001", article_number: "20-1001", from: "450.00", to: "400.00", own_price: true }),
+      ),
+      "Ändrade priset på 20-1001 på order 1001 från 450,00 kr till 400,00 kr",
+    );
+    assert.equal(
+      describeEntry(
+        entry("work_order.price_adjusted", { order_number: "1001", article_number: "20-1001", from: "400.00", to: "450.00", own_price: false }),
+      ),
+      "Ändrade priset på 20-1001 på order 1001 från 400,00 kr till 450,00 kr (listpriset)",
+    );
+    assert.equal(
+      describeEntry(entry("work_order.text_adjusted", { order_number: "1001", from: "a", to: "b" })),
+      "Ändrade texten till kunden på order 1001",
+    );
+    assert.equal(
+      describeEntry(entry("work_order.invoiced", { order_number: "1001", billed_hours: "1.25", total_amount: "5030.63" })),
+      "Markerade order 1001 som fakturerad (1,25 h, 5030,63 kr inkl. moms)",
+    );
+  });
+
+  it("describes changed prices, customers and machines", () => {
+    assert.equal(
+      describeEntry(
+        entry("prices.changed", {
+          changes: { hourly_rate: { from: "895.00", to: "950.00" }, callout_fee: { from: null, to: "450.00" } },
+        }),
+      ),
+      "Ändrade företagets priser: timpris från 895,00 kr till 950,00 kr, framkörning från inget till 450,00 kr",
+    );
+    assert.equal(
+      describeEntry(
+        entry("customer.updated", {
+          name: "Åkeri AB",
+          changes: { parts_discount_percent: { from: "0.00", to: "10.00" }, terms: { from: null, to: "30 dagar netto" } },
+        }),
+      ),
+      'Ändrade kunden Åkeri AB: rabatt på artiklar från 0 % till 10 %, villkor från inget till "30 dagar netto"',
+    );
+    assert.equal(
+      describeEntry(entry("machine.updated", { machine_number: "MK-0877", changes: { customer_id: { from: "a", to: "b" } } })),
+      "Ändrade maskinen MK-0877: bytte ägare",
+    );
+    assert.equal(describeEntry(entry("customer.archived", { name: "Åkeri AB" })), "Arkiverade kunden Åkeri AB");
+    assert.equal(describeEntry(entry("machine.restored", { machine_number: "MK-0877" })), "Återställde maskinen MK-0877");
+  });
+
   it("shows the sign of a count difference", () => {
     assert.match(
       describeEntry(entry("reconciliation.approved", { counted: 9, expected: 7, difference: 2 })),

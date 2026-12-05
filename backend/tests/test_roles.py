@@ -278,6 +278,52 @@ CASES = {
         set(TENANT_ROLES),
         lambda s: ("get", f"/workshop/work-orders/{s['new_order']()['id']}/photos/{uuid.uuid4()}", None),
     ),
+    "edit a customer": (
+        {ADMIN, OFFICE},
+        lambda s: ("patch", f"/workshop/customers/{s['customer']['id']}", {"phone": "070-174 06 99"}),
+    ),
+    "archive a customer": (
+        {ADMIN, OFFICE},
+        lambda s: ("post", f"/workshop/customers/{s['customer']['id']}/archive", None),
+    ),
+    "restore a customer": (
+        {ADMIN, OFFICE},
+        lambda s: ("post", f"/workshop/customers/{s['customer']['id']}/restore", None),
+    ),
+    "edit a machine": (
+        {ADMIN, OFFICE},
+        lambda s: ("patch", f"/workshop/machines/{s['machine']['id']}", {"registration_number": "ABC 123"}),
+    ),
+    "archive a machine": (
+        {ADMIN, OFFICE},
+        lambda s: ("post", f"/workshop/machines/{s['machine']['id']}/archive", None),
+    ),
+    "restore a machine": (
+        {ADMIN, OFFICE},
+        lambda s: ("post", f"/workshop/machines/{s['machine']['id']}/restore", None),
+    ),
+    "view prices": (
+        set(TENANT_ROLES),
+        lambda s: ("get", "/workshop/prices", None),
+    ),
+    "set prices": (
+        {ADMIN, OFFICE},
+        lambda s: ("put", "/workshop/prices", {"hourly_rate": "950", "vat_percent": "25"}),
+    ),
+    "set an order's hourly rate": (
+        {ADMIN, OFFICE},
+        lambda s: ("patch", f"/workshop/work-orders/{s['new_order']()['id']}", {"hourly_rate": "800"}),
+    ),
+    "adjust a travel row": (
+        {ADMIN, OFFICE},
+        lambda s: ("patch", f"/workshop/work-orders/{s['new_order']()['id']}/charges/{uuid.uuid4()}",
+                   {"quantity": 2}),
+    ),
+    "set a part's price on an order": (
+        {ADMIN, OFFICE},
+        lambda s: ("put", f"/workshop/work-orders/{s['new_order']()['id']}/parts/{s['part']['id']}/price",
+                   {"unit_price": "100"}),
+    ),
     "machine history": (
         set(TENANT_ROLES),
         lambda s: ("get", f"/workshop/machines/{s['machine']['id']}/history", None),

@@ -3,8 +3,9 @@ photos, and the machine's history.
 
 Technicians add them to their own jobs and to unassigned ones, like the
 work text; the office (MANAGE_WORK_ORDERS) to any job. Nothing is added
-to an invoiced job, and travel is changed only until the job is
-completed: to change it after that, the office reopens the job.
+to an invoiced job. Technicians change travel until the job is completed;
+the office also while it waits for invoicing, and only the office changes
+a row's quantity or price (every such change is in the audit log).
 """
 
 import uuid
@@ -19,7 +20,8 @@ from sqlalchemy.orm import Session
 
 from app.audit.service import AuditAction, record
 from app.core.config import settings
-from app.workshop import part_images
+from app.workshop import billing, part_images
+from app.workshop.schemas import CHARGE_LIMITS, CHARGE_STEP_TEXT, CHARGE_STEPS
 from app.workshop.common import (
     CLOSED_STATUSES,
     check_may_work_on,
@@ -44,7 +46,7 @@ from app.workshop.models import (
 PHOTO_MAX_SIDE = 2048
 PHOTO_CONTENT_TYPE = part_images.CONTENT_TYPE
 
-JOB_CLOSED_FOR_CHARGES = "Travel can be changed until the job is completed. The office can reopen it."
+JOB_CLOSED_FOR_CHARGES = "Travel can be changed until the job is completed. The office adjusts it after that."
 JOB_INVOICED = "The work order is already invoiced"
 NOT_YOURS = "Only the one who added it, or the office, can remove it"
 
@@ -53,30 +55,16 @@ def photo_dir(tenant_id: uuid.UUID) -> Path:
     return settings.STORAGE_DIR / "work-order-photos" / str(tenant_id)
 
 
-def unit_price(kind: str) -> Decimal | None:
-    """The configured price of one hour, call-out or kilometre."""
-    if kind == "travel_time":
-        rate = settings.WORKSHOP_TRAVEL_RATE
-        return Decimal(str(rate if rate is not None else settings.WORKSHOP_HOURLY_RATE))
-    rate = settings.WORKSHOP_CALLOUT_FEE if kind == "callout" else settings.WORKSHOP_MILEAGE_RATE
-    return None if rate is None else Decimal(str(rate))
+def _closed_for_charges(work_order: WorkOrderDB, role: str) -> bool:
+    """Technicians stop at completion; the office at invoicing."""
+    return work_order.status == "invoiced" or (work_order.status in CLOSED_STATUSES and not is_office(role))
 
 
-def charge_rows(charges: list[WorkOrderChargeDB]) -> list[dict]:
-    rows = []
-    for charge in charges:
-        price = unit_price(charge.kind)
-        rows.append({
-            "id": charge.id,
-            "kind": charge.kind,
-            "quantity": charge.quantity,
-            "note": charge.note,
-            "user_id": charge.user_id,
-            "created_at": charge.created_at,
-            "unit_price": price,
-            "amount": None if price is None else (price * charge.quantity).quantize(Decimal("0.01")),
-        })
-    return rows
+def _priced(db: Session, tenant_id: uuid.UUID, work_order: WorkOrderDB, charge: WorkOrderChargeDB) -> dict:
+    _, customer = billing.machine_and_customer(db, tenant_id, work_order)
+    prices = billing.company_prices(db, tenant_id)
+    rate, _ = billing.order_rate(work_order, customer, prices)
+    return billing.charge_rows([charge], prices, rate)[0]
 
 
 def charges_of(db: Session, tenant_id: uuid.UUID, work_order_id: uuid.UUID) -> list[WorkOrderChargeDB]:
@@ -167,6 +155,24 @@ def machine_history(db: Session, tenant_id: uuid.UUID, machine_id: uuid.UUID,
     return history
 
 
+def _charge(db: Session, tenant_id: uuid.UUID, work_order: WorkOrderDB,
+            charge_id: uuid.UUID) -> WorkOrderChargeDB:
+    charge = db.scalar(
+        select(WorkOrderChargeDB).where(
+            WorkOrderChargeDB.id == charge_id,
+            WorkOrderChargeDB.tenant_id == tenant_id,
+            WorkOrderChargeDB.work_order_id == work_order.id,
+        ).with_for_update()
+    )
+    if charge is None:
+        raise not_found("Charge")
+    return charge
+
+
+def _text(value: Decimal | None) -> str | None:
+    return None if value is None else f"{value:.2f}"
+
+
 class FieldService:
 
     @staticmethod
@@ -175,7 +181,7 @@ class FieldService:
         try:
             work_order = get_work_order(db, tenant_id, work_order_id, lock=True)
             check_may_work_on(work_order, user_id, role)
-            if work_order.status in CLOSED_STATUSES:
+            if _closed_for_charges(work_order, role):
                 raise conflict(JOB_CLOSED_FOR_CHARGES)
             charge = WorkOrderChargeDB(
                 tenant_id=tenant_id, work_order_id=work_order.id, kind=data.kind,
@@ -184,7 +190,7 @@ class FieldService:
             db.add(charge)
             commit(db)
             db.refresh(charge)
-            return charge_rows([charge])[0]
+            return _priced(db, tenant_id, work_order, charge)
         except Exception:
             db.rollback()
             raise
@@ -194,18 +200,10 @@ class FieldService:
                       charge_id: uuid.UUID, user_id: uuid.UUID, role: str) -> None:
         try:
             work_order = get_work_order(db, tenant_id, work_order_id, lock=True)
-            charge = db.scalar(
-                select(WorkOrderChargeDB).where(
-                    WorkOrderChargeDB.id == charge_id,
-                    WorkOrderChargeDB.tenant_id == tenant_id,
-                    WorkOrderChargeDB.work_order_id == work_order.id,
-                )
-            )
-            if charge is None:
-                raise not_found("Charge")
+            charge = _charge(db, tenant_id, work_order, charge_id)
             if charge.user_id != user_id and not is_office(role):
                 raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=NOT_YOURS)
-            if work_order.status in CLOSED_STATUSES:
+            if _closed_for_charges(work_order, role):
                 raise conflict(JOB_CLOSED_FOR_CHARGES)
             record(
                 db, AuditAction.WORK_ORDER_CHARGE_REMOVED, tenant_id=tenant_id, actor_id=user_id,
@@ -217,6 +215,47 @@ class FieldService:
             )
             db.delete(charge)
             commit(db)
+        except Exception:
+            db.rollback()
+            raise
+
+    @staticmethod
+    def adjust_charge(db: Session, tenant_id: uuid.UUID, work_order_id: uuid.UUID,
+                      charge_id: uuid.UUID, user_id: uuid.UUID, data) -> dict:
+        """The office corrects a travel row: quantity, note or price (None
+        for the company's price). Logged with what it was."""
+        try:
+            work_order = get_work_order(db, tenant_id, work_order_id, lock=True)
+            charge = _charge(db, tenant_id, work_order, charge_id)
+            if work_order.status == "invoiced":
+                raise conflict(JOB_INVOICED)
+            fields = data.model_fields_set
+            before = {"quantity": _text(charge.quantity), "unit_price": _text(charge.unit_price),
+                      "note": charge.note}
+            if "quantity" in fields:
+                if data.quantity is None:
+                    raise HTTPException(status_code=422, detail="quantity cannot be empty")
+                if data.quantity > CHARGE_LIMITS[charge.kind]:
+                    raise HTTPException(status_code=422, detail=f"At most {CHARGE_LIMITS[charge.kind]} on one row")
+                if data.quantity % CHARGE_STEPS[charge.kind]:
+                    raise HTTPException(status_code=422, detail=CHARGE_STEP_TEXT[charge.kind])
+                charge.quantity = data.quantity
+            if "unit_price" in fields:
+                charge.unit_price = data.unit_price
+            if "note" in fields:
+                charge.note = data.note
+            after = {"quantity": _text(charge.quantity), "unit_price": _text(charge.unit_price),
+                     "note": charge.note}
+            changes = {key: {"from": before[key], "to": after[key]} for key in before if before[key] != after[key]}
+            if changes:
+                record(
+                    db, AuditAction.WORK_ORDER_CHARGE_ADJUSTED, tenant_id=tenant_id, actor_id=user_id,
+                    entity_type="work_order", entity_id=work_order.id,
+                    details={"order_number": work_order.order_number, "kind": charge.kind, "changes": changes},
+                )
+            commit(db)
+            db.refresh(charge)
+            return _priced(db, tenant_id, work_order, charge)
         except Exception:
             db.rollback()
             raise

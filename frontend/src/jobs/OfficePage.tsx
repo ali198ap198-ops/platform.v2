@@ -4,6 +4,9 @@ import { workshopErrorMessage } from "../workshop/messages";
 import type { ApiRequest, StockLocation, WorkshopUser } from "../workshop/types";
 import { can } from "../roles";
 import JobView from "./JobView";
+import PricesPanel from "./PricesPanel";
+import RegistryPanel from "./RegistryPanel";
+import { activeMachines } from "./registryLogic";
 import { PRIORITIES, PRIORITY_LABELS, STATUS_LABELS, formatHours, officeGroups, plannedText } from "./jobLogic";
 import { todayIso } from "../workshop/lots";
 import type { Customer, Job, Machine, Person, Priority, StockPart } from "./types";
@@ -13,7 +16,7 @@ type Props = {
   currentUser: WorkshopUser;
 };
 
-type View = "orders" | "new" | "registry";
+type View = "orders" | "new" | "registry" | "prices";
 
 type OfficeData = {
   jobs: Job[];
@@ -51,6 +54,7 @@ async function fetchOfficeData(apiRequest: ApiRequest): Promise<OfficeData> {
 function OfficePage({ apiRequest, currentUser }: Props) {
   const plansJobs = can(currentUser.role, "manage_work_orders");
   const managesRegistry = can(currentUser.role, "manage_registry");
+  const setsPrices = can(currentUser.role, "invoice");
   const [data, setData] = useState<OfficeData>(NO_DATA);
   const { jobs, machines, customers, parts, technicians, locations } = data;
   const [loading, setLoading] = useState(true);
@@ -110,6 +114,8 @@ function OfficePage({ apiRequest, currentUser }: Props) {
         locations={locations}
         backLabel="Arbetsordrar"
         technicians={plansJobs ? technicians : undefined}
+        machines={plansJobs ? machines : undefined}
+        customers={customers}
         onBack={() => {
           setSelected(null);
           void reload();
@@ -200,6 +206,9 @@ function OfficePage({ apiRequest, currentUser }: Props) {
         <button type="button" role="tab" aria-selected={view === "registry"} onClick={() => setView("registry")}>
           Kunder och maskiner
         </button>
+        <button type="button" role="tab" aria-selected={view === "prices"} onClick={() => setView("prices")}>
+          Priser
+        </button>
       </div>
 
       {(error || notice) && (
@@ -234,7 +243,7 @@ function OfficePage({ apiRequest, currentUser }: Props) {
           key={newJobMachine}
           initialMachine={newJobMachine}
           apiRequest={apiRequest}
-          machines={machines}
+          machines={activeMachines(machines, customers, null)}
           customerById={customerById}
           technicians={technicians}
           onCreated={async (job) => {
@@ -244,10 +253,13 @@ function OfficePage({ apiRequest, currentUser }: Props) {
             setNotice(`Arbetsorder ${job.order_number} är skapad.`);
           }}
         />
+      ) : view === "prices" ? (
+        <PricesPanel apiRequest={apiRequest} currentUser={currentUser} canEdit={setsPrices} />
       ) : (
-        <Registry
+        <RegistryPanel
           apiRequest={apiRequest}
           canEdit={managesRegistry}
+          canPlan={plansJobs}
           customers={customers}
           machines={machines}
           onChanged={() => void reload()}
@@ -271,6 +283,7 @@ function NewJobForm({
 }: {
   initialMachine: string;
   apiRequest: ApiRequest;
+  // Machines that can get a new order, sorted.
   machines: Machine[];
   customerById: Map<string, Customer>;
   technicians: Person[];
@@ -284,7 +297,6 @@ function NewJobForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  const sorted = [...machines].sort((a, b) => a.machine_number.localeCompare(b.machine_number, "sv"));
   const customer = machineId ? customerById.get(machines.find((m) => m.id === machineId)?.customer_id ?? "") : undefined;
 
   async function submit(event: FormEvent) {
@@ -318,7 +330,7 @@ function NewJobForm({
         <span>Maskin</span>
         <select value={machineId} onChange={(event) => setMachineId(event.target.value)}>
           <option value="">Ingen maskin</option>
-          {sorted.map((machine) => (
+          {machines.map((machine) => (
             <option key={machine.id} value={machine.id}>
               {machine.machine_number} · {machine.model} · {customerById.get(machine.customer_id)?.name ?? ""}
             </option>
@@ -373,192 +385,6 @@ function NewJobForm({
         Skapa arbetsorder
       </button>
     </form>
-  );
-}
-
-function Registry({
-  apiRequest,
-  canEdit,
-  customers,
-  machines,
-  onChanged,
-  onNewJob,
-}: {
-  apiRequest: ApiRequest;
-  canEdit: boolean;
-  customers: Customer[];
-  machines: Machine[];
-  onChanged: () => void;
-  onNewJob: (machineId: string) => void;
-}) {
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [customer, setCustomer] = useState({ name: "", phone: "", address: "" });
-  const [machine, setMachine] = useState({
-    machine_number: "",
-    model: "",
-    registration_number: "",
-    year: "",
-    customer_id: "",
-  });
-
-  async function post(path: string, body: unknown, done: () => void) {
-    setBusy(true);
-    setError("");
-    try {
-      await apiRequest(path, { method: "POST", body: JSON.stringify(body) });
-      done();
-      onChanged();
-    } catch (err) {
-      setError(workshopErrorMessage(err, "Kunde inte spara."));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const sortedCustomers = [...customers].sort((a, b) => a.name.localeCompare(b.name, "sv"));
-
-  return (
-    <>
-      {error && <p className="job-error">{error}</p>}
-      <ul className="registry">
-        {sortedCustomers.map((c) => (
-          <li key={c.id} className="job-card">
-            <strong>{c.name}</strong>
-            <span className="job-muted">{[c.phone, c.address].filter(Boolean).join(" · ") || "Inga kontaktuppgifter"}</span>
-            <ul className="machine-list">
-              {machines
-                .filter((m) => m.customer_id === c.id)
-                .map((m) => (
-                  <li key={m.id}>
-                    <span>
-                      <strong>{m.machine_number}</strong> {m.model}
-                      <span className="job-muted">
-                        {" "}
-                        {[m.year, m.registration_number].filter(Boolean).join(" · ")}
-                      </span>
-                    </span>
-                    {canEdit && (
-                      <button type="button" className="button ghost" onClick={() => onNewJob(m.id)}>
-                        <Plus size={16} /> Arbetsorder
-                      </button>
-                    )}
-                  </li>
-                ))}
-            </ul>
-          </li>
-        ))}
-        {sortedCustomers.length === 0 && <li className="job-empty">Inga kunder ännu.</li>}
-      </ul>
-
-      {canEdit && (
-        <div className="form-grid">
-          <form
-            className="job-card job-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void post(
-                "/workshop/customers",
-                {
-                  name: customer.name.trim(),
-                  phone: customer.phone.trim() || null,
-                  address: customer.address.trim() || null,
-                },
-                () => setCustomer({ name: "", phone: "", address: "" }),
-              );
-            }}
-          >
-            <h2>Ny kund</h2>
-            <label className="job-field">
-              <span>Namn</span>
-              <input required value={customer.name} onChange={(e) => setCustomer({ ...customer, name: e.target.value })} />
-            </label>
-            <label className="job-field">
-              <span>Telefon</span>
-              <input type="tel" value={customer.phone} onChange={(e) => setCustomer({ ...customer, phone: e.target.value })} />
-            </label>
-            <label className="job-field">
-              <span>Adress</span>
-              <input value={customer.address} onChange={(e) => setCustomer({ ...customer, address: e.target.value })} />
-            </label>
-            <button type="submit" className="button primary" disabled={busy}>
-              Spara kund
-            </button>
-          </form>
-
-          <form
-            className="job-card job-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void post(
-                "/workshop/machines",
-                {
-                  machine_number: machine.machine_number.trim(),
-                  model: machine.model.trim(),
-                  registration_number: machine.registration_number.trim() || null,
-                  year: machine.year ? Number(machine.year) : null,
-                  customer_id: machine.customer_id,
-                },
-                () => setMachine({ machine_number: "", model: "", registration_number: "", year: "", customer_id: "" }),
-              );
-            }}
-          >
-            <h2>Nytt maskinkort</h2>
-            <label className="job-field">
-              <span>Ägare</span>
-              <select
-                required
-                value={machine.customer_id}
-                onChange={(e) => setMachine({ ...machine, customer_id: e.target.value })}
-              >
-                <option value="">Välj kund</option>
-                {sortedCustomers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="job-field">
-              <span>MK-nummer</span>
-              <input
-                required
-                value={machine.machine_number}
-                onChange={(e) => setMachine({ ...machine, machine_number: e.target.value })}
-                placeholder="MK-1234"
-              />
-            </label>
-            <label className="job-field">
-              <span>Modell</span>
-              <input required value={machine.model} onChange={(e) => setMachine({ ...machine, model: e.target.value })} />
-            </label>
-            <div className="job-row">
-              <label className="job-field">
-                <span>Reg.nr</span>
-                <input
-                  value={machine.registration_number}
-                  onChange={(e) => setMachine({ ...machine, registration_number: e.target.value })}
-                />
-              </label>
-              <label className="job-field">
-                <span>Årsmodell</span>
-                <input
-                  type="number"
-                  inputMode="numeric"
-                  min="1900"
-                  max="2100"
-                  value={machine.year}
-                  onChange={(e) => setMachine({ ...machine, year: e.target.value })}
-                />
-              </label>
-            </div>
-            <button type="submit" className="button primary" disabled={busy}>
-              Spara maskinkort
-            </button>
-          </form>
-        </div>
-      )}
-    </>
   );
 }
 
