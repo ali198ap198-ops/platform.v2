@@ -33,6 +33,7 @@ CONTENT_TYPE = "image/webp"
 
 NOT_AN_IMAGE = "The file is not a JPEG, PNG or WebP image"
 IMAGE_TOO_LARGE = "The image is larger than 15 MB"
+TOO_MANY_PIXELS = "The image has more than 50 megapixels"
 
 
 def image_dir(tenant_id: uuid.UUID) -> Path:
@@ -62,13 +63,14 @@ def process_image(data: bytes) -> bytes:
                     raise _refuse(NOT_AN_IMAGE)
                 width, height = image.size
                 if width * height > MAX_PIXELS:
-                    raise _refuse(NOT_AN_IMAGE)
+                    raise _refuse(TOO_MANY_PIXELS)
                 image.load()
                 upright = ImageOps.exif_transpose(image)
     except HTTPException:
         raise
-    except (UnidentifiedImageError, Image.DecompressionBombError,
-            Image.DecompressionBombWarning, OSError, ValueError, SyntaxError) as error:
+    except (Image.DecompressionBombError, Image.DecompressionBombWarning) as error:
+        raise _refuse(TOO_MANY_PIXELS) from error
+    except (UnidentifiedImageError, OSError, ValueError, SyntaxError) as error:
         raise _refuse(NOT_AN_IMAGE) from error
 
     upright.thumbnail((MAX_SIDE, MAX_SIDE))

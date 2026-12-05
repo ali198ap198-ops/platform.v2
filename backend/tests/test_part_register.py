@@ -546,6 +546,8 @@ def test_huge_dimensions_are_refused_before_decoding(client, shop, storage, monk
     part = new_part(client, shop)
     response = upload(client, shop, part, image_bytes(size=(20, 20)))
     assert response.status_code == 422
+    assert response.json()["detail"] == "The image has more than 50 megapixels"
+    assert stored_files(storage) == []
 
 
 def test_images_follow_tenant_and_role(client, shop, storage):

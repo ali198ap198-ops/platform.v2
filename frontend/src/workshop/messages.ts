@@ -71,6 +71,8 @@ const BACKEND_MESSAGES: Record<string, string> = {
   "The file is not a JPEG, PNG or WebP image":
     "Filen är inte en bild i formatet JPEG, PNG eller WebP.",
   "The image is larger than 15 MB": "Bilden är större än 15 MB. Välj en mindre bild.",
+  "The image has more than 50 megapixels":
+    "Bilden har för hög upplösning (mer än 50 megapixlar). Välj en mindre bild.",
 };
 
 // 422 from the backend's article number rule
