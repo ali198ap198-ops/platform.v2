@@ -103,6 +103,10 @@ def check_quantity(part: PartDB, quantity: Decimal) -> None:
         )
 
 
+def _codes_key(tenant_id: uuid.UUID) -> str:
+    return f"part-codes:{tenant_id}"
+
+
 def claim_code(db: Session, tenant_id: uuid.UUID, normalized: str) -> None:
     """Hold the tenant's code `normalized` until the transaction ends.
 
@@ -111,9 +115,20 @@ def claim_code(db: Session, tenant_id: uuid.UUID, normalized: str) -> None:
     covers both; every operation that gives a part a code takes this lock
     first, then checks both tables. It is taken before any row lock and
     at most one per transaction, so it cannot be part of a lock cycle.
+    The tenant's shared code lock comes first, so that claim_all_codes
+    waits for it.
     """
+    db.execute(select(func.pg_advisory_xact_lock_shared(func.hashtextextended(_codes_key(tenant_id), 0))))
     key = f"part-code:{tenant_id}:{normalized}"
     db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
+
+
+def claim_all_codes(db: Session, tenant_id: uuid.UUID) -> None:
+    """Hold every code of the tenant until the transaction ends: no other
+    transaction can give a part a number, alias or barcode meanwhile. For
+    an import that creates many parts in one transaction, in place of one
+    claim_code per number. Taken before any row lock, like claim_code."""
+    db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(_codes_key(tenant_id), 0))))
 
 
 def lock_stock_counts(db: Session, tenant_id: uuid.UUID) -> None:

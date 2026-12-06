@@ -38,6 +38,8 @@ export type Job = {
 export type Customer = {
   id: string;
   name: string;
+  // The customer's number in Pyramid; how imports and exports find it.
+  customer_number: string | null;
   phone: string | null;
   address: string | null;
   email: string | null;

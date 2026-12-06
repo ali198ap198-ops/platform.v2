@@ -291,6 +291,8 @@ class WorkOrderPhotoResponse(BaseModel):
 
 class CustomerCreate(BaseModel):
     name: str = Field(min_length=1, max_length=255)
+    # The customer's number in the ERP (Pyramid); unique in the company.
+    customer_number: str | None = Field(default=None, max_length=50)
     phone: str | None = Field(default=None, max_length=50)
     address: str | None = Field(default=None, max_length=255)
     email: EmailStr | None = None
@@ -305,6 +307,7 @@ class CustomerUpdate(BaseModel):
     """Only the fields sent are changed."""
 
     name: str | None = Field(default=None, min_length=1, max_length=255)
+    customer_number: str | None = Field(default=None, max_length=50)
     phone: str | None = Field(default=None, max_length=50)
     address: str | None = Field(default=None, max_length=255)
     email: EmailStr | None = None
@@ -319,6 +322,7 @@ class CustomerResponse(BaseModel):
 
     id: uuid.UUID
     name: str
+    customer_number: str | None = None
     phone: str | None
     address: str | None
     email: str | None = None

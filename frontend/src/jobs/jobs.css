@@ -1184,3 +1184,114 @@
 .prices small {
   font-weight: 400;
 }
+
+/* Pyramid: files in and out */
+
+.erp {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.link-button {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: var(--job-accent);
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.erp-list,
+.erp-runs,
+.erp-problems,
+.erp-changes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.erp-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--job-line);
+  font-size: 14px;
+}
+
+.erp-list li.warn {
+  color: #b45309;
+}
+
+.erp-runs {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.erp-runs > li {
+  background: white;
+  border: 1px solid var(--job-line);
+  border-left: 4px solid var(--job-green);
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+
+.erp-runs > li.failed {
+  border-left-color: #b91c1c;
+}
+
+.erp-result {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid #bbf7d0;
+  background: #f0fdf4;
+}
+
+.erp-result.failed {
+  border-color: #fecaca;
+  background: #fef2f2;
+}
+
+.erp-problems li,
+.erp-changes li {
+  padding: 4px 0;
+  font-size: 14px;
+  border-top: 1px solid var(--job-line);
+}
+
+.erp-problems li {
+  color: #b91c1c;
+}
+
+.erp-problem {
+  color: #b91c1c;
+  font-size: 14px;
+}
+
+.erp-mapping {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 14px 14px;
+  border: 1px solid var(--job-line);
+  border-radius: 12px;
+}
+
+.erp-mapping legend {
+  padding: 0 6px;
+  font-weight: 700;
+  color: #334155;
+}
+
+@media (min-width: 760px) {
+  .erp-mapping {
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  }
+}

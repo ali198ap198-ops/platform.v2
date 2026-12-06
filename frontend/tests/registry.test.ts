@@ -18,6 +18,7 @@ function customer(overrides: Partial<Customer>): Customer {
   return {
     id: "c1",
     name: "Åkeri AB",
+    customer_number: null,
     phone: null,
     address: null,
     email: null,
@@ -48,13 +49,20 @@ function machine(overrides: Partial<Machine>): Machine {
 
 describe("customers", () => {
   it("round-trips a customer through the form", () => {
-    const stored = customer({ phone: "070-174 06 01", hourly_rate: "750.00", parts_discount_percent: "10.00", terms: "30 dagar" });
+    const stored = customer({
+      customer_number: "K100",
+      phone: "070-174 06 01",
+      hourly_rate: "750.00",
+      parts_discount_percent: "10.00",
+      terms: "30 dagar",
+    });
     const form = customerForm(stored);
     assert.equal(form.hourly_rate, "750");
     assert.equal(form.parts_discount_percent, "10");
     assert.deepEqual(customerPayload(form), {
       body: {
         name: "Åkeri AB",
+        customer_number: "K100",
         phone: "070-174 06 01",
         address: null,
         email: null,

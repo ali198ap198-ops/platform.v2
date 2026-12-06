@@ -6,6 +6,7 @@ from decimal import Decimal
 
 from sqlalchemy import (
     BigInteger,
+    LargeBinary,
     Computed,
     Date,
     DateTime,
@@ -22,7 +23,7 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.schema import FetchedValue
 
@@ -416,6 +417,18 @@ class CustomerDB(Base):
             "parts_discount_percent >= 0 AND parts_discount_percent <= 100",
             name="ck_customers_parts_discount_percent",
         ),
+        CheckConstraint(
+            "customer_number IS NULL OR (customer_number = btrim(customer_number) AND customer_number <> '')",
+            name="ck_customers_customer_number",
+        ),
+        # One customer per number and company, without regard to case.
+        Index(
+            "uq_customers_tenant_customer_number",
+            "tenant_id",
+            "customer_number_key",
+            unique=True,
+            postgresql_where=text("customer_number IS NOT NULL"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -441,6 +454,15 @@ class CustomerDB(Base):
 
     # Organisationsnummer, for the invoice.
     org_number: Mapped[str | None] = mapped_column(String(20), nullable=True)
+
+    # The customer's number in the ERP (Pyramid): how imports find the
+    # customer and how exported invoice bases name it.
+    customer_number: Mapped[str | None] = mapped_column(String(50), nullable=True)
+
+    # Computed by the database, for the case-insensitive unique index.
+    customer_number_key: Mapped[str | None] = mapped_column(
+        String(50), Computed("upper(btrim(customer_number))", persisted=True),
+    )
 
     # The customer's own hourly rate, excluding VAT. NULL: the company's.
     hourly_rate: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
@@ -2741,3 +2763,127 @@ class StockMovementDB(Base):
         if self.part_return is not None:
             return self.part_return.work_order_id
         return None
+
+
+# -------------------------
+# ERP integration (Pyramid)
+# -------------------------
+
+INTEGRATION_SYSTEMS = ("pyramid",)
+INTEGRATION_DIRECTIONS = ("import", "export")
+INTEGRATION_ENTITIES = ("customers", "parts", "invoices")
+INTEGRATION_FILE_FORMATS = ("csv", "xml")
+INTEGRATION_STATUSES = ("succeeded", "failed")
+
+
+class IntegrationSettingsDB(Base):
+    """How the company's files to and from the ERP look: the format and
+    the field mapping (`config`, checked by app/workshop/integration), and
+    from which invoicing date orders are exported. Without a row the
+    defaults apply."""
+
+    __tablename__ = "integration_settings"
+
+    __table_args__ = (
+        CheckConstraint(_in("system", INTEGRATION_SYSTEMS), name="ck_integration_settings_system"),
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", name="fk_integration_settings_tenant_id_tenants"),
+        primary_key=True,
+    )
+    system: Mapped[str] = mapped_column(String(20), nullable=False, server_default="pyramid")
+    config: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    # Orders invoiced before this day were invoiced without Fältkoll and
+    # are never exported. NULL: no export of invoice bases yet.
+    export_invoices_from: Mapped[date | None] = mapped_column(Date, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False,
+    )
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", name="fk_integration_settings_updated_by_users"),
+        nullable=True,
+    )
+
+
+class IntegrationRunDB(Base):
+    """One import or export: who, when, the file, the outcome, every row
+    error and every change. An export keeps its file, so that the same
+    file can be downloaded again."""
+
+    __tablename__ = "integration_runs"
+
+    __table_args__ = (
+        UniqueConstraint("id", "tenant_id", name="uq_integration_runs_id_tenant"),
+        ForeignKeyConstraint(
+            ["repeat_of", "tenant_id"], ["integration_runs.id", "integration_runs.tenant_id"],
+            name="fk_integration_runs_repeat_of_same_tenant",
+        ),
+        CheckConstraint(_in("system", INTEGRATION_SYSTEMS), name="ck_integration_runs_system"),
+        CheckConstraint(_in("direction", INTEGRATION_DIRECTIONS), name="ck_integration_runs_direction"),
+        CheckConstraint(_in("entity", INTEGRATION_ENTITIES), name="ck_integration_runs_entity"),
+        CheckConstraint(_in("file_format", INTEGRATION_FILE_FORMATS), name="ck_integration_runs_file_format"),
+        CheckConstraint(_in("status", INTEGRATION_STATUSES), name="ck_integration_runs_status"),
+        CheckConstraint("file_size >= 0", name="ck_integration_runs_file_size"),
+        CheckConstraint("direction = 'import' OR NOT dry_run", name="ck_integration_runs_dry_run"),
+        CheckConstraint("(content IS NULL) = (media_type IS NULL)", name="ck_integration_runs_content_media_type"),
+        CheckConstraint(
+            "content IS NULL OR (direction = 'export' AND status = 'succeeded')",
+            name="ck_integration_runs_content",
+        ),
+        CheckConstraint("entity <> 'invoices' OR direction = 'export'", name="ck_integration_runs_invoices"),
+        Index("ix_integration_runs_tenant_created_at", "tenant_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", name="fk_integration_runs_tenant_id_tenants"), nullable=False,
+    )
+    system: Mapped[str] = mapped_column(String(20), nullable=False)
+    direction: Mapped[str] = mapped_column(String(10), nullable=False)
+    entity: Mapped[str] = mapped_column(String(20), nullable=False)
+    file_format: Mapped[str] = mapped_column(String(10), nullable=False)
+    # A trial import: checked and counted, nothing saved.
+    dry_run: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
+    file_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    file_size: Mapped[int] = mapped_column(Integer, nullable=False)
+    file_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    # Counts, e.g. {"rows": 12, "created": 2, "updated": 3, "unchanged": 7}.
+    summary: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    # [{"row": 5, "field": "unit_price", "code": "invalid_number", "value": "12,3x"}, ...]
+    errors: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
+    # [{"action": "updated", "key": "K100", "fields": {"phone": {"from": .., "to": ..}}}, ...]
+    changes: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
+    content: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True, deferred=True)
+    media_type: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    # A new file for the orders of an earlier export.
+    repeat_of: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    created_by: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", name="fk_integration_runs_created_by_users"), nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False,
+    )
+
+
+class IntegrationRunOrderDB(Base):
+    """A work order in an export of invoice bases."""
+
+    __tablename__ = "integration_run_orders"
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["run_id", "tenant_id"], ["integration_runs.id", "integration_runs.tenant_id"],
+            name="fk_integration_run_orders_run_same_tenant", ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["work_order_id", "tenant_id"], ["work_orders.id", "work_orders.tenant_id"],
+            name="fk_integration_run_orders_work_order_same_tenant",
+        ),
+        Index("ix_integration_run_orders_tenant_work_order", "tenant_id", "work_order_id"),
+    )
+
+    run_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    work_order_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)

@@ -51,6 +51,9 @@ class AuditAction(str, Enum):
     STOCK_COUNT_RECOUNT_REQUESTED = "stock_count.recount_requested"
     STOCK_COUNT_APPROVED = "stock_count.approved"
     STOCK_COUNT_CANCELLED = "stock_count.cancelled"
+    INTEGRATION_SETTINGS_CHANGED = "integration.settings_changed"
+    INTEGRATION_IMPORTED = "integration.imported"
+    INTEGRATION_EXPORTED = "integration.exported"
 
 
 def record(

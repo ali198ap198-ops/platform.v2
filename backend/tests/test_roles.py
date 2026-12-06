@@ -344,6 +344,38 @@ CASES = {
         set(TENANT_ROLES),
         lambda s: ("get", f"/workshop/stock-counts/{uuid.uuid4()}/report.csv", None),
     ),
+    "view the ERP settings": (
+        {ADMIN, OFFICE},
+        lambda s: ("get", "/workshop/integration/settings", None),
+    ),
+    "save the ERP settings": (
+        {ADMIN, OFFICE},
+        lambda s: ("put", "/workshop/integration/settings", {"config": {}}),
+    ),
+    "import from the ERP": (
+        {ADMIN, OFFICE},
+        lambda s: ("post", "/workshop/integration/import/customers", None),
+    ),
+    "export to the ERP": (
+        {ADMIN, OFFICE},
+        lambda s: ("post", "/workshop/integration/export/customers", None),
+    ),
+    "invoices waiting for the ERP": (
+        {ADMIN, OFFICE},
+        lambda s: ("get", "/workshop/integration/invoices/pending", None),
+    ),
+    "ERP runs": (
+        {ADMIN, OFFICE},
+        lambda s: ("get", "/workshop/integration/runs", None),
+    ),
+    "an ERP run's file": (
+        {ADMIN, OFFICE},
+        lambda s: ("get", f"/workshop/integration/runs/{uuid.uuid4()}/file", None),
+    ),
+    "repeat an ERP export": (
+        {ADMIN, OFFICE},
+        lambda s: ("post", f"/workshop/integration/runs/{uuid.uuid4()}/repeat", None),
+    ),
 }
 
 
