@@ -112,4 +112,21 @@ $CURL -b "$work/cookies" -c "$work/cookies" -o "$work/refreshed.json" -X POST "$
 grep -q '"access_token"' "$work/refreshed.json" || fail "refresh failed: $(cat "$work/refreshed.json")"
 pass "the refresh cookie gives a new access token"
 
+# 7. Documents render inside the container: a service report PDF (with the
+#    DejaVu fonts from PDF_FONT_DIR) and the stock value list as Excel.
+auth="Authorization: Bearer $token"
+$CURL -o "$work/order.json" -H "$auth" -H 'Content-Type: application/json' \
+    --data '{"description":"Röktest: servicerapport"}' "$BASE/api/workshop/work-orders"
+order_id="$(grep -o '^{"id":"[^"]*"' "$work/order.json" | sed 's/.*"id":"//; s/"$//')"
+[ -n "$order_id" ] || fail "a work order could not be created: $(cat "$work/order.json")"
+$CURL -D "$work/headers" -o "$work/report.pdf" -H "$auth" \
+    "$BASE/api/workshop/work-orders/$order_id/service-report.pdf"
+expect_header Content-Type application/pdf "the service report"
+[ "$(head -c 5 "$work/report.pdf")" = "%PDF-" ] || fail "the service report is not a PDF"
+grep -aq "DejaVuSans" "$work/report.pdf" || fail "the service report was not drawn with the DejaVu fonts"
+$CURL -D "$work/headers" -o "$work/stock.xlsx" -H "$auth" "$BASE/api/workshop/reports/stock-value.xlsx"
+expect_header Content-Type "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" "the stock value list"
+[ "$(head -c 2 "$work/stock.xlsx")" = "PK" ] || fail "the stock value list is not an Excel file"
+pass "a service report PDF and the stock value list in Excel are made"
+
 echo "All checks passed."

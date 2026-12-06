@@ -29,6 +29,9 @@ import {
   withoutSaved,
   type CountDrafts,
 } from "./stockCounts";
+import { Download } from "lucide-react";
+import DownloadButton from "./DownloadButton";
+import { REPORT_FORMATS, type ReportFormat } from "./download";
 import StockCountCounting from "./StockCountCounting";
 import StockCountLines from "./StockCountLines";
 import StockCountUnknowns from "./StockCountUnknowns";
@@ -50,6 +53,8 @@ export type StockCountActions = {
   recount: (countId: string, lineIds: string[]) => Promise<StockCountDetail>;
   approve: (countId: string) => Promise<StockCountDetail>;
   cancel: (countId: string) => Promise<StockCountDetail>;
+  // The count as a CSV or Excel file; resolves to a File.
+  report: (countId: string, format: ReportFormat) => Promise<unknown>;
 };
 
 type Props = {
@@ -262,13 +267,25 @@ function StockCountView({
             Värde av differenserna (inköpspris): <strong>{formatValue(count.difference_value)}</strong>
           </p>
         )}
-        <button
-          type="button"
-          onClick={() => void run(async () => setDetail(await actions.load(count.id)), "", "Kunde inte hämta inventeringen.")}
-          disabled={busy}
-        >
-          Uppdatera
-        </button>
+        <div className="count-header-actions">
+          <button
+            type="button"
+            onClick={() => void run(async () => setDetail(await actions.load(count.id)), "", "Kunde inte hämta inventeringen.")}
+            disabled={busy}
+          >
+            Uppdatera
+          </button>
+          {REPORT_FORMATS.map(({ format, label }) => (
+            <DownloadButton
+              key={format}
+              fetchFile={() => actions.report(count.id, format)}
+              fileName={`inventering.${format}`}
+              disabled={busy}
+            >
+              <Download size={16} /> Rapport ({label})
+            </DownloadButton>
+          ))}
+        </div>
       </div>
 
       {error && <div className="document-error">{error}</div>}

@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from "react";
-import { Check, Copy, Pencil, RotateCcw } from "lucide-react";
+import { Check, Copy, FileText, Pencil, RotateCcw } from "lucide-react";
 import type { ApiRequest, WorkshopUser } from "../workshop/types";
 import { byUserLabel, type UserDirectory } from "../workshop/utils";
+import DownloadButton from "../workshop/DownloadButton";
 import { formatQuantity } from "../workshop/quantities";
 import { CHARGE_UNITS, formatClock, formatMoney } from "./jobLogic";
 import {
@@ -221,6 +222,13 @@ function BillingPanel({ apiRequest, detail, busy, isOffice, canInvoice, currentU
           <button type="button" className="button secondary" onClick={copy}>
             <Copy size={18} /> Kopiera underlag
           </button>
+          <DownloadButton
+            className="button secondary"
+            fetchFile={() => apiRequest(`${jobPath}/invoice-basis.pdf`)}
+            fileName={`fakturaunderlag-${job.order_number}.pdf`}
+          >
+            <FileText size={18} /> Fakturaunderlag (PDF)
+          </DownloadButton>
           {canInvoice && job.status === "completed" && (
             <button
               type="button"

@@ -17,6 +17,9 @@ DEVELOPMENT_JWT_SECRET = "development-only-change-this-secret-0123456789"
 DEVELOPMENT_DATABASE_URL = "postgresql+psycopg://localhost/ai_platform"
 MIN_SECRET_LENGTH = 32
 
+# The regular and bold font the PDFs are set in, in PDF_FONT_DIR.
+PDF_FONTS = ("DejaVuSans.ttf", "DejaVuSans-Bold.ttf")
+
 
 class Settings(BaseSettings):
 
@@ -93,6 +96,12 @@ class Settings(BaseSettings):
     # whether a batch is past its best-before date.
     WORKSHOP_TIMEZONE: str = "Europe/Stockholm"
 
+    # TrueType fonts for the PDFs (PDF_FONTS: DejaVu Sans, which covers
+    # most European languages; Debian's fonts-dejavu-core). Without them
+    # the PDFs use a built-in font that prints characters outside Western
+    # European ones as "?". Production refuses to start without them.
+    PDF_FONT_DIR: Path = Path("/usr/share/fonts/truetype/dejavu")
+
     @field_validator("WORKSHOP_TRAVEL_RATE", "WORKSHOP_CALLOUT_FEE", "WORKSHOP_MILEAGE_RATE",
                      mode="before")
     @classmethod
@@ -144,6 +153,8 @@ class Settings(BaseSettings):
             problems.append("CORS_ORIGINS must list the site's https:// origins")
         if self.API_DOCS:
             problems.append("API_DOCS must be false")
+        if not all((self.PDF_FONT_DIR / name).is_file() for name in PDF_FONTS):
+            problems.append(f"PDF_FONT_DIR must hold {' and '.join(PDF_FONTS)}")
 
         if problems:
             raise ValueError("Invalid production configuration: " + "; ".join(problems))
