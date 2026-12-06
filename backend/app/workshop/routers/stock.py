@@ -4,6 +4,7 @@ import uuid
 from fastapi import APIRouter, Depends, Header, Query, Response, status
 from sqlalchemy.orm import Session
 
+from app.core.idempotency import handles_own_idempotency
 from app.database import get_db
 from app.workshop import schemas
 from app.workshop.dependencies import (
@@ -42,6 +43,7 @@ def get_withdrawals(
     return stock_service.get_withdrawals(db=db, tenant_id=actor.tenant_id)
 
 
+@handles_own_idempotency
 @router.post(
     "/receipts",
     response_model=schemas.StockReceiptResponse,
@@ -105,6 +107,7 @@ def create_return(
     return stock_service.create_return(db, actor.tenant_id, actor.user_id, data)
 
 
+@handles_own_idempotency
 @router.post(
     "/transfers",
     response_model=schemas.StockTransferResponse,

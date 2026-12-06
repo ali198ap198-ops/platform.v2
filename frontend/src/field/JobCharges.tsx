@@ -14,6 +14,8 @@ import type { ChargeKind, JobCharge } from "../shared/jobTypes";
 
 type Props = {
   charges: JobCharge[];
+  // Rows added on the phone that the server has not got yet.
+  pendingIds?: Set<string>;
   mayAdd: boolean;
   // The office removes anyone's row; others their own.
   mayRemoveAny: boolean;
@@ -27,7 +29,7 @@ type Props = {
 const PLACEHOLDERS: Record<ChargeKind, string> = { travel_time: "t.ex. 1,5", callout: "1", mileage: "t.ex. 84" };
 
 // Travel time, call-outs and mileage, each its own row on the invoice basis.
-function JobCharges({ charges, mayAdd, mayRemoveAny, busy, currentUser, directory, onAdd, onRemove }: Props) {
+function JobCharges({ charges, pendingIds, mayAdd, mayRemoveAny, busy, currentUser, directory, onAdd, onRemove }: Props) {
   const [kind, setKind] = useState<ChargeKind>("travel_time");
   const [quantity, setQuantity] = useState("");
   const [note, setNote] = useState("");
@@ -57,9 +59,15 @@ function JobCharges({ charges, mayAdd, mayRemoveAny, busy, currentUser, director
                 <small className="job-muted"> · {userLabel(charge.user_id, currentUser, directory)}</small>
               </span>
               <span className="charge-amount">
-                {charge.amount !== null ? formatMoney(charge.amount) : <small className="job-muted">Pris sätts av kontoret</small>}
+                {pendingIds?.has(charge.id) ? (
+                  <span className="pending-tag">Väntar på täckning</span>
+                ) : charge.amount !== null ? (
+                  formatMoney(charge.amount)
+                ) : (
+                  <small className="job-muted">Pris sätts av kontoret</small>
+                )}
               </span>
-              {mayAdd && (mayRemoveAny || charge.user_id === currentUser.id) && (
+              {mayAdd && !pendingIds?.has(charge.id) && (mayRemoveAny || charge.user_id === currentUser.id) && (
                 <button
                   type="button"
                   className="icon-button"

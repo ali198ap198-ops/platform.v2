@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 
 from pydantic import (
     AfterValidator,
+    AwareDatetime,
     BaseModel,
     ConfigDict,
     EmailStr,
@@ -180,12 +181,21 @@ class WorkOrderResponse(BaseModel):
     completed_by: uuid.UUID | None = None
     invoiced_at: datetime | None = None
     invoiced_by: uuid.UUID | None = None
+    # When and by whom the work text was written.
+    work_text_edited_at: datetime | None = None
+    work_text_edited_by: uuid.UUID | None = None
 
 
 class WorkOrderUpdate(BaseModel):
     """Fields a technician (text) or the office (the rest) may change."""
 
     work_text: str | None = Field(default=None, max_length=10_000)
+    # With work_text: the text the writer started from (the job's text as
+    # they last got it), and when they wrote it (the phone's time, for a
+    # text saved while offline). When the job's text has changed since, the
+    # later of the two wins and the other is kept as a text version.
+    work_text_based_on: str | None = Field(default=None, max_length=10_000)
+    work_text_edited_at: AwareDatetime | None = None
     description: str | None = Field(default=None, max_length=10_000)
     assigned_to: uuid.UUID | None = None
     billed_hours: Decimal | None = Field(
@@ -199,7 +209,15 @@ class WorkOrderUpdate(BaseModel):
     machine_id: uuid.UUID | None = None
 
 
-class WorkOrderComplete(BaseModel):
+class ClockAction(BaseModel):
+    """When the button was pressed, for a press saved on the phone while
+    offline and sent later. Left out: now. A time ahead of the server's
+    clock counts as now; one more than 30 days old is refused."""
+
+    at: AwareDatetime | None = None
+
+
+class WorkOrderComplete(ClockAction):
     work_text: str | None = Field(default=None, max_length=10_000)
 
 
@@ -269,6 +287,19 @@ class WorkOrderChargeResponse(BaseModel):
     # True when the office set this row's price.
     price_adjusted: bool = False
     amount: Decimal | None
+
+
+class WorkOrderTextVersionResponse(BaseModel):
+    """A work text that lost to a concurrent one; see WorkOrderTextVersionDB."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    text: str
+    reason: Literal["replaced", "older_edit"]
+    written_by: uuid.UUID | None
+    written_at: datetime | None
+    saved_at: datetime
 
 
 class WorkOrderPhotoResponse(BaseModel):
@@ -496,6 +527,8 @@ class WorkOrderDetail(BaseModel):
     sessions: list[WorkSessionResponse]
     charges: list[WorkOrderChargeResponse]
     photos: list[WorkOrderPhotoResponse]
+    # Work texts that lost to a concurrent edit, newest first.
+    text_versions: list[WorkOrderTextVersionResponse]
     hourly_rate: Decimal
     # billed_hours once completed, otherwise the running time rounded up
     # to a started quarter.

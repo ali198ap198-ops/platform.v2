@@ -74,3 +74,11 @@ export function loginErrorMessage(status: number, detail: unknown): string {
 }
 
 export const CONNECTION_ERROR_MESSAGE = "Kunde inte ansluta till servern.";
+
+// No answer from the server: no network, or the connection was lost.
+export class ConnectionError extends Error {
+  constructor() {
+    super(CONNECTION_ERROR_MESSAGE);
+    this.name = "ConnectionError";
+  }
+}

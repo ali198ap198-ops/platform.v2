@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "reac
 import type { Part, StockLocation, StockTransfer, StockTransferCreate, WorkshopUser } from "../shared/types";
 import { workshopErrorMessage } from "../shared/messages";
 import { balanceAt, isActive, locationForPart, locationLabel, vehicleOf } from "../shared/locations";
-import { newIdempotencyKey } from "./receipts";
+import { newIdempotencyKey } from "../api/idempotency";
 import { formatQuantity, parseQuantity, quantityProblem, quantityStep, roundQuantity } from "../shared/quantities";
 import { formatDateTime, userLabel } from "../shared/utils";
 import { useUserDirectory } from "../shared/userDirectory";

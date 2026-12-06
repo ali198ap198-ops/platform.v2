@@ -33,6 +33,9 @@ export type Job = {
   completed_by: string | null;
   invoiced_at: string | null;
   invoiced_by: string | null;
+  // When and by whom the work text was written.
+  work_text_edited_at?: string | null;
+  work_text_edited_by?: string | null;
 };
 
 export type Customer = {
@@ -129,6 +132,17 @@ export type MachineHistoryEntry = {
   photos: JobPhoto[];
 };
 
+// A work text that lost to a concurrent one; the later text wins and this
+// one is kept (backend WorkOrderTextVersionDB).
+export type TextVersion = {
+  id: string;
+  text: string;
+  reason: "replaced" | "older_edit";
+  written_by: string | null;
+  written_at: string | null;
+  saved_at: string;
+};
+
 export type JobDetail = {
   work_order: Job;
   customer: Customer | null;
@@ -138,6 +152,7 @@ export type JobDetail = {
   sessions: WorkSession[];
   charges: JobCharge[];
   photos: JobPhoto[];
+  text_versions: TextVersion[];
   hourly_rate: string;
   hours: string;
   labor_amount: string;

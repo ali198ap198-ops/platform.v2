@@ -222,6 +222,24 @@ export function withSavedLines(count: StockCountDetail, saved: StockCountLine[])
   };
 }
 
+/** The count with what was counted on the phone and waits to be sent
+ * (`added`, by line) on top, so the counter sees it while offline. */
+export function withQueuedCounts(count: StockCountDetail, added: ReadonlyMap<string, number>): StockCountDetail {
+  if (added.size === 0) return count;
+  const lines = count.lines.map((line) => {
+    const extra = added.get(line.id);
+    if (extra === undefined) return line;
+    const counted = roundQuantity((line.counted ?? 0) + extra);
+    return { ...line, counted, difference: line.expected === null ? line.difference : roundQuantity(counted - line.expected) };
+  });
+  return {
+    ...count,
+    lines,
+    counted_count: lines.filter((line) => line.counted !== null).length,
+    counted_by_you: true,
+  };
+}
+
 // -------------------------
 // Review
 // -------------------------

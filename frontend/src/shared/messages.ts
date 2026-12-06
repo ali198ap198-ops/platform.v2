@@ -99,6 +99,13 @@ const BACKEND_MESSAGES: Record<string, string> = {
   "A bin must be on a shelf": "Ett fack ska ligga på en hylla.",
   "Idempotency-Key has already been used for a different transfer":
     "Flytten krockade med en tidigare registrering. Kontrollera listan och försök igen.",
+  // Every change sent with an Idempotency-Key (backend/app/core/idempotency.py)
+  // and presses sent later from a phone that was offline.
+  "The Idempotency-Key was already used for a different request":
+    "Ändringen krockade med en annan ändring som skickades med samma nyckel. Gör om den.",
+  "The change was already saved": "Ändringen är redan sparad.",
+  "Idempotency-Key must be a UUID": "Ändringen kunde inte skickas (ogiltig nyckel). Gör om den.",
+  "The time is more than 30 days old": "Tiden är mer än 30 dagar gammal och kan inte sparas.",
   // Batches and serial numbers (backend/app/workshop/lots.py and the
   // services that use it).
   "Lot not found": "Batchen eller serienumret hittades inte.",

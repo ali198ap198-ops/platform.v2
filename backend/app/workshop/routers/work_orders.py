@@ -94,22 +94,27 @@ def update_work_order(
 @router.post("/{work_order_id}/start", response_model=schemas.WorkOrderResponse)
 def start_work_order(
     work_order_id: uuid.UUID,
+    data: schemas.ClockAction | None = None,
     db: Session = Depends(get_db),
     actor: WorkshopActor = Depends(job_worker),
 ):
+    """Påbörja. The body may give when it was pressed (`at`), for a press
+    saved on a phone while offline."""
     return work_order_service.start(
-        db, actor.tenant_id, work_order_id, actor.user_id, actor.role,
+        db, actor.tenant_id, work_order_id, actor.user_id, actor.role, data.at if data else None,
     )
 
 
 @router.post("/{work_order_id}/pause", response_model=schemas.WorkOrderResponse)
 def pause_work_order(
     work_order_id: uuid.UUID,
+    data: schemas.ClockAction | None = None,
     db: Session = Depends(get_db),
     actor: WorkshopActor = Depends(job_worker),
 ):
+    """Pausa; `at` as for start."""
     return work_order_service.pause(
-        db, actor.tenant_id, work_order_id, actor.user_id, actor.role,
+        db, actor.tenant_id, work_order_id, actor.user_id, actor.role, data.at if data else None,
     )
 
 

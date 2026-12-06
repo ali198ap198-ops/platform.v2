@@ -269,6 +269,22 @@ record is always taken from the logged-in session, never from the request.
     under concurrent starts (409 "Try again").
   - Time worked before sessions existed is one session without user or
     start (from the migration).
+  - **Times from the phone.** `start`, `pause` and `complete` take an
+    optional `at` (a time with zone): when the button was pressed, for a
+    press made without a connection and sent later. A time in the future
+    counts as now; one more than 30 days old is refused (422). A session
+    never starts before the end of the caller's previous one, and
+    `completed_at` is never before the last session's end, so presses sent
+    out of order cannot make overlapping or negative time.
+- **Work text written at the same time.** PATCH with `work_text` may send
+  `work_text_based_on` (the text the writer started from) and
+  `work_text_edited_at` (when it was written). If the order's text has
+  changed since `based_on`, the later of the two edits wins and the other
+  is kept in `work_order_text_versions` (reason `replaced` or
+  `older_edit`), shown under "Tidigare versioner av texten" in the job,
+  so nothing written is lost. Without `based_on` the text is simply
+  replaced, as before. `work_text_edited_at` and `work_text_edited_by` on
+  the order say who wrote the current text and when.
 - **Travel and call-outs** (`work_order_charges`): travel time in hours
   (quarter hours, at most 24 on a row), call-outs (whole numbers, at most
   10) and mileage in kilometres (one decimal, at most 5 000), with an
@@ -768,6 +784,28 @@ appear in these records. The frontend uses it to show who did what to every
 workshop role, without the `MANAGE_USERS` permission that `GET /users`
 requires.
 
+#### Idempotency keys: a change is made once (`app/core/idempotency.py`)
+
+- Every POST, PUT, PATCH and DELETE of a signed-in user accepts an
+  `Idempotency-Key` header (a UUID; anything else gives 422). The app
+  sends one with every change, and the same one again when it sends a
+  queued change again.
+- The key is recorded per user in `idempotency_records` in the same
+  transaction as the change, with a hash of the request and, before it is
+  sent, the answer. A request sent again with the same key gets the stored
+  answer with `Idempotent-Replayed: true` and changes nothing. If the
+  change was saved but its answer was not stored, the answer is 409 "The
+  change was already saved" (also with `Idempotent-Replayed`), which the
+  app treats as delivered.
+- The same key for a different request (method, path or JSON body) gives
+  409. Photo uploads (multipart) are not compared by body.
+- A request that fails leaves no record, so sending it again runs it
+  again. Records are kept 30 days. Sign-in and refresh are not recorded.
+- Receipts and transfers keep their own required keys with stock-specific
+  checks (`handles_own_idempotency`), described above.
+- Tested in `tests/test_offline_sync.py`, with real tokens, since the
+  check reads the token itself.
+
 #### Endpoints and permissions
 
 | Method | Path | Permission |
@@ -795,6 +833,8 @@ requires.
 | POST, PATCH | `/workshop/stock-counts`, `/{id}/entries`, `/{id}/lines/{line_id}`, `/{id}/unknowns`, `/{id}/unknowns/{unknown_id}/resolve`, `/{id}/submit` | `COUNT_STOCK` |
 | POST | `/workshop/stock-counts/{id}/cancel` | `COUNT_STOCK`, then checked in the service: the creator or someone with `APPROVE_COUNTS` |
 | POST | `/workshop/stock-counts/{id}/recount`, `/{id}/approve` | `APPROVE_COUNTS` |
+
+Every writing endpoint also accepts `Idempotency-Key` (above).
 
 `tests/test_roles.py` calls every protected endpoint with every role and
 checks that exactly the roles with the permission get past the check.
@@ -868,7 +908,8 @@ after login) and gets the error above.
   path: two GETs of the same path at the same time share one request, and
   a page opened again shows its last answer at once while it fetches the
   current one. Every successful change marks the whole cache stale and
-  makes the open pages fetch again. File answers are never kept, and
+  makes the open pages fetch again; a GET still in flight from before the
+  change is not shared with them, since its answer may predate it. File answers are never kept, and
   signing out empties the cache, so the next user never sees the last
   one's data.
 - Loading data, the same in every page (lint enforces most of it):
@@ -911,6 +952,67 @@ after login) and gets the error above.
     first render, so the page never flashes in the wrong theme.
   - On phones (up to 700 px) the pages are a tab bar at the bottom. With
     more than four pages the fourth tab, "Mer", opens the menu.
+
+### Offline (`frontend/src/offline/`, `frontend/build/serviceWorker.ts`)
+
+The technician's and the warehouse's work goes on without a connection
+and is sent when there is one, once.
+
+- **The app starts without a connection.** A production build writes
+  `dist/sw.js` (a Vite plugin in `build/serviceWorker.ts`), a service
+  worker that pre-caches every built file, the camera scanner included,
+  under a cache named after a hash of the files. Page loads go to the
+  network first and fall back to the cached `index.html` after 3 s or
+  without a connection; built files come from the cache; the API is never
+  touched by it. `public/manifest.webmanifest` and the icons in
+  `public/icons/` make it installable ("Lägg till på hemskärmen"). The
+  worker is registered in production builds only (`src/app/appUpdate.ts`).
+  A new release is downloaded in the background; "En ny version av
+  Fältkoll är hämtad. Uppdatera" then switches to it and reloads once,
+  and the old files stay cached until then.
+- **What the phone keeps** (`src/offline/idb.ts`, IndexedDB `faltkoll`):
+  every GET answer of the signed-in user (orders, the job details, parts,
+  locations, customers, machines, stock counts and the user's own
+  profile), for up to 30 days, and the queue of changes. "Mina jobb"
+  fetches the details of the user's jobs in the background (at most 30,
+  every 5 minutes), so a job opened in a cellar has its details. Without a
+  connection a GET gets the answer kept in memory, else the one on the
+  phone.
+- **The queue** (`src/offline/queue.ts`, `store.ts`). A change that may
+  wait is sent with `queue: true` (`src/api/client.ts`): starting,
+  pausing and completing a job (with the time the button was pressed),
+  the work text (with the text it was based on and when it was written),
+  withdrawals and returns, travel rows, photos and counted stock. Without
+  a connection, or when the request does not reach the server, it is
+  saved with its `Idempotency-Key` and the page shows it at once
+  (`projection.ts`) with "Väntar på täckning". Changes that cannot wait
+  (the office's work, receipts, transfers, approvals) need a connection
+  and say so.
+- **Sync.** The queue is sent in order when the network comes back, when
+  the app is opened again and every 30 s while something waits. A change
+  the server took, or one it already has (409 "already saved"), is
+  removed. A refused one (4xx) stops in the list as "ej sparad" with the
+  server's reason, to send again or remove; a connection error, 401, 408,
+  429 or 5xx stops the round and it is tried again later. Since every
+  change keeps its key, sending it again never makes it twice.
+- **Conflicts without losing data.** Withdrawals, returns, travel, photos
+  and counted stock are separate rows, so changes from several phones are
+  added together. Clock presses carry their own times (see Field
+  service). For the work text the later edit wins and the other is kept
+  as an earlier version.
+- **Opening without a connection.** Who is signed in is remembered on the
+  device (`localStorage`, cleared by signing out). If the session cannot
+  be renewed because there is no connection, the app opens for that user
+  from what the device keeps, and the first request that reaches the
+  server renews the session from the refresh cookie, or ends it and shows
+  the sign-in.
+- **Status.** The top bar shows "Offline", how many changes wait and how
+  many were refused; a tap lists them per order with "Skicka nu", "Försök
+  igen" and "Ta bort". Signing out with waiting changes asks first; the
+  changes stay on the phone, tied to the user, and are sent at the next
+  sign-in.
+- Tested in `tests/offline.test.ts`, `tests/projection.test.ts` and
+  `tests/serviceWorker.test.ts`.
 
 ### Job flow frontend (`frontend/src/field/`, `frontend/src/office/`)
 
@@ -1057,7 +1159,7 @@ after login) and gets the error above.
 ## 4. Database and migrations
 
 The schema is built by migrations only. The chain has a single head,
-`a6d1f3b8c2e9`:
+`c7e2a9f4b1d8`:
 
 ```text
 <base> -> 0f1501a3b94c  create tenants and users
@@ -1081,7 +1183,8 @@ The schema is built by migrations only. The chain has a single head,
        -> d4e8a2c6f1b3  add stock counts
        -> e5c3a9d7b1f4  add field service: work sessions, travel, photos, priority, planned date
        -> f2b8d4c6a1e3  add office billing: prices, customer terms, archiving, frozen invoice bases
-       -> a6d1f3b8c2e9  add ERP integration: customer numbers, settings, runs (head)
+       -> a6d1f3b8c2e9  add ERP integration: customer numbers, settings, runs
+       -> c7e2a9f4b1d8  add offline sync: idempotency keys, concurrent work texts (head)
 ```
 
 - `0f1501a3b94c` creates `tenants` and `users`, which the removed
@@ -1201,6 +1304,15 @@ The schema is built by migrations only. The chain has a single head,
   downgrade **permanently deletes the customer numbers, the Pyramid
   settings and every run with its files**, so the record of which orders
   were exported is gone too.
+- `c7e2a9f4b1d8` adds `idempotency_records` (one row per user and key,
+  with the request hash and the stored answer), `work_order_text_versions`
+  (texts that lost to a concurrent edit, in the order's tenant) and
+  `work_text_edited_at` / `work_text_edited_by` on work orders. Existing
+  orders get no time or author; any later edit wins over them. Its
+  preflight aborts if either table or the column exists. Its downgrade
+  **permanently deletes the recorded keys (a change sent again after the
+  downgrade is made again), every kept text version and who wrote each
+  work text when**; the texts themselves stay.
 - After `alembic upgrade head`, `alembic check` reports no differences
   between the migrations and the models.
 
@@ -1402,8 +1514,21 @@ whoever merges:
    - A hand scanner is recognised by its speed (keys at most 60 ms apart,
      ending with Enter). One set to type slowly, or without Enter, is not
      recognised outside the code field; typing into the field still works.
-14. **Photos and travel need a connection.** Work without a connection
-   comes in the offline step.
+14. **Offline has limits.**
+   - Signing in needs a connection. On a device where someone signed in
+     and did not sign out, the app opens for them without a connection,
+     with what the device keeps (up to 30 days old). Their changes are
+     sent once the refresh cookie renews the session; if it has expired,
+     they sign in again and the changes are sent then.
+   - Photos already on the server and PDFs are not kept on the phone;
+     a photo taken offline is shown from the phone until it is sent.
+   - Only the jobs the phone has fetched (the user's own, at most 30) and
+     the counts that were opened are available offline.
+   - When a job is started offline while another job's clock runs, the
+     other job shows as paused in the list, but its own page shows the
+     server's state until the sync.
+   - The office's work, receipts, transfers and approvals need a
+     connection.
 
 ## 7. Development rules
 

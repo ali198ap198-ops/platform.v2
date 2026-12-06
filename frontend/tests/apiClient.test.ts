@@ -46,7 +46,7 @@ describe("createApiClient", () => {
     const result = client.request("/upload", { method: "POST", body: form });
     session.answer({});
     await result;
-    assert.equal(session.calls[0]?.init.headers, undefined);
+    assert.equal(new Headers(session.calls[0]?.init.headers).has("Content-Type"), false);
   });
 
   it("throws the server's message, and a connection error without one", async () => {
@@ -74,6 +74,30 @@ describe("createApiClient", () => {
     assert.ok(file instanceof File);
     assert.equal(file.name, "lager.csv");
     assert.equal(client.peek("/report.csv"), undefined);
+  });
+
+  it("does not share a GET sent before a change with one asked for after it", async () => {
+    // Answers are handed out per call, in any order.
+    const calls: { path: string; method: string; resolve: (response: Response) => void }[] = [];
+    const client = createApiClient({
+      fetch: (path: string, init: RequestInit = {}) =>
+        new Promise<Response>((resolve) => calls.push({ path, method: init.method ?? "GET", resolve })),
+    });
+    const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
+
+    const before = client.request("/jobs/1");
+    const change = client.request("/jobs/1/start", { method: "POST" });
+    calls[1]!.resolve(json({ status: "in_progress" }));
+    await change;
+
+    // The page fetches again after the change: a new request, not the old one.
+    const after = client.request("/jobs/1");
+    assert.equal(calls.length, 3);
+    calls[0]!.resolve(json({ status: "open" }));
+    assert.deepEqual(await before, { status: "open" });
+    calls[2]!.resolve(json({ status: "in_progress" }));
+    assert.deepEqual(await after, { status: "in_progress" });
+    assert.deepEqual(client.peek("/jobs/1"), { status: "in_progress" });
   });
 
   it("shares one request between two GETs of the same path and keeps the answer", async () => {

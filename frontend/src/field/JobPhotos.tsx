@@ -4,6 +4,24 @@ import type { ApiRequest, WorkshopUser } from "../shared/types";
 import { userLabel, type UserDirectory } from "../shared/utils";
 import { PHOTO_KINDS, PHOTO_KIND_LABELS, photoPath } from "../shared/jobLogic";
 import type { JobPhoto, PhotoKind } from "../shared/jobTypes";
+import type { PendingPhoto } from "../offline/projection";
+
+// A photo still on the phone, shown from the file itself.
+function PendingPhotoImage({ photo }: { photo: PendingPhoto }) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    const objectUrl = URL.createObjectURL(photo.file);
+    // The URL exists only once created; it is released with the photo.
+    const frame = requestAnimationFrame(() => setUrl(objectUrl));
+    return () => {
+      cancelAnimationFrame(frame);
+      URL.revokeObjectURL(objectUrl);
+    };
+  }, [photo.file]);
+  const label = photo.caption ?? PHOTO_KIND_LABELS[photo.kind as PhotoKind] ?? "Foto";
+  if (!url) return <span className="photo-loading" aria-label={`Visar ${label}`} />;
+  return <img src={url} alt={label} />;
+}
 
 // The photo, fetched with the session (the file is not public) and shown
 // from a local URL that is released again when it is no longer shown.
@@ -88,6 +106,8 @@ export function PhotoStrip({ apiRequest, photos, onRemove }: ThumbProps & { onRe
 type Props = {
   apiRequest: ApiRequest;
   photos: JobPhoto[];
+  // Photos taken while offline, sent when there is a connection.
+  pending?: PendingPhoto[];
   mayAdd: boolean;
   mayRemoveAny: boolean;
   busy: boolean;
@@ -99,16 +119,28 @@ type Props = {
 
 // Photos of damage, the nameplate and the finished work: taken with the
 // phone's camera, kept with the work order and the machine card.
-function JobPhotos({ apiRequest, photos, mayAdd, mayRemoveAny, busy, currentUser, directory, onAdd, onRemove }: Props) {
+function JobPhotos({ apiRequest, photos, pending = [], mayAdd, mayRemoveAny, busy, currentUser, directory, onAdd, onRemove }: Props) {
   const [kind, setKind] = useState<PhotoKind>("damage");
   const [caption, setCaption] = useState("");
 
-  if (!mayAdd && photos.length === 0) return null;
+  if (!mayAdd && photos.length === 0 && pending.length === 0) return null;
   const latest = photos.at(-1);
   const mayRemove = (photo: JobPhoto) => mayAdd && (mayRemoveAny || photo.user_id === currentUser.id);
   return (
     <section className="job-card">
-      <h2>Foton ({photos.length})</h2>
+      <h2>Foton ({photos.length + pending.length})</h2>
+      {pending.length > 0 && (
+        <ul className="photo-strip">
+          {pending.map((photo) => (
+            <li key={photo.id}>
+              <span className="photo-thumb">
+                <PendingPhotoImage photo={photo} />
+                <span className="pending-tag">Väntar på täckning</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
       {photos.length > 0 && (
         <PhotoStrip
           apiRequest={apiRequest}

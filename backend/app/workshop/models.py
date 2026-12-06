@@ -181,6 +181,14 @@ class WorkOrderDB(Base):
         nullable=True,
     )
 
+    # When the text was written (the phone's time for a text saved while
+    # offline) and by whom: decides which of two concurrent texts wins.
+    work_text_edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    work_text_edited_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", name="fk_work_orders_work_text_edited_by_users"),
+        nullable=True,
+    )
+
     # How urgent the job is and the day it is planned for; the
     # technician's list is ordered by them.
     priority: Mapped[str] = mapped_column(
@@ -351,6 +359,50 @@ class WorkOrderChargeDB(Base):
         nullable=False,
     )
     created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False,
+    )
+
+
+TEXT_VERSION_REASONS = ("replaced", "older_edit")
+
+
+class WorkOrderTextVersionDB(Base):
+    """A work text that two people wrote at the same time and that lost:
+    the later edit wins, and the other is kept here so that nothing is lost.
+
+    replaced: the job's text until a later edit, written from an older
+    text, replaced it. older_edit: an edit that arrived after a later one
+    had been saved (typically from a phone that was offline).
+    """
+
+    __tablename__ = "work_order_text_versions"
+
+    __table_args__ = (
+        CheckConstraint(_in("reason", TEXT_VERSION_REASONS), name="ck_work_order_text_versions_reason"),
+        ForeignKeyConstraint(
+            ["work_order_id", "tenant_id"],
+            ["work_orders.id", "work_orders.tenant_id"],
+            name="fk_work_order_text_versions_work_order_same_tenant",
+        ),
+        Index("ix_work_order_text_versions_work_order", "work_order_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", name="fk_work_order_text_versions_tenant_id_tenants"),
+        nullable=False,
+    )
+    work_order_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    reason: Mapped[str] = mapped_column(String(20), nullable=False)
+    # Who wrote the text and when; unknown for a text written before
+    # versions were kept.
+    written_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", name="fk_work_order_text_versions_written_by_users"),
+        nullable=True,
+    )
+    written_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    saved_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False,
     )
 

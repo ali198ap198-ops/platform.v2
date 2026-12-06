@@ -3,12 +3,16 @@ import { ChevronLeft, FileText, MapPin, Mic, Minus, Phone, Plus } from "lucide-r
 import { workshopErrorMessage } from "../shared/messages";
 import type { ApiRequest, LotLine, PartWithdrawal, StockLocation, WorkshopUser } from "../shared/types";
 import { ApiError } from "../api/errors";
+import { isQueued } from "../api/client";
+import { useQueuedFor, useReloadWhenDelivered } from "../offline/OfflineContext";
+import { projectJob } from "../offline/projection";
+import type { QueueEntry } from "../offline/queue";
 import { formatLots, lotsToReturn, todayIso, trackingOf } from "../shared/lots";
 import type { Gs1 } from "../shared/gs1";
 import LotPrompt, { type LotQuestion } from "./LotPrompt";
 import { KIND_LABELS, balanceAt, locationForTaking, locationLabel, vehicleOf } from "../shared/locations";
 import { can } from "../shared/roles";
-import { buildUserDirectory, EMPTY_USER_DIRECTORY, type UserDirectory } from "../shared/utils";
+import { buildUserDirectory, EMPTY_USER_DIRECTORY, formatDateTime, userLabel, type UserDirectory } from "../shared/utils";
 import JobClock from "./JobClock";
 import JobCharges from "./JobCharges";
 import JobPhotos from "./JobPhotos";
@@ -76,6 +80,20 @@ type SpeechRecognitionLike = {
   onerror: (() => void) | null;
 };
 
+// Said when a change is kept on the phone because there is no connection.
+const QUEUED_NOTICE = "Sparat på telefonen. Skickas när du har täckning.";
+
+// The text of the last work text waiting on the phone, if any.
+function queuedText(entries: QueueEntry[]): string | null {
+  let latest: string | null = null;
+  for (const entry of entries) {
+    if (entry.state !== "pending" || entry.body.kind !== "json") continue;
+    const body = entry.body.json as { work_text?: unknown };
+    if ((entry.kind === "text" || entry.kind === "complete") && typeof body.work_text === "string") latest = body.work_text;
+  }
+  return latest;
+}
+
 function speechRecognition(): (new () => SpeechRecognitionLike) | null {
   const w = window as unknown as Record<string, unknown>;
   return (w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null) as (new () => SpeechRecognitionLike) | null;
@@ -96,7 +114,9 @@ function JobView({
   customers,
   onChanged,
 }: Props) {
-  const [detail, setDetail] = useState<JobDetail | null>(null);
+  // The server's last answer; what is shown adds the changes that wait on
+  // the phone (projectJob).
+  const [serverDetail, setDetail] = useState<JobDetail | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -111,6 +131,16 @@ function JobView({
   const [directory, setDirectory] = useState<UserDirectory>(EMPTY_USER_DIRECTORY);
   const recognition = useRef<SpeechRecognitionLike | null>(null);
   const saveTimer = useRef<number | undefined>(undefined);
+  // The text the next save starts from: the server's, then each text sent
+  // or kept on the phone. The server keeps both texts when it differs.
+  const basedOn = useRef<string>("");
+  const queued = useQueuedFor(jobId);
+  const queuedRef = useRef(queued);
+  useEffect(() => {
+    queuedRef.current = queued;
+  });
+  const projected = serverDetail ? projectJob(serverDetail, queued, parts, currentUser.id) : null;
+  const detail = projected?.detail ?? null;
 
   // The office plans and closes jobs; people in the field work them.
   const isOffice = can(currentUser.role, "manage_work_orders");
@@ -131,7 +161,9 @@ function JobView({
       .then((data) => {
         if (cancelled) return;
         setDetail(data);
-        setText(data.work_order.work_text ?? "");
+        const start = queuedText(queuedRef.current) ?? data.work_order.work_text ?? "";
+        basedOn.current = start;
+        setText(start);
       })
       .catch((err) => {
         if (!cancelled) setError(workshopErrorMessage(err, "Kunde inte hämta arbetsordern."));
@@ -164,6 +196,11 @@ function JobView({
 
   useEffect(() => () => window.clearTimeout(saveTimer.current), []);
 
+  // Changes kept on the phone have reached the server: show its answer.
+  useReloadWhenDelivered(jobId, () => {
+    void load().catch(() => undefined);
+  });
+
   // `success` may read the answer, e.g. where a withdrawal was taken from.
   // True when the action went through.
   async function act(
@@ -178,7 +215,12 @@ function JobView({
       const result = await run();
       await load();
       onChanged();
-      if (success) setNotice(typeof success === "string" ? success : success(result));
+      if (isQueued(result)) {
+        setLotQuestion(null);
+        setNotice(QUEUED_NOTICE);
+      } else if (success) {
+        setNotice(typeof success === "string" ? success : success(result));
+      }
       return true;
     } catch (err) {
       setError(workshopErrorMessage(err, fallback));
@@ -189,14 +231,37 @@ function JobView({
     }
   }
 
+  // Saves the technician's text, with the text it was written from and
+  // when, so that a text written by someone else meanwhile is not lost:
+  // the later one wins and the server keeps the other as a version.
+  async function saveText(value: string) {
+    const from = basedOn.current;
+    basedOn.current = value;
+    const result = await apiRequest(`/workshop/work-orders/${jobId}`, {
+      method: "PATCH",
+      queue: true,
+      body: JSON.stringify({
+        work_text: value,
+        work_text_based_on: from,
+        work_text_edited_at: new Date().toISOString(),
+      }),
+    });
+    if (isQueued(result)) return;
+    const saved = (result as { work_text: string | null }).work_text ?? "";
+    if (saved !== value) {
+      // A later text from someone else won; this one is kept as a version.
+      basedOn.current = saved;
+      setText(saved);
+      setNotice("Någon annan ändrade texten senare. Din text finns under Tidigare versioner av texten.");
+      await load().catch(() => undefined);
+    }
+  }
+
   function saveTextSoon(value: string) {
     setText(value);
     window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(() => {
-      apiRequest(`/workshop/work-orders/${jobId}`, {
-        method: "PATCH",
-        body: JSON.stringify({ work_text: value }),
-      }).catch((err) => setError(workshopErrorMessage(err, "Texten kunde inte sparas.")));
+      saveText(value).catch((err) => setError(workshopErrorMessage(err, "Texten kunde inte sparas.")));
     }, 800);
   }
 
@@ -239,7 +304,7 @@ function JobView({
       </div>
     );
   }
-  if (!detail) return <div className="job-page"><p className="job-note">Hämtar arbetsordern...</p></div>;
+  if (!detail || !projected) return <div className="job-page"><p className="job-note">Hämtar arbetsordern...</p></div>;
 
   const job = detail.work_order;
   const closed = isClosed(job.status);
@@ -287,6 +352,7 @@ function JobView({
         try {
           return await apiRequest("/workshop/withdrawals", {
             method: "POST",
+            queue: true,
             body: JSON.stringify({
               part_id: part.id,
               work_order_id: job.id,
@@ -349,6 +415,7 @@ function JobView({
       () =>
         apiRequest("/workshop/returns", {
           method: "POST",
+          queue: true,
           body: JSON.stringify({
             part_id: line.part_id,
             work_order_id: job.id,
@@ -522,9 +589,14 @@ function JobView({
         busy={busy}
         currentUser={currentUser}
         directory={directory}
-        onStart={() => void act(() => apiRequest(`${jobPath}/start`, { method: "POST" }), "Kunde inte starta klockan.")}
-        onPause={() => void act(() => apiRequest(`${jobPath}/pause`, { method: "POST" }), "Kunde inte pausa.")}
+        onStart={() => void act(() => apiRequest(`${jobPath}/start`, { method: "POST", queue: true }), "Kunde inte starta klockan.")}
+        onPause={() => void act(() => apiRequest(`${jobPath}/pause`, { method: "POST", queue: true }), "Kunde inte pausa.")}
       />
+      {projected.pendingClock && (
+        <p className="job-note">
+          <span className="pending-tag">Väntar på täckning</span> Klockan är sparad på telefonen med rätt tider.
+        </p>
+      )}
 
       <section className="job-card">
         <h2>Artiklar</h2>
@@ -564,6 +636,7 @@ function JobView({
               <li key={line.part_id}>
                 <div className="line-name">
                   <strong>{line.name}</strong>
+                  {projected.pendingParts.has(line.part_id) && <span className="pending-tag">Väntar på täckning</span>}
                   <small>
                     {line.article_number}
                     {line.location ? ` · hylla ${line.location}` : ""} · {formatMoney(line.unit_price)}/{line.unit}
@@ -623,7 +696,31 @@ function JobView({
           onChange={(event) => (mayWork ? saveTextSoon(event.target.value) : setText(event.target.value))}
           placeholder="T.ex. bytt bromsskivor och belägg fram, fyllt på bromsvätska, provkört."
         />
-        {mayWork && <p className="job-note">Texten sparas automatiskt och följer med till fakturan.</p>}
+        {mayWork && (
+          <p className="job-note">
+            {projected.pendingText && <span className="pending-tag">Väntar på täckning</span>} Texten sparas automatiskt och
+            följer med till fakturan.
+          </p>
+        )}
+        {detail.text_versions.length > 0 && (
+          <details className="text-versions">
+            <summary>Tidigare versioner av texten ({detail.text_versions.length})</summary>
+            <p className="job-note">
+              Texter som skrevs samtidigt som en annan. Den som skrevs sist gäller; de här sparas så att inget försvinner.
+            </p>
+            <ul>
+              {detail.text_versions.map((version) => (
+                <li key={version.id}>
+                  <small className="job-muted">
+                    {version.written_by ? userLabel(version.written_by, currentUser, directory) : "Okänd"} ·{" "}
+                    {formatDateTime(version.written_at)}
+                  </small>
+                  <p>{version.text}</p>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
         {textAdjustable && (
           <>
             <p className="job-note">Texten kunden läser på fakturan. Ändringar sparas i ändringsloggen.</p>
@@ -654,6 +751,7 @@ function JobView({
 
       <JobCharges
         charges={detail.charges}
+        pendingIds={projected.pendingCharges}
         mayAdd={mayCharge}
         mayRemoveAny={isOffice}
         busy={busy}
@@ -661,7 +759,7 @@ function JobView({
         directory={directory}
         onAdd={(kind: ChargeKind, quantity: number, note: string | null) =>
           act(
-            () => apiRequest(`${jobPath}/charges`, { method: "POST", body: JSON.stringify({ kind, quantity, note }) }),
+            () => apiRequest(`${jobPath}/charges`, { method: "POST", queue: true, body: JSON.stringify({ kind, quantity, note }) }),
             "Kunde inte lägga till raden.",
             `${CHARGE_LABELS[kind]} ${formatCharge(kind, quantity)} är tillagd.`,
           )
@@ -678,6 +776,7 @@ function JobView({
       <JobPhotos
         apiRequest={apiRequest}
         photos={detail.photos}
+        pending={projected.pendingPhotos}
         mayAdd={mayPhotograph}
         mayRemoveAny={isOffice}
         busy={busy}
@@ -689,7 +788,7 @@ function JobView({
           form.append("kind", kind);
           if (caption) form.append("caption", caption);
           return act(
-            () => apiRequest(`${jobPath}/photos`, { method: "POST", body: form }),
+            () => apiRequest(`${jobPath}/photos`, { method: "POST", queue: true, body: form }),
             "Bilden kunde inte sparas.",
             "Bilden är sparad.",
           );
@@ -711,11 +810,12 @@ function JobView({
           onClick={() => {
             window.clearTimeout(saveTimer.current);
             void act(
-              () =>
-                apiRequest(`/workshop/work-orders/${job.id}/complete`, {
-                  method: "POST",
-                  body: JSON.stringify({ work_text: text }),
-                }),
+              async () => {
+                // The text first, as any save, so a text written by someone
+                // else meanwhile is kept; then the press of Klar.
+                if (text !== basedOn.current) await saveText(text);
+                return apiRequest(`/workshop/work-orders/${job.id}/complete`, { method: "POST", queue: true, body: JSON.stringify({}) });
+              },
               "Kunde inte avsluta arbetsordern.",
               "Klart! Ordern ligger nu hos kontoret för fakturering.",
             );
@@ -725,7 +825,7 @@ function JobView({
         </button>
       )}
 
-      {closed && (
+      {closed && !projected.pendingClock && (
         <BillingPanel
           apiRequest={apiRequest}
           detail={detail}
