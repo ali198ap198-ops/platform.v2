@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { loginErrorMessage } from "../src/api.ts";
+import { loginErrorMessage } from "../src/api/errors.ts";
 
 describe("loginErrorMessage", () => {
   it("shows the backend's message for wrong credentials", () => {

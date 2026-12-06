@@ -7,7 +7,7 @@ import {
   isStaleReconciliation,
   reviewConfirmationText,
   STALE_APPROVAL_HINT,
-} from "../src/workshop/reviewConfirmation.ts";
+} from "../src/warehouse/reviewConfirmation.ts";
 
 const pending = { status: "pending" as const, expected_quantity: 10, actual_quantity: 7, location_id: "van" };
 

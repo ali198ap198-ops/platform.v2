@@ -1,0 +1,169 @@
+import { useMemo } from "react";
+import { useApiQuery } from "../api/query";
+import { ChevronRight, RefreshCw } from "lucide-react";
+import { workshopErrorMessage } from "../shared/messages";
+import type { ApiRequest, StockLocation, WorkshopUser } from "../shared/types";
+import JobView from "./JobView";
+import { PRIORITY_LABELS, STATUS_LABELS, isClosed, jobDay, myJobs, plannedDayText } from "../shared/jobLogic";
+import { todayIso } from "../shared/lots";
+import type { Customer, Job, Machine, StockPart } from "../shared/jobTypes";
+
+type Props = {
+  apiRequest: ApiRequest;
+  currentUser: WorkshopUser;
+  // The open job, from the address, and how to open another (null: the list).
+  openJobId: string | null;
+  onOpenJob: (jobId: string | null) => void;
+};
+
+// One empty list for every query without an answer, so memos keep.
+const NONE: never[] = [];
+const LOAD_ERROR = "Kunde inte hämta jobben.";
+
+// What the list and a job need. Kept in the API client's cache: back from
+// a job, the list shows at once.
+function useJobData() {
+  const queries = {
+    jobs: useApiQuery<Job[]>("/workshop/work-orders"),
+    machines: useApiQuery<Machine[]>("/workshop/machines"),
+    customers: useApiQuery<Customer[]>("/workshop/customers"),
+    parts: useApiQuery<StockPart[]>("/workshop/parts"),
+    // Where material is taken from (the technician's van).
+    locations: useApiQuery<StockLocation[]>("/workshop/locations"),
+  };
+  const all = Object.values(queries);
+  return {
+    jobs: queries.jobs.data ?? NONE,
+    machines: queries.machines.data ?? NONE,
+    customers: queries.customers.data ?? NONE,
+    parts: queries.parts.data ?? NONE,
+    locations: queries.locations.data ?? NONE,
+    loading: all.some((query) => query.loading),
+    failed: all.find((query) => query.error !== null)?.error ?? null,
+    reload: () => all.forEach((query) => query.reload()),
+  };
+}
+
+// "Mina jobb": the technician's start page, made for a phone.
+function MyJobsPage({ apiRequest, currentUser, openJobId: selected, onOpenJob: open }: Props) {
+  const { jobs, machines, customers, parts, locations, loading, failed, reload } = useJobData();
+  const error = failed !== null ? workshopErrorMessage(failed, LOAD_ERROR) : "";
+
+  const machineById = useMemo(() => new Map(machines.map((m) => [m.id, m])), [machines]);
+  const customerById = useMemo(() => new Map(customers.map((c) => [c.id, c])), [customers]);
+
+  if (selected) {
+    return (
+      <JobView
+        key={selected}
+        apiRequest={apiRequest}
+        currentUser={currentUser}
+        jobId={selected}
+        parts={parts}
+        locations={locations}
+        onBack={() => open(null)}
+        onChanged={reload}
+      />
+    );
+  }
+
+  const today = todayIso();
+  const { running, today: todays, upcoming, unplanned, free, done } = myJobs(jobs, currentUser.id, today);
+
+  const card = (job: Job) => {
+    const machine = job.machine_id ? machineById.get(job.machine_id) : undefined;
+    const customer = machine ? customerById.get(machine.customer_id) : undefined;
+    return (
+      <li key={job.id}>
+        <button type="button" className="job-list-item" onClick={() => open(job.id)}>
+          <span className="job-list-main">
+            <span className="job-row spread">
+              <strong>{customer?.name ?? `Arbetsorder ${job.order_number}`}</strong>
+              <span className={`status-pill ${job.status}`}>{STATUS_LABELS[job.status]}</span>
+            </span>
+            {(job.priority !== "normal" || job.planned_date) && (
+              <span className="job-row">
+                {job.priority !== "normal" && (
+                  <span className={`priority-pill ${job.priority}`}>{PRIORITY_LABELS[job.priority]}</span>
+                )}
+                {job.planned_date && !isClosed(job.status) && (
+                  <span className={jobDay(job, today) === "overdue" ? "job-late" : "job-muted"}>
+                    {jobDay(job, today) === "overdue" ? "Försenad, " : ""}
+                    {plannedDayText(job.planned_date, today)}
+                  </span>
+                )}
+              </span>
+            )}
+            {machine && (
+              <span>
+                {machine.machine_number} · {machine.model}
+              </span>
+            )}
+            {job.description && <span className="job-muted">{job.description}</span>}
+            {customer?.address && <span className="job-muted">{customer.address}</span>}
+          </span>
+          <ChevronRight size={20} aria-hidden="true" />
+        </button>
+      </li>
+    );
+  };
+
+  return (
+    <div className="job-page">
+      <div className="job-row spread">
+        <h1>Mina jobb</h1>
+        <button type="button" className="button ghost" onClick={reload} aria-label="Uppdatera">
+          <RefreshCw size={18} />
+        </button>
+      </div>
+      {error && <p className="job-error">{error}</p>}
+      {loading ? (
+        <p className="job-note">Hämtar jobb...</p>
+      ) : (
+        <>
+          {running.length > 0 && (
+            <>
+              <h2 className="job-subhead">Pågår nu</h2>
+              <ul className="job-list">{running.map(card)}</ul>
+            </>
+          )}
+          <h2 className="job-subhead">Idag</h2>
+          <ul className="job-list">
+            {todays.length ? (
+              todays.map(card)
+            ) : (
+              <li className="job-empty">Inga jobb planerade för idag.</li>
+            )}
+          </ul>
+          {upcoming.length > 0 && (
+            <>
+              <h2 className="job-subhead">Kommande</h2>
+              <ul className="job-list">{upcoming.map(card)}</ul>
+            </>
+          )}
+          {unplanned.length > 0 && (
+            <>
+              <h2 className="job-subhead">Utan planerad dag</h2>
+              <ul className="job-list">{unplanned.map(card)}</ul>
+            </>
+          )}
+          {free.length > 0 && (
+            <>
+              <h2 className="job-subhead">Lediga jobb</h2>
+              <p className="job-note">Öppna ett ledigt jobb och tryck Påbörja för att ta det.</p>
+              <ul className="job-list">{free.map(card)}</ul>
+            </>
+          )}
+          {done.length > 0 && (
+            <>
+              <h2 className="job-subhead">Nyligen klara</h2>
+              <ul className="job-list">{done.map(card)}</ul>
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+export default MyJobsPage;

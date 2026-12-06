@@ -9,7 +9,7 @@ import {
   describeEntry,
   swedishNumber,
   type AuditEntry,
-} from "../src/audit/auditLog.ts";
+} from "../src/admin/auditLog.ts";
 
 function entry(action: string, details: Record<string, unknown>, actor: string | null = "chef@firma.se"): AuditEntry {
   return {

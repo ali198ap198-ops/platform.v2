@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { gs1Date, gs1Year, gtinCandidates, parseGs1, partForGs1 } from "../src/workshop/gs1.ts";
+import { gs1Date, gs1Year, gtinCandidates, parseGs1, partForGs1 } from "../src/shared/gs1.ts";
 import {
   EMPTY_LOT_DRAFT,
   addDays,
@@ -19,8 +19,8 @@ import {
   todayIso,
   trackingForm,
   trackingRequest,
-} from "../src/workshop/lots.ts";
-import type { PartBalance, StockLot } from "../src/workshop/types.ts";
+} from "../src/shared/lots.ts";
+import type { PartBalance, StockLot } from "../src/shared/types.ts";
 
 const TODAY = "2026-12-05";
 
@@ -89,7 +89,7 @@ describe("first expired, first out", () => {
   });
 
   it("picks nothing when only expired lots are there", () => {
-    assert.equal(fefoPick(lotsAt([lots[1]], "van"), 1, TODAY), null);
+    assert.equal(fefoPick(lotsAt(lots.slice(1, 2), "van"), 1, TODAY), null);
   });
 });
 
@@ -284,10 +284,10 @@ describe("changing how a part is traced", () => {
     const { request, problem } = trackingRequest(current, form, 0);
     assert.equal(problem, null);
     assert.equal(request?.lots.length, 3);
-    form.rows[1].quantity = "2";
+    form.rows[1] = { locationId: "a", number: "B2", quantity: "2", bestBefore: "" };
     assert.match(trackingRequest(current, form, 0).problem ?? "", /^Batcherna på A ska tillsammans bli saldot där, 4 st/);
     form.bestBefore = true;
-    form.rows[1].quantity = "1";
+    form.rows[1] = { locationId: "a", number: "B2", quantity: "1", bestBefore: "" };
     assert.equal(trackingRequest(current, form, 0).problem, "Ange bäst före-datum för B1.");
   });
 

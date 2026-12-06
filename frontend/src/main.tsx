@@ -1,10 +1,23 @@
-import { StrictMode } from 'react'
-import { createRoot } from 'react-dom/client'
-import './index.css'
-import App from './App.tsx'
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import "./design/tokens.css";
+import "./design/base.css";
+import "./design/components.css";
+import "./app/app.css";
+import "./shared/jobs.css";
+import "./warehouse/warehouse.css";
+import "./ai/ai.css";
+import App from "./app/App.tsx";
+import { applyTheme, readTheme } from "./design/theme.ts";
 
-createRoot(document.getElementById('root')!).render(
+// Before the first paint, so a dark choice never flashes light.
+applyTheme(readTheme());
+
+const root = document.getElementById("root");
+if (!root) throw new Error("index.html has no #root element");
+
+createRoot(root).render(
   <StrictMode>
     <App />
   </StrictMode>,
-)
+);

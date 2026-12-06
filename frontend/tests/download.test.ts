@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { fileNameFrom, isFileType, REPORT_FORMATS } from "../src/workshop/download.ts";
+import { fileNameFrom, isFileType, REPORT_FORMATS } from "../src/shared/download.ts";
 
 describe("isFileType", () => {
   it("knows the files the API sends", () => {

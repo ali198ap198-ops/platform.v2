@@ -27,6 +27,7 @@ Utvecklarguide och regler finns i [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md), och pl
 - **Inleverans direkt till en arbetsorder**: materialet registreras som inlevererat och uttaget på ordern i ett steg.
 - **Dokument**: varje arbetsorder har "Servicerapport (PDF)" till kunden (utfört arbete, tid, material med batch och serienummer, resor, foton och plats för underskrift, utan priser). Faktureringskön har "Fakturaunderlag (PDF)" med alla rader, kundens villkor och momsspecifikation; en fakturerad order skriver ut det låsta underlaget.
 - **Pyramid** (fliken Pyramid, för kontor och administratör): fakturerade order blir en fil med fakturaunderlag som läses in i Pyramid, och varje order kommer med en gång. Kunder och artiklar läses in från Pyramids filer: först en provkörning som visar vad som blir nytt och ändrat, och med ett enda fel i filen sparas ingenting. Filformatet (CSV med semikolon eller XML, teckenkodning och vilken kolumn som är vilket fält) ställs in i appen. Varje import och export sparas med sin fil under Körningar och syns i ändringsloggen. Kunder har ett kundnummer i Pyramid.
+- **Appen**: varje sida har en egen adress (till exempel `/jobb/<id>`, `/lager/inventering`, `/pyramid/korningar`), så att länkar, bokmärken, omladdning och bakåtknappen fungerar. Knappar och fält är minst 48 px höga för att gå att träffa med handskar, kontrasten håller WCAG AA, och appen har ljust och mörkt läge (följer enheten, eller väljs med knappen i toppen).
 - Tills företaget har sparat egna priser gäller `WORKSHOP_HOURLY_RATE` (standard 895 kr/h), `WORKSHOP_TRAVEL_RATE`, `WORKSHOP_CALLOUT_FEE`, `WORKSHOP_MILEAGE_RATE` och `WORKSHOP_VAT_PERCENT` (standard 25). Verkstadens tidszon, som avgör när en batch är utgången: `WORKSHOP_TIMEZONE` (standard Europe/Stockholm).
 
 ### 1.2 Workshop: lagerhantering och spårbarhet
@@ -115,7 +116,9 @@ AI är ett stöd för att tolka data som redan är tillförlitligt registrerad. 
 │   ├── requirements.txt       paket som servern behöver
 │   └── requirements-dev.txt   plus test- och lintverktyg
 ├── frontend/
-│   ├── src/                   React-appen; Workshop-vyerna i src/workshop/
+│   ├── src/                   React-appen: app/ (inloggning, meny, adresser), api/,
+│   │                          design/ (designsystem), field/, office/, warehouse/,
+│   │                          admin/, ai/ och shared/
 │   ├── tests/
 │   └── package.json
 ├── docs/

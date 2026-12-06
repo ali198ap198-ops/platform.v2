@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
-import { EMPTY_WEDGE, feedKey, isTypingTarget, SCANNER_KEY_GAP_MS, type WedgeState } from "../src/jobs/scannerInput.ts";
+import { EMPTY_WEDGE, feedKey, isTypingTarget, SCANNER_KEY_GAP_MS, type WedgeState } from "../src/shared/scannerInput.ts";
 
 /** Feeds the keys one after another, `gap` ms apart, and returns the codes read. */
 function type(keys: string[], gap: number, start: WedgeState = EMPTY_WEDGE): { codes: string[]; state: WedgeState } {

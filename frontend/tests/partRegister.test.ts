@@ -11,8 +11,8 @@ import {
   quantityProblem,
   quantityStep,
   roundQuantity,
-} from "../src/workshop/quantities.ts";
-import { barcodeProblem, gtinCheckDigit, guessSymbology } from "../src/workshop/barcodes.ts";
+} from "../src/shared/quantities.ts";
+import { barcodeProblem, gtinCheckDigit, guessSymbology } from "../src/warehouse/barcodes.ts";
 import {
   EMPTY_DRAFT,
   draftFromPart,
@@ -20,11 +20,11 @@ import {
   parsePrice,
   partCreate,
   partUpdate,
-} from "../src/workshop/partForm.ts";
-import { buildPartSearchIndex, partForEnter, searchParts } from "../src/workshop/partSearch.ts";
-import { findParts, partForCode } from "../src/jobs/jobLogic.ts";
-import type { Part } from "../src/workshop/types.ts";
-import type { StockPart } from "../src/jobs/types.ts";
+} from "../src/warehouse/partForm.ts";
+import { buildPartSearchIndex, partForEnter, searchParts } from "../src/warehouse/partSearch.ts";
+import { findParts, partForCode } from "../src/shared/jobLogic.ts";
+import type { Part } from "../src/shared/types.ts";
+import type { StockPart } from "../src/shared/jobTypes.ts";
 
 const pieces = { unit: "st", whole_units: true };
 const litres = { unit: "l", whole_units: false };
@@ -244,8 +244,8 @@ describe("barcodes in the stock search", () => {
 
   it("finds a part by its whole barcode and lets Enter pick it", () => {
     const result = searchParts(index, "7350012405991", 10);
-    assert.equal(result.matches[0].part.id, "p1");
-    assert.equal(result.matches[0].via, "barcode");
+    assert.equal(result.matches[0]?.part.id, "p1");
+    assert.equal(result.matches[0]?.via, "barcode");
     assert.equal(partForEnter(result)?.part.id, "p1");
   });
 

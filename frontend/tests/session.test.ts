@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { createSession, SessionExpiredError } from "../src/session.ts";
+import { createSession, SessionExpiredError } from "../src/api/session.ts";
 
 type Call = { url: string; init: RequestInit };
 
@@ -48,7 +48,7 @@ describe("session", () => {
     assert.equal(response.status, 200);
     assert.equal(session.token(), "A1");
     assert.equal(storage.data.get("access_token"), "A1");
-    assert.equal(server.calls[0].init.credentials, "include");
+    assert.equal(server.calls[0]?.init.credentials, "include");
   });
 
   it("keeps no token after a failed login", async () => {
@@ -69,9 +69,9 @@ describe("session", () => {
 
     await session.fetch("/workshop/parts");
 
-    assert.equal(server.calls[0].url, "http://api/workshop/parts");
+    assert.equal(server.calls[0]?.url, "http://api/workshop/parts");
     assert.equal(auth(server.calls[0]), "Bearer A1");
-    assert.equal(server.calls[0].init.credentials, "include");
+    assert.equal(server.calls[0]?.init.credentials, "include");
   });
 
   it("refreshes once on 401 and retries with the new token", async () => {
@@ -160,7 +160,7 @@ describe("session", () => {
 
     await session.fetch("/x", { method: "POST", headers: { "Content-Type": "application/json" } });
 
-    const headers = new Headers(server.calls[0].init.headers);
+    const headers = new Headers(server.calls[0]?.init.headers);
     assert.equal(headers.get("Content-Type"), "application/json");
     assert.equal(headers.get("Authorization"), "Bearer A1");
   });

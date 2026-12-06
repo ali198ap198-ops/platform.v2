@@ -12,12 +12,10 @@ import {
   canManageDocuments,
   canManageUsers,
   canUseAiAssistant,
-  jobsPageLabel,
   roleLabel,
-  startPageForRole,
   type Permission,
   type UserRole,
-} from "../src/roles.ts";
+} from "../src/shared/roles.ts";
 
 const TENANT = "ae0e03c8-4145-4d90-af81-89f20f8dba06";
 const ALL_ROLES = Object.keys(ROLE_PERMISSIONS) as UserRole[];
@@ -78,22 +76,6 @@ describe("canChangeRole", () => {
   });
 });
 
-describe("start page", () => {
-  it("starts every workshop role on the work orders and a platform admin on the AI", () => {
-    for (const role of ALL_ROLES) {
-      assert.equal(startPageForRole(role), role === "platform_admin" ? "chat" : "jobs");
-    }
-  });
-
-  it("calls the page Mina jobb for people in the field and Arbetsordrar for the office", () => {
-    assert.equal(jobsPageLabel("technician"), "Mina jobb");
-    assert.equal(jobsPageLabel("warehouse"), "Mina jobb");
-    assert.equal(jobsPageLabel("customer_admin"), "Arbetsordrar");
-    assert.equal(jobsPageLabel("office"), "Arbetsordrar");
-    assert.equal(jobsPageLabel("viewer"), "Arbetsordrar");
-  });
-});
-
 describe("permissions", () => {
   it("shows users only to administrators", () => {
     assert.deepEqual(ALL_ROLES.filter(canManageUsers), ["platform_admin", "customer_admin"]);
@@ -111,18 +93,18 @@ describe("permissions", () => {
       "utf8",
     );
     const enumBody = source.slice(source.indexOf("class Permission"), source.indexOf("ROLE_DESCRIPTIONS"));
-    const backendPermissions = [...enumBody.matchAll(/^\s+\w+ = "(\w+)"/gm)].map((m) => m[1]);
+    const backendPermissions = [...enumBody.matchAll(/^\s+\w+ = "(\w+)"/gm)].map((m) => m[1] ?? "");
     const table = source.slice(source.indexOf("ROLE_PERMISSIONS: dict"));
     const backend = new Map<string, Set<string>>();
     for (const match of table.matchAll(/UserRole\.(\w+):\s*(set\(Permission\)|\{[^}]*\})/g)) {
-      const role = match[1].toLowerCase();
-      const entry = match[2];
+      const role = (match[1] ?? "").toLowerCase();
+      const entry = match[2] ?? "";
       backend.set(
         role,
         new Set(
           entry === "set(Permission)"
             ? backendPermissions
-            : [...entry.matchAll(/Permission\.(\w+)/g)].map((m) => m[1].toLowerCase()),
+            : [...entry.matchAll(/Permission\.(\w+)/g)].map((m) => (m[1] ?? "").toLowerCase()),
         ),
       );
     }

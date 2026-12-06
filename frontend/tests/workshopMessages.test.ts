@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { translateBackendMessage } from "../src/workshop/messages.ts";
+import { translateBackendMessage } from "../src/shared/messages.ts";
 
 describe("batch and serial number messages in Swedish", () => {
   it("translates the fixed messages", () => {

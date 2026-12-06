@@ -1,0 +1,153 @@
+import { useState } from "react";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
+import { ClipboardList, Ellipsis, FileText, History, LogOut, Menu, MessageSquare, Monitor, Moon, Package, Sun, Users, Wrench, type LucideIcon } from "lucide-react";
+import { THEME_LABELS, applyTheme, nextTheme, readTheme, type ThemeChoice } from "../design/theme";
+import { roleLabel, type UserRole } from "../shared/roles";
+import { activeItem, bottomNavigation, navigationFor, type NavItem, type NavKey } from "./navigation";
+
+const THEME_ICONS: Record<ThemeChoice, LucideIcon> = { auto: Monitor, light: Sun, dark: Moon };
+
+const ICONS: Record<NavKey, LucideIcon> = {
+  jobs: ClipboardList,
+  warehouse: Package,
+  chat: MessageSquare,
+  documents: FileText,
+  users: Users,
+  audit: History,
+};
+
+// Same breakpoint as the narrow-screen rules in app.css. On such screens the
+// sidebar starts closed and covers the content while it is open.
+const NARROW_SCREEN = "(max-width: 700px)";
+
+function isNarrowScreen(): boolean {
+  return typeof window.matchMedia === "function" && window.matchMedia(NARROW_SCREEN).matches;
+}
+
+type Props = {
+  user: { email: string; role: UserRole };
+  onLogout: () => void;
+};
+
+// The frame around every page: the menu (a sidebar, and a tab bar at the
+// bottom on phones), the top bar with the page name and who is signed in.
+function Layout({ user, onLogout }: Props) {
+  const [sidebarOpen, setSidebarOpen] = useState(() => !isNarrowScreen());
+  const [theme, setTheme] = useState<ThemeChoice>(readTheme);
+  const ThemeIcon = THEME_ICONS[theme];
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const navigation = navigationFor(user.role);
+  const current = activeItem(navigation, pathname);
+  const bottom = bottomNavigation(navigation);
+  const currentInMore = bottom.more && !bottom.tabs.some((item) => item.key === current?.key);
+
+  const link = (item: NavItem, className: string, iconSize: number, onClick?: () => void) => {
+    const Icon = ICONS[item.key];
+    const active = current?.key === item.key;
+    return (
+      <NavLink
+        key={item.key}
+        to={item.path}
+        className={`${className}${active ? " active" : ""}`}
+        aria-current={active ? "page" : undefined}
+        onClick={onClick}
+      >
+        <Icon size={iconSize} aria-hidden="true" />
+        <span>{item.label}</span>
+      </NavLink>
+    );
+  };
+
+  return (
+    <div className="app">
+      <aside className={`sidebar ${sidebarOpen ? "" : "closed"}`}>
+        <div className="brand">
+          <Wrench size={28} aria-hidden="true" />
+          <span>Fältkoll</span>
+        </div>
+        <nav aria-label="Meny">
+          {navigation.map((item) =>
+            link(item, "nav-item", 20, () => {
+              if (isNarrowScreen()) setSidebarOpen(false);
+            }),
+          )}
+        </nav>
+        <div className="sidebar-bottom">
+          <button
+            type="button"
+            className="nav-item"
+            onClick={() => {
+              // The next user starts on their own start page.
+              navigate("/", { replace: true });
+              onLogout();
+            }}
+          >
+            <LogOut size={20} aria-hidden="true" />
+            <span>Logga ut</span>
+          </button>
+        </div>
+      </aside>
+
+      {sidebarOpen && (
+        // Only displayed on narrow screens, where the open sidebar covers
+        // the content: a tap outside it closes it.
+        <button type="button" className="sidebar-backdrop" aria-label="Stäng menyn" onClick={() => setSidebarOpen(false)} />
+      )}
+
+      <main className="main">
+        <header className="topbar">
+          <button
+            type="button"
+            className="menu-button"
+            onClick={() => setSidebarOpen(!sidebarOpen)}
+            aria-label={sidebarOpen ? "Dölj menyn" : "Visa menyn"}
+            aria-expanded={sidebarOpen}
+          >
+            <Menu size={22} aria-hidden="true" />
+          </button>
+          <span className="topbar-title">{current?.label ?? "Fältkoll"}</span>
+          <button
+            type="button"
+            className="menu-button theme-button"
+            onClick={() => {
+              const next = nextTheme(theme);
+              applyTheme(next);
+              setTheme(next);
+            }}
+            aria-label={`Färgtema: ${THEME_LABELS[theme]}. Byt till ${THEME_LABELS[nextTheme(theme)].toLowerCase()}.`}
+            title={`Färgtema: ${THEME_LABELS[theme]}`}
+          >
+            <ThemeIcon size={20} aria-hidden="true" />
+          </button>
+          <span className="user-label">
+            <span className="user-email">{user.email}</span>
+            <span className="user-role-badge">{roleLabel(user.role)}</span>
+          </span>
+        </header>
+
+        <section className="content">
+          <Outlet />
+        </section>
+      </main>
+
+      {/* Phones: the pages as tabs at the bottom, within thumb's reach. */}
+      <nav className="bottom-nav" aria-label="Sidor">
+        {bottom.tabs.map((item) => link(item, "bottom-nav-item", 24))}
+        {bottom.more && (
+          <button
+            type="button"
+            className={`bottom-nav-item${currentInMore ? " active" : ""}`}
+            onClick={() => setSidebarOpen(true)}
+            aria-expanded={sidebarOpen}
+          >
+            <Ellipsis size={24} aria-hidden="true" />
+            <span>Mer</span>
+          </button>
+        )}
+      </nav>
+    </div>
+  );
+}
+
+export default Layout;

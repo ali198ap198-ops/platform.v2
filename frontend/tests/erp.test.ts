@@ -14,7 +14,7 @@ import {
   type IntegrationRun,
   type IntegrationSettings,
   type SettingsForm,
-} from "../src/jobs/erpLogic.ts";
+} from "../src/office/erpLogic.ts";
 
 // GET /workshop/integration/settings before anything is saved: the
 // backend's default_config() and field catalog.

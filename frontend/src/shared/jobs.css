@@ -1,0 +1,790 @@
+.contact-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  color: var(--color-accent-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.machine-card {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-line);
+}
+
+.machine-card summary {
+  margin-top: 8px;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  color: var(--color-accent-text);
+  font-weight: 600;
+}
+
+.history {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 14px;
+}
+
+.history > li {
+  padding-top: 8px;
+  border-top: 1px solid var(--color-line);
+}
+
+.history-parts {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  font-size: 13px;
+}
+
+.job-task {
+  margin: 12px 0 0;
+}
+
+/* Clock */
+.clock-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.clock-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sessions summary,
+.machine-history summary {
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  color: var(--color-accent-text);
+  font-weight: 600;
+}
+
+.sessions ul {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 14px;
+}
+
+.sessions li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid var(--color-line);
+}
+
+.clock {
+  font-size: 40px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 1px;
+  color: var(--color-text-soft);
+}
+
+.clock.running {
+  color: var(--color-success-text);
+}
+
+.job-page .button.big-round {
+  min-height: 64px;
+  min-width: 120px;
+  border-radius: 999px;
+  font-size: 17px;
+}
+
+/* Parts */
+.part-adder {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.part-adder-row {
+  display: flex;
+  gap: 8px;
+}
+
+.part-adder-row input,
+.job-search,
+.job-field input,
+.job-field select,
+.job-field textarea,
+.work-text {
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  font: inherit;
+  font-size: 16px; /* 16px keeps iOS from zooming in on focus */
+  background: var(--color-surface);
+  color: inherit;
+}
+
+.part-adder-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.part-hits {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--color-line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.part-hits li + li {
+  border-top: 1px solid var(--color-line);
+}
+
+.part-hits button {
+  width: 100%;
+  min-height: 56px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border: none;
+  background: var(--color-surface);
+  text-align: left;
+  cursor: pointer;
+}
+
+.part-hits button:hover {
+  background: var(--color-surface-muted);
+}
+
+.part-hits span {
+  display: flex;
+  flex-direction: column;
+}
+
+.part-hits small {
+  color: var(--color-text-muted);
+}
+
+.lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.lines li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas:
+    "name amount"
+    "qty qty";
+  gap: 6px 10px;
+  padding: 10px 0;
+  border-top: 1px solid var(--color-line);
+}
+
+.line-name {
+  grid-area: name;
+  display: flex;
+  flex-direction: column;
+}
+
+.line-name small {
+  color: var(--color-text-muted);
+}
+
+.line-qty {
+  grid-area: qty;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-weight: 600;
+}
+
+.line-amount {
+  grid-area: amount;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+@media (min-width: 560px) {
+  .lines li {
+    grid-template-columns: 1fr auto 110px;
+    grid-template-areas: "name qty amount";
+    align-items: center;
+  }
+
+  .line-amount {
+    text-align: right;
+  }
+}
+
+.work-text {
+  min-height: 120px;
+  resize: vertical;
+}
+
+/* Totals */
+.sums {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  row-gap: 6px;
+  margin: 0 0 8px;
+}
+
+.sums dt {
+  padding-right: 12px;
+}
+
+.sums dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.sums .sum-total {
+  padding-top: 8px;
+  border-top: 1px solid var(--color-line);
+  font-weight: 700;
+  font-size: 18px;
+}
+
+.job-field textarea {
+  min-height: 80px;
+}
+
+.registry {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.registry > li {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.machine-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.machine-list li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid var(--color-line);
+}
+
+/* The machine's name takes the line; on a phone its buttons go below it. */
+.machine-list li > :first-child {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+/* Barcode scanner */
+.scanner {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: var(--color-overlay);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.scanner-box {
+  width: min(480px, 100%);
+  background: var(--color-surface);
+  border-radius: 16px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.scanner-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.scanner-video {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background: var(--color-nav-bg);
+  border-radius: 10px;
+}
+
+.scanner .button {
+  min-height: 48px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  border: 1px solid var(--color-accent-border);
+  color: var(--color-accent-text);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+@media (max-width: 700px) {
+  .clock {
+    font-size: 34px;
+  }
+}
+
+/* Amount of a part sold by the litre or metre */
+.part-amount {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 12px;
+  border: 1px solid var(--color-line);
+  border-radius: 10px;
+  background: var(--color-surface-muted);
+}
+
+.part-amount label {
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.part-amount-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.part-amount-row input {
+  width: 7em;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  font-size: 18px;
+}
+
+/* Which serial numbers or batch the technician takes */
+.lot-prompt > strong {
+  font-size: 17px;
+}
+
+.lot-prompt input {
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  font-size: 18px;
+}
+
+.lot-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lot-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.lot-choice small {
+  color: var(--color-text-muted);
+}
+
+.lot-choice.picked {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+.lot-choice.expired small {
+  color: var(--color-danger-text);
+}
+
+.line-name .line-lots {
+  color: var(--color-text-soft);
+}
+
+.job-plan {
+  margin: 10px 0 0;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.job-late {
+  color: var(--color-danger-text);
+  font-weight: 600;
+  font-size: 14px;
+}
+
+/* Travel */
+.charges {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.charges li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--color-line);
+}
+
+.charges li > span:first-child {
+  flex: 1;
+}
+
+.charge-amount {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.charge-form .job-row {
+  flex-wrap: wrap;
+  align-items: flex-end;
+}
+
+/* Photos */
+.photo-strip {
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+}
+
+.photo-thumb {
+  width: 96px;
+  padding: 0;
+  border: 1px solid var(--color-line);
+  border-radius: 10px;
+  background: var(--color-surface);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  cursor: pointer;
+}
+
+.photo-thumb img,
+.photo-thumb .photo-loading,
+.photo-thumb .photo-missing {
+  width: 96px;
+  height: 96px;
+  object-fit: cover;
+  display: block;
+  background: var(--color-surface-sunken);
+}
+
+.photo-thumb span {
+  font-size: 12px;
+  padding: 2px 4px;
+  text-align: center;
+}
+
+.photo-missing {
+  font-size: 11px;
+  color: var(--color-text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.photo-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: var(--color-overlay);
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  gap: 10px;
+}
+
+.photo-viewer-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  color: var(--color-on-accent);
+}
+
+.photo-large {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  height: auto;
+  object-fit: contain;
+}
+
+.photo-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.job-page .photo-take {
+  min-height: 56px;
+  cursor: pointer;
+}
+
+.job-page .photo-take.disabled {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+/* Torch */
+.scanner .icon-button.on {
+  background: var(--color-warning-soft);
+}
+
+.basis-lines {
+  list-style: none;
+  margin: 8px 0 12px;
+  padding: 0;
+}
+
+.basis-lines > li {
+  padding: 10px 0;
+  border-top: 1px solid var(--color-line);
+}
+
+.basis-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.basis-line .line-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.basis-line .line-amount {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.basis-line .icon-button {
+  width: 40px;
+  height: 40px;
+}
+
+.missing-price {
+  color: var(--color-warning-text);
+  font-weight: 600;
+}
+
+.adjusted-tag,
+.archived-tag {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  vertical-align: middle;
+}
+
+.adjusted-tag {
+  background: var(--color-warning-soft);
+  color: var(--color-warning-text);
+}
+
+.archived-tag {
+  background: var(--color-surface-sunken);
+  color: var(--color-text-soft);
+}
+
+.basis-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-line);
+}
+
+.order-edit {
+  margin-top: 12px;
+}
+
+.order-edit summary {
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  color: var(--color-accent-text);
+  font-weight: 600;
+}
+
+.order-edit .job-form {
+  margin-top: 8px;
+}
+
+/* Customers and machines */
+.registry-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.registry > li.archived,
+.machine-list li.archived {
+  opacity: 0.7;
+}
+
+.machine-list li.editing {
+  display: block;
+  padding: 12px 0;
+}
+
+.prices small {
+  font-weight: 400;
+}
+
+/* Pyramid: files in and out */
+.erp {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.erp-list,
+.erp-runs,
+.erp-problems,
+.erp-changes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.erp-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--color-line);
+  font-size: 14px;
+}
+
+.erp-list li.warn {
+  color: var(--color-warning-text);
+}
+
+.erp-runs {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.erp-runs > li {
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-left: 4px solid var(--color-success);
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+
+.erp-runs > li.failed {
+  border-left-color: var(--color-danger);
+}
+
+.erp-result {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--color-success-border);
+  background: var(--color-success-soft);
+}
+
+.erp-result.failed {
+  border-color: var(--color-danger-border);
+  background: var(--color-danger-soft);
+}
+
+.erp-problems li,
+.erp-changes li {
+  padding: 4px 0;
+  font-size: 14px;
+  border-top: 1px solid var(--color-line);
+}
+
+.erp-problems li {
+  color: var(--color-danger-text);
+}
+
+.erp-problem {
+  color: var(--color-danger-text);
+  font-size: 14px;
+}
+
+.erp-mapping {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 14px 14px;
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+}
+
+.erp-mapping legend {
+  padding: 0 6px;
+  font-weight: 700;
+  color: var(--color-text-soft);
+}
+
+@media (min-width: 760px) {
+  .erp-mapping {
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  }
+}

@@ -16,8 +16,8 @@ import {
   partPriceChange,
   pricesForm,
   pricesPayload,
-} from "../src/jobs/billingLogic.ts";
-import type { InvoiceBasis, InvoiceBasisLine, Prices } from "../src/jobs/types";
+} from "../src/office/billingLogic.ts";
+import type { InvoiceBasis, InvoiceBasisLine, Prices } from "../src/shared/jobTypes";
 
 // formatMoney writes amounts the Swedish way ("1 118,75 kr", "450 kr"),
 // with no-break spaces between thousands; compared with ordinary spaces.
@@ -93,6 +93,7 @@ describe("basisText", () => {
       frozen: false,
       created_at: null,
       created_by: null,
+      billed_to: null,
       lines: [
         line({ kind: "labor", ref_id: null, description: "Arbete", quantity: 1.25, unit: "h", unit_price: "895.00", amount: "1118.75" }),
         line({ description: "Olja", quantity: 4.5, unit: "l", unit_price: "100.00", discount_percent: "10.00", amount: "405.00" }),
