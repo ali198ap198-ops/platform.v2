@@ -25,7 +25,7 @@ function job(overrides: Partial<Job>): Job {
     id: "j", order_number: "1001", description: null, status: "open",
     created_at: "2026-12-05T08:00:00Z", machine_id: null, assigned_to: null,
     work_text: null, priority: "normal", planned_date: null,
-    timer_started_at: null, worked_seconds: 0, billed_hours: null,
+    timer_started_at: null, worked_seconds: 0, billed_hours: null, hourly_rate: null,
     completed_at: null, completed_by: null, invoiced_at: null, invoiced_by: null,
     ...overrides,
   };
@@ -65,9 +65,9 @@ describe("formatting", () => {
 
 describe("findParts", () => {
   const parts: StockPart[] = [
-    { id: "a", article_number: "10-4410", name: "Bromsskiva fram", stock_quantity: 4, location: "14B", aliases: ["7350012440109"] },
-    { id: "b", article_number: "10-4415", name: "Bromsbelägg sats fram", stock_quantity: 6, location: "14B" },
-    { id: "c", article_number: "90-0825", name: "Skruv M8x25", stock_quantity: 200, location: "1A" },
+    { id: "a", article_number: "10-4410", name: "Bromsskiva fram", stock_quantity: 4, unit: "st", whole_units: true, location: "14B", aliases: ["7350012440109"] },
+    { id: "b", article_number: "10-4415", name: "Bromsbelägg sats fram", stock_quantity: 6, unit: "st", whole_units: true, location: "14B" },
+    { id: "c", article_number: "90-0825", name: "Skruv M8x25", stock_quantity: 200, unit: "st", whole_units: true, location: "1A" },
   ];
 
   it("finds exactly one part by scanned barcode or article number", () => {

@@ -328,7 +328,7 @@ function PartLotsSection({ part, locationsById, canManage, actions }: Props) {
                 onClick={() =>
                   setForm({
                     ...form,
-                    rows: [...form.rows, { locationId: stocked[0].location_id, number: "", quantity: "", bestBefore: "" }],
+                    rows: [...form.rows, { locationId: stocked[0]?.location_id ?? "", number: "", quantity: "", bestBefore: "" }],
                   })
                 }
               >

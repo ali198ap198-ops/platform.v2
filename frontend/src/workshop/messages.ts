@@ -204,7 +204,7 @@ const BACKEND_MESSAGES: Record<string, string> = {
 // in them. Quantities come as "2.5"; shown as "2,5".
 const PATTERN_MESSAGES: [RegExp, (match: RegExpExecArray) => string][] = [
   [/^(.+) is listed twice$/, (match) => `${match[1]} finns två gånger i listan.`],
-  [/^At most ([\d.]+) on one row$/, (match) => `Högst ${match[1].replace(".", ",")} på en rad.`],
+  [/^At most ([\d.]+) on one row$/, (match) => `Högst ${(match[1] ?? "").replace(".", ",")} på en rad.`],
   [/^Give the best-before date of (.+)$/, (match) => `Ange bäst före-datum för ${match[1]}.`],
   [
     /^(.+) already has the best-before date (\d{4}-\d{2}-\d{2})$/,
@@ -213,11 +213,11 @@ const PATTERN_MESSAGES: [RegExp, (match: RegExpExecArray) => string][] = [
   [/^Serial number (.+) is already in stock$/, (match) => `Serienumret ${match[1]} finns redan i lager.`],
   [
     /^Only (-?[\d.]+) of (.+) is on the work order$/,
-    (match) => `Det finns bara ${match[1].replace(".", ",")} av ${match[2]} på ordern.`,
+    (match) => `Det finns bara ${(match[1] ?? "").replace(".", ",")} av ${match[2]} på ordern.`,
   ],
   [
     /^The lots at (.+) must add up to its stock of (-?[\d.]+)$/,
-    (match) => `Batcherna på ${match[1]} ska tillsammans bli saldot där, ${match[2].replace(".", ",")}.`,
+    (match) => `Batcherna på ${match[1]} ska tillsammans bli saldot där, ${(match[2] ?? "").replace(".", ",")}.`,
   ],
   [
     /^(\d+) lines are not counted yet\. Count them \(0 if none are there\)\.$/,
@@ -309,9 +309,10 @@ function isForbiddenCharacterError(detail: unknown): boolean {
 }
 
 export function translateBackendMessage(message: string): string {
-  if (message in BACKEND_MESSAGES) return BACKEND_MESSAGES[message];
+  const known = Object.hasOwn(BACKEND_MESSAGES, message) ? BACKEND_MESSAGES[message] : undefined;
+  if (known !== undefined) return known;
   const onOrder = /^Only (-?[\d.]+) of this part is on the work order$/.exec(message);
-  if (onOrder) return `Det finns bara ${onOrder[1].replace(".", ",")} av artikeln på ordern.`;
+  if (onOrder) return `Det finns bara ${(onOrder[1] ?? "").replace(".", ",")} av artikeln på ordern.`;
   for (const [pattern, translate] of PATTERN_MESSAGES) {
     const match = pattern.exec(message);
     if (match) return translate(match);

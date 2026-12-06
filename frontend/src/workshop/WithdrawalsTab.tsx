@@ -64,7 +64,7 @@ function WithdrawalsTab({
   // for the same work order in a row.
   const userDirectory = useUserDirectory();
   const [workOrderId, setWorkOrderId] = useState(
-    workOrders.length === 1 ? workOrders[0].id : ""
+    workOrders.length === 1 ? (workOrders[0]?.id ?? "") : ""
   );
   const [partId, setPartId] = useState<string | null>(null);
   // Where the material is taken from: the user's van, else where the part

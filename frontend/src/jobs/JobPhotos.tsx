@@ -104,6 +104,7 @@ function JobPhotos({ apiRequest, photos, mayAdd, mayRemoveAny, busy, currentUser
   const [caption, setCaption] = useState("");
 
   if (!mayAdd && photos.length === 0) return null;
+  const latest = photos.at(-1);
   const mayRemove = (photo: JobPhoto) => mayAdd && (mayRemoveAny || photo.user_id === currentUser.id);
   return (
     <section className="job-card">
@@ -119,10 +120,9 @@ function JobPhotos({ apiRequest, photos, mayAdd, mayRemoveAny, busy, currentUser
           }}
         />
       )}
-      {photos.length > 0 && (
+      {latest && (
         <p className="job-note">
-          Senaste: {PHOTO_KIND_LABELS[photos[photos.length - 1].kind]} ·{" "}
-          {userLabel(photos[photos.length - 1].user_id, currentUser, directory)}
+          Senaste: {PHOTO_KIND_LABELS[latest.kind]} · {userLabel(latest.user_id, currentUser, directory)}
         </p>
       )}
       {mayAdd && (

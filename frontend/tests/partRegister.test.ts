@@ -244,8 +244,8 @@ describe("barcodes in the stock search", () => {
 
   it("finds a part by its whole barcode and lets Enter pick it", () => {
     const result = searchParts(index, "7350012405991", 10);
-    assert.equal(result.matches[0].part.id, "p1");
-    assert.equal(result.matches[0].via, "barcode");
+    assert.equal(result.matches[0]?.part.id, "p1");
+    assert.equal(result.matches[0]?.via, "barcode");
     assert.equal(partForEnter(result)?.part.id, "p1");
   });
 

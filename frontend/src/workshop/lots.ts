@@ -94,8 +94,8 @@ export function fefoPick(here: LotHere[], quantity: number, today: string): LotL
     picked.push({ number: lot.number, quantity: take });
     remaining = roundQuantity(remaining - take);
   }
-  if (remaining > 0) {
-    const last = picked[picked.length - 1];
+  const last = picked.at(-1);
+  if (remaining > 0 && last) {
     last.quantity = roundQuantity(last.quantity + remaining);
   }
   return picked;

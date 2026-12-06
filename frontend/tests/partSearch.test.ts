@@ -30,6 +30,19 @@ function part(
     description: null,
     stock_quantity: 5,
     created_at: "2026-11-01T10:00:00Z",
+    unit: "st",
+    whole_units: true,
+    unit_price: "0.00",
+    purchase_price: null,
+    min_level: null,
+    below_minimum: false,
+    default_location_id: null,
+    location: null,
+    needs_count: false,
+    stock_balances: [],
+    has_image: false,
+    image_file: null,
+    barcodes: [],
     aliases: options.aliases ?? [],
     retired_numbers: options.retired_numbers ?? [],
   };
@@ -79,10 +92,10 @@ describe("searchParts", () => {
     const result = searchParts([part("B-1"), filter], "sup-99", 8);
 
     assert.equal(result.total, 1);
-    assert.equal(result.matches[0].part, filter);
-    assert.equal(result.matches[0].via, "alias");
-    assert.equal(result.matches[0].alias, "SUP-99");
-    assert.equal(result.matches[0].exact, true);
+    assert.equal(result.matches[0]?.part, filter);
+    assert.equal(result.matches[0]?.via, "alias");
+    assert.equal(result.matches[0]?.alias, "SUP-99");
+    assert.equal(result.matches[0]?.exact, true);
   });
 
   it("puts exact number matches first", () => {
@@ -102,9 +115,9 @@ describe("searchParts", () => {
     assert.equal(result.total, 0);
     assert.deepEqual(result.matches, []);
     assert.equal(result.historicalTotal, 1);
-    assert.equal(result.historical[0].part, old);
-    assert.equal(result.historical[0].number, "OLD-1");
-    assert.equal(result.historical[0].retiredAt, RETIRED_AT);
+    assert.equal(result.historical[0]?.part, old);
+    assert.equal(result.historical[0]?.number, "OLD-1");
+    assert.equal(result.historical[0]?.retiredAt, RETIRED_AT);
   });
 
   it("does not repeat an actively matched part for a partial historical match", () => {
@@ -126,9 +139,9 @@ describe("searchParts", () => {
 
     assert.equal(result.total, 1);
     assert.equal(result.historicalExact, 1);
-    assert.equal(result.historical[0].part, both);
-    assert.equal(result.historical[0].exact, true);
-    assert.equal(result.historical[0].active, true);
+    assert.equal(result.historical[0]?.part, both);
+    assert.equal(result.historical[0]?.exact, true);
+    assert.equal(result.historical[0]?.active, true);
   });
 
   it("returns all parts (limited) for an empty query", () => {
@@ -182,8 +195,8 @@ describe("partForEnter", () => {
     const current = part("OLD-1");
     const result = searchParts([previous, current], "old-1", 8);
 
-    assert.equal(result.matches[0].part, current);
-    assert.equal(result.historical[0].part, previous);
+    assert.equal(result.matches[0]?.part, current);
+    assert.equal(result.historical[0]?.part, previous);
     assert.equal(partForEnter(result), null);
   });
 
@@ -207,7 +220,7 @@ describe("regressions", () => {
     const result = searchParts([exact, other], "flt-1", 8);
 
     assert.equal(result.historicalTotal, 1);
-    assert.equal(result.historical[0].exact, false);
+    assert.equal(result.historical[0]?.exact, false);
     assert.equal(result.historicalExact, 0);
     assert.equal(partForEnter(result)?.part, exact);
   });
@@ -265,9 +278,9 @@ describe("exact retired numbers on actively matching parts", () => {
     assert.deepEqual(result.matches.map((m) => m.part), [current, previous]);
     assert.equal(result.historicalExact, 1);
     assert.equal(result.historical.length, 1);
-    assert.equal(result.historical[0].part, previous);
-    assert.equal(result.historical[0].number, "MIGTEST-P2");
-    assert.equal(result.historical[0].active, true);
+    assert.equal(result.historical[0]?.part, previous);
+    assert.equal(result.historical[0]?.number, "MIGTEST-P2");
+    assert.equal(result.historical[0]?.active, true);
     // The history must be seen: Enter does not pick B automatically.
     assert.equal(partForEnter(result), null);
   });
@@ -281,7 +294,7 @@ describe("exact retired numbers on actively matching parts", () => {
     const result = searchParts([previous, part("BRK-1")], "flt-7", 8);
 
     assert.equal(result.total, 1);
-    assert.equal(result.matches[0].exact, false);
+    assert.equal(result.matches[0]?.exact, false);
     assert.equal(result.historicalExact, 1);
     assert.equal(partForEnter(result), null);
     // The new number itself is selected normally.
@@ -337,8 +350,8 @@ describe("exact retired numbers on actively matching parts", () => {
     );
 
     assert.equal(result.total, 3);
-    assert.equal(result.matches[0].part, reusedOn);
-    assert.equal(result.matches[0].exact, true);
+    assert.equal(result.matches[0]?.part, reusedOn);
+    assert.equal(result.matches[0]?.exact, true);
     assert.deepEqual(
       new Set(result.matches.slice(1).map((m) => m.part)),
       new Set([formerOwner, longer])
@@ -377,7 +390,7 @@ describe("older backend without aliases and retired_numbers", () => {
     const result = searchParts([legacy, part("B-1")], "a-1", 8);
 
     assert.equal(result.total, 1);
-    assert.equal(result.matches[0].part, legacy);
+    assert.equal(result.matches[0]?.part, legacy);
     assert.equal(result.historicalTotal, 0);
     assert.equal(partForEnter(result)?.part, legacy);
   });

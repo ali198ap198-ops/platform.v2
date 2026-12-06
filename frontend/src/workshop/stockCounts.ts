@@ -143,12 +143,10 @@ export function noneDraft(drafts: CountDrafts, line: CountedLine): CountDrafts {
 /** The entries to save, in the order of `lines`. A zero is saved only for
  * a line not counted yet: on a counted line it adds nothing. */
 export function pendingEntries(lines: CountedLine[], pending: PendingCounts): StockCountEntryCreate[] {
-  return lines
-    .filter((line) => {
-      const amount = pending[line.id];
-      return amount !== undefined && (amount !== 0 || line.counted === null);
-    })
-    .map((line) => ({ line_id: line.id, quantity: pending[line.id] }));
+  return lines.flatMap((line) => {
+    const amount = pending[line.id];
+    return amount !== undefined && (amount !== 0 || line.counted === null) ? [{ line_id: line.id, quantity: amount }] : [];
+  });
 }
 
 /** The typed amounts of the lines just saved, removed. */

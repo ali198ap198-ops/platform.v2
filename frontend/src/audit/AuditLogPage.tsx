@@ -35,7 +35,7 @@ function AuditLogPage({ apiRequest }: Props) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
 
-  const actions = filter === null ? null : AUDIT_FILTERS[filter].actions;
+  const actions = filter === null ? null : (AUDIT_FILTERS[filter]?.actions ?? null);
   const key = `${filter ?? "all"}:${reloads}`;
   const current = loaded?.key === key ? loaded : null;
   const loading = current === null || loadingOlder;
@@ -60,10 +60,11 @@ function AuditLogPage({ apiRequest }: Props) {
   }, [apiRequest, actions, key]);
 
   async function loadOlder() {
-    if (!current || entries.length === 0) return;
+    const oldest = entries.at(-1);
+    if (!current || !oldest) return;
     setLoadingOlder(true);
     try {
-      const before = entries[entries.length - 1].created_at;
+      const before = oldest.created_at;
       const page = (await apiRequest(auditLogPath(actions, before))) as AuditEntry[];
       setLoaded({
         ...current,

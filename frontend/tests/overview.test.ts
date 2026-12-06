@@ -113,8 +113,8 @@ describe("latestWithdrawals", () => {
     );
     const result = latestWithdrawals(items);
     assert.equal(result.length, 10);
-    assert.equal(result[0].id, "w11");
-    assert.equal(result[9].id, "w2");
+    assert.equal(result[0]?.id, "w11");
+    assert.equal(result[9]?.id, "w2");
   });
 
   it("compares times, not strings, when the precision differs", () => {

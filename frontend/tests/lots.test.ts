@@ -89,7 +89,7 @@ describe("first expired, first out", () => {
   });
 
   it("picks nothing when only expired lots are there", () => {
-    assert.equal(fefoPick(lotsAt([lots[1]], "van"), 1, TODAY), null);
+    assert.equal(fefoPick(lotsAt(lots.slice(1, 2), "van"), 1, TODAY), null);
   });
 });
 
@@ -284,10 +284,10 @@ describe("changing how a part is traced", () => {
     const { request, problem } = trackingRequest(current, form, 0);
     assert.equal(problem, null);
     assert.equal(request?.lots.length, 3);
-    form.rows[1].quantity = "2";
+    form.rows[1] = { locationId: "a", number: "B2", quantity: "2", bestBefore: "" };
     assert.match(trackingRequest(current, form, 0).problem ?? "", /^Batcherna på A ska tillsammans bli saldot där, 4 st/);
     form.bestBefore = true;
-    form.rows[1].quantity = "1";
+    form.rows[1] = { locationId: "a", number: "B2", quantity: "1", bestBefore: "" };
     assert.equal(trackingRequest(current, form, 0).problem, "Ange bäst före-datum för B1.");
   });
 

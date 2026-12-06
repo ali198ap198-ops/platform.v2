@@ -267,8 +267,8 @@ export function partForEnter(result: PartSearchResult): PartMatch | null {
   if (!result.needle || result.historicalExact > 0) return null;
 
   const exact = result.matches.filter((match) => match.exact);
-  if (exact.length === 1) return exact[0];
-  if (exact.length === 0 && result.total === 1) return result.matches[0];
+  if (exact.length === 1) return exact[0] ?? null;
+  if (exact.length === 0 && result.total === 1) return result.matches[0] ?? null;
 
   return null;
 }

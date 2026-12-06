@@ -74,7 +74,7 @@ function BillingPanel({ apiRequest, detail, busy, isOffice, canInvoice, currentU
           ]}
           hint={`Klockan visade ${formatClock(job.worked_seconds)}.`}
           busy={busy}
-          change={([hours, rate]) => laborChange(job, hours, rate)}
+          change={([hours = "", rate = ""]) => laborChange(job, hours, rate)}
           onSave={(change) => save(jobPath, "PATCH", change, "Kunde inte ändra arbetet.", "Arbetet är ändrat. Ändringen är loggad.")}
           onCancel={cancel}
         />
@@ -95,7 +95,7 @@ function BillingPanel({ apiRequest, detail, busy, isOffice, canInvoice, currentU
           ]}
           hint={discount > 0 ? `Kundens rabatt ${formatPercent(discount)} dras av från priset.` : undefined}
           busy={busy}
-          change={([price]) => partPriceChange(part, price)}
+          change={([price = ""]) => partPriceChange(part, price)}
           onSave={(change) =>
             save(`${jobPath}/parts/${part.part_id}/price`, "PUT", change, "Kunde inte ändra priset.", "Priset är ändrat. Ändringen är loggad.")
           }
@@ -118,7 +118,7 @@ function BillingPanel({ apiRequest, detail, busy, isOffice, canInvoice, currentU
           },
         ]}
         busy={busy}
-        change={([quantity, price]) => chargeChange(charge, quantity, price)}
+        change={([quantity = "", price = ""]) => chargeChange(charge, quantity, price)}
         onSave={(change) =>
           save(`${jobPath}/charges/${charge.id}`, "PATCH", change, "Kunde inte ändra raden.", "Raden är ändrad. Ändringen är loggad.")
         }

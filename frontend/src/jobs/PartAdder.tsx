@@ -148,7 +148,7 @@ function PartAdder({ parts, onPick, placeholder, busy, where }: Props) {
             if (match) {
               scanFeedback(true);
               choose(match.part, fixedQuantity(match));
-            } else if (hits.length === 1) choose(hits[0]);
+            } else if (hits.length === 1 && hits[0]) choose(hits[0]);
             else if (query.trim() && hits.length === 0) {
               scanFeedback(false);
               setNotice("Ingen artikel med den koden.");

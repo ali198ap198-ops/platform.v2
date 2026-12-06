@@ -111,18 +111,18 @@ describe("permissions", () => {
       "utf8",
     );
     const enumBody = source.slice(source.indexOf("class Permission"), source.indexOf("ROLE_DESCRIPTIONS"));
-    const backendPermissions = [...enumBody.matchAll(/^\s+\w+ = "(\w+)"/gm)].map((m) => m[1]);
+    const backendPermissions = [...enumBody.matchAll(/^\s+\w+ = "(\w+)"/gm)].map((m) => m[1] ?? "");
     const table = source.slice(source.indexOf("ROLE_PERMISSIONS: dict"));
     const backend = new Map<string, Set<string>>();
     for (const match of table.matchAll(/UserRole\.(\w+):\s*(set\(Permission\)|\{[^}]*\})/g)) {
-      const role = match[1].toLowerCase();
-      const entry = match[2];
+      const role = (match[1] ?? "").toLowerCase();
+      const entry = match[2] ?? "";
       backend.set(
         role,
         new Set(
           entry === "set(Permission)"
             ? backendPermissions
-            : [...entry.matchAll(/Permission\.(\w+)/g)].map((m) => m[1].toLowerCase()),
+            : [...entry.matchAll(/Permission\.(\w+)/g)].map((m) => (m[1] ?? "").toLowerCase()),
         ),
       );
     }

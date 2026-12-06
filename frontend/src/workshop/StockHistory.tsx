@@ -59,10 +59,11 @@ function StockHistory({ filter, load, partsById, locationsById, currentUser, ver
   const current = loaded && loaded.key === key ? loaded : null;
 
   async function loadMore() {
-    if (!current || current.rows.length === 0) return;
+    const oldest = current?.rows.at(-1);
+    if (!current || !oldest) return;
     setLoadingMore(true);
     try {
-      const last = current.rows[current.rows.length - 1].sequence;
+      const last = oldest.sequence;
       const rows = await load(filter, last, PAGE);
       setLoaded({ ...current, rows: [...current.rows, ...rows], more: rows.length === PAGE });
     } catch (err) {

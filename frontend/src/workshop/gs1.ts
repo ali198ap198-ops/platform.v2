@@ -71,7 +71,7 @@ function fields(text: string): [string, string][] | null {
     let consumed = 0;
     for (const match of text.matchAll(pattern)) {
       if (match.index !== consumed) return null;
-      const [, ai, value] = match;
+      const [, ai = "", value = ""] = match;
       const length = KNOWN[ai];
       const fits =
         length === undefined ||

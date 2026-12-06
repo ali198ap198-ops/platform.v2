@@ -19,7 +19,7 @@ const FILE_TYPES = [
 
 // Whether a response with this Content-Type is a file rather than JSON.
 export function isFileType(contentType: string | null): boolean {
-  const type = (contentType ?? "").split(";")[0].trim().toLowerCase();
+  const type = (contentType ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
   return type !== "" && FILE_TYPES.some((prefix) => type.startsWith(prefix));
 }
 
@@ -37,7 +37,7 @@ export function fileNameFrom(contentDisposition: string | null): string {
   const encoded = /filename\*\s*=\s*UTF-8''([^;]+)/i.exec(contentDisposition);
   if (encoded) {
     try {
-      const name = baseName(decodeURIComponent(encoded[1].trim()));
+      const name = baseName(decodeURIComponent((encoded[1] ?? "").trim()));
       if (name) return name;
     } catch {
       // A broken encoding: fall back to the plain name.

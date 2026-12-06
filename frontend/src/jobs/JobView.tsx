@@ -214,7 +214,7 @@ function JobView({
     r.onresult = (event) => {
       let added = "";
       for (let i = event.resultIndex; i < event.results.length; i++) {
-        added += event.results[i][0].transcript;
+        added += event.results[i]?.[0]?.transcript ?? "";
       }
       setText((previous) => {
         const next = `${previous.trimEnd()}${previous.trim() ? " " : ""}${added.trim()}`;
