@@ -12,6 +12,8 @@ describe("isFileType", () => {
       "text/csv; charset=utf-8",
       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       "Application/PDF",
+      "application/xml",
+      "text/xml; charset=windows-1252",
     ]) {
       assert.equal(isFileType(type), true, type);
     }

@@ -26,3 +26,4 @@ dist-ssr
 # Playwright end-to-end results
 test-results
 playwright-report
+dist-demo

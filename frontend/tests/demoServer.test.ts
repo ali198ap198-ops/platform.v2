@@ -1,0 +1,84 @@
+// The demo build's in-browser API (src/demo/). Its answers were compared
+// with the real backend request by request; these tests keep the rules
+// that matter most for trying the app: sign-in, permissions, a failed
+// change leaving no trace, and a change sent twice made once.
+
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { seedState } from "../src/demo/seed.ts";
+import { handle, type DemoRequest } from "../src/demo/server.ts";
+import type { State } from "../src/demo/core.ts";
+
+function browser() {
+  let state: State = seedState();
+  let refresh: string | null = null;
+  const cookie = { get: () => refresh, set: (value: string | null) => { refresh = value; } };
+  async function send(request: Partial<DemoRequest> & { url: string }) {
+    const { answer, next } = await handle(state, { method: "GET", token: null, idempotencyKey: null, text: "", form: null, ...request }, cookie);
+    if (next) state = next;
+    return answer;
+  }
+  async function login(email: string, password = "Demo1234!") {
+    return send({ method: "POST", url: "/auth/login", text: JSON.stringify({ email, password }) });
+  }
+  return { send, login, state: () => state, refresh: () => refresh };
+}
+
+async function signedIn(email: string) {
+  const b = browser();
+  const token = ((await b.login(email)).json as { access_token: string }).access_token;
+  return { ...b, token };
+}
+
+describe("demo API", () => {
+  it("has the demo workshop", () => {
+    const state = seedState();
+    assert.deepEqual(state.users.map((user) => user.email).sort(), ["admin@demo.se", "kontor@demo.se", "lager@demo.se", "patrik@demo.se", "sara@demo.se"]);
+    assert.deepEqual(state.workOrders.map((order) => order.order_number).sort(), ["1000", "1001", "1002", "1003", "1004", "1005", "1006"]);
+    assert.equal(state.workOrders.find((order) => order.order_number === "1000")?.status, "invoiced");
+    assert.equal(state.workOrders.find((order) => order.order_number === "1006")?.status, "completed");
+    assert.equal(state.counts[0]?.status, "review");
+  });
+
+  it("signs in with the right password only, and keeps the session for a reload", async () => {
+    const b = browser();
+    assert.equal((await b.login("patrik@demo.se", "fel")).status, 401);
+    assert.equal((await b.login("patrik@demo.se")).status, 200);
+    const renewed = await b.send({ method: "POST", url: "/auth/refresh" });
+    assert.equal(renewed.status, 200);
+    await b.send({ method: "POST", url: "/auth/logout" });
+    assert.equal((await b.send({ method: "POST", url: "/auth/refresh" })).status, 401);
+  });
+
+  it("refuses what the role may not do", async () => {
+    const patrik = await signedIn("patrik@demo.se");
+    const answer = await patrik.send({ method: "PUT", url: "/workshop/prices", token: patrik.token, text: JSON.stringify({ hourly_rate: 1, vat_percent: 25 }) });
+    assert.equal(answer.status, 403);
+    assert.equal((await patrik.send({ url: "/users", token: patrik.token })).status, 403);
+  });
+
+  it("leaves the data as it was when a change fails", async () => {
+    const lager = await signedIn("lager@demo.se");
+    const before = JSON.stringify(lager.state());
+    const part = lager.state().parts[0];
+    const answer = await lager.send({ method: "POST", url: "/workshop/receipts", token: lager.token, idempotencyKey: crypto.randomUUID(), text: JSON.stringify({ part_id: part?.id, quantity: 0 }) });
+    assert.equal(answer.status, 422);
+    assert.equal(JSON.stringify(lager.state()), before);
+  });
+
+  it("makes a change sent twice with the same key once", async () => {
+    const patrik = await signedIn("patrik@demo.se");
+    const order = patrik.state().workOrders.find((item) => item.order_number === "1001");
+    const part = patrik.state().parts.find((item) => item.article_number === "40-0610");
+    const request = {
+      method: "POST", url: "/workshop/withdrawals", token: patrik.token, idempotencyKey: crypto.randomUUID(),
+      text: JSON.stringify({ part_id: part?.id, work_order_id: order?.id, quantity: 1 }),
+    };
+    const first = await patrik.send(request);
+    const second = await patrik.send(request);
+    assert.equal(first.status, 201);
+    assert.deepEqual(second.json, first.json);
+    assert.equal(second.headers?.["Idempotent-Replayed"], "true");
+    assert.equal(patrik.state().withdrawals.length, 4);
+  });
+});

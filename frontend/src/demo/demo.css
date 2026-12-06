@@ -1,0 +1,115 @@
+/* Demo build only (DemoBanner.tsx): a thin bar above the app, which the
+   app's sticky menu and top bar sit under. */
+:root {
+  --demo-bar: 40px;
+}
+
+.demo-banner {
+  position: sticky;
+  top: 0;
+  z-index: 35;
+  height: var(--demo-bar);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 0 var(--space-3);
+  background: var(--color-warning-soft);
+  color: var(--color-warning-text);
+  border-bottom: 1px solid var(--color-warning-border);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+.demo-banner-logins {
+  position: relative;
+  min-width: 0;
+}
+
+.demo-banner-logins summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 36px;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.demo-banner-logins[open] > :not(summary) {
+  white-space: normal;
+}
+
+.demo-banner-popover {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 0;
+  width: min(22rem, calc(100vw - 24px));
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-surface);
+  color: var(--color-text);
+  border: 1px solid var(--color-warning-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-overlay);
+}
+
+.demo-banner-popover p,
+.demo-banner-popover ul {
+  margin: 0 0 var(--space-2);
+}
+
+.demo-banner-popover ul {
+  padding-left: var(--space-4);
+  line-height: 1.8;
+}
+
+.demo-banner code {
+  background: var(--color-surface-sunken);
+  color: var(--color-text);
+  padding: 1px 4px;
+  border-radius: 4px;
+  user-select: all;
+}
+
+.demo-banner-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.demo-banner-button {
+  min-height: 32px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-warning-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-warning-text);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* The app's sticky parts start under the bar. */
+.sidebar {
+  top: var(--demo-bar);
+  height: calc(100vh - var(--demo-bar));
+  height: calc(100dvh - var(--demo-bar));
+}
+
+.topbar {
+  top: var(--demo-bar);
+}
+
+@media (max-width: 700px) {
+  .demo-banner {
+    font-size: 0.8125rem;
+  }
+
+  .sidebar {
+    top: var(--demo-bar);
+    height: auto;
+  }
+
+  .sync-panel {
+    top: calc(60px + var(--demo-bar));
+  }
+}

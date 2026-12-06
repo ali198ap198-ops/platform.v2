@@ -45,8 +45,11 @@ export function navigationFor(role: UserRole): NavItem[] {
       { key: "warehouse", label: "Lager", path: PATHS.warehouse },
     );
   }
-  if (canUseAiAssistant(role)) items.push({ key: "chat", label: "AI-assistent", path: PATHS.chat });
-  if (canManageDocuments(role)) items.push({ key: "documents", label: "Dokumentation", path: PATHS.documents });
+  // The demo build answers the workshop API in the browser; the AI and the
+  // documentation need the real server.
+  const demo = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env?.VITE_DEMO === "1";
+  if (!demo && canUseAiAssistant(role)) items.push({ key: "chat", label: "AI-assistent", path: PATHS.chat });
+  if (!demo && canManageDocuments(role)) items.push({ key: "documents", label: "Dokumentation", path: PATHS.documents });
   if (canManageUsers(role)) {
     items.push({ key: "users", label: "Användare", path: PATHS.users }, { key: "audit", label: "Ändringslogg", path: PATHS.audit });
   }

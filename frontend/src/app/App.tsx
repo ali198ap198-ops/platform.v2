@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { BrowserRouter } from "react-router";
+import { BrowserRouter, HashRouter } from "react-router";
 import { createApiClient } from "../api/client";
 import { ApiContext } from "../api/query";
 import { API_URL, createSession } from "../api/session";
@@ -28,8 +28,13 @@ offline.setDeliver(client.deliver);
 // The service worker keeps the app itself on the phone, so it starts
 // without a connection. Production builds only: in development it would
 // serve stale code.
+// The demo build (an artifact page) has no service worker and keeps the
+// address after #, since the page's own address cannot change.
+const DEMO = import.meta.env.VITE_DEMO === "1";
+const Router = DEMO ? HashRouter : BrowserRouter;
+
 const updates =
-  import.meta.env.PROD && typeof navigator !== "undefined" && "serviceWorker" in navigator
+  import.meta.env.PROD && !DEMO && typeof navigator !== "undefined" && "serviceWorker" in navigator
     ? startAppUpdates({
         container: navigator.serviceWorker,
         scriptUrl: import.meta.env.BASE_URL + SERVICE_WORKER_FILE,
@@ -143,7 +148,7 @@ function App() {
     <ApiContext.Provider value={client}>
       <OfflineContext.Provider value={offline}>
       <AppUpdateContext.Provider value={updates}>
-      <BrowserRouter>
+      <Router>
         {!token && !user ? (
           <LoginPage
             session={session}
@@ -170,7 +175,7 @@ function App() {
         ) : (
           <AppRoutes user={user} onLogout={logout} />
         )}
-      </BrowserRouter>
+      </Router>
       </AppUpdateContext.Provider>
       </OfflineContext.Provider>
     </ApiContext.Provider>

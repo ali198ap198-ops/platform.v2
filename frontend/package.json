@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:demo": "tsc -b && VITE_DEMO=1 VITE_API_URL=https://demo.invalid vite build --base ./ --outDir dist-demo",
     "lint": "oxlint --deny-warnings",
     "test": "node --test tests/*.test.ts",
     "preview": "vite preview",
