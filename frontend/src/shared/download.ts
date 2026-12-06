@@ -1,4 +1,4 @@
-// Files from the API: PDFs, CSV and Excel reports, images. Fetched with
+// Files from the API: PDFs, CSV and Excel reports, Pyramid files, images. Fetched with
 // the session (none of them is public) and saved from a local URL.
 
 // The reports come as CSV (semicolons and decimal commas, for Excel in
@@ -14,6 +14,9 @@ const FILE_TYPES = [
   "image/",
   "application/pdf",
   "text/csv",
+  // Pyramid files in XML (src/office/ErpPanel.tsx).
+  "application/xml",
+  "text/xml",
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 ];
 
