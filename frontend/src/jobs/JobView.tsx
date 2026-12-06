@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, MapPin, Mic, Minus, Phone, Plus } from "lucide-react";
+import { ChevronLeft, FileText, MapPin, Mic, Minus, Phone, Plus } from "lucide-react";
 import { workshopErrorMessage } from "../workshop/messages";
 import type { ApiRequest, LotLine, PartWithdrawal, StockLocation, WorkshopUser } from "../workshop/types";
 import { ApiError } from "../api";
@@ -17,6 +17,7 @@ import PartAdder from "./PartAdder";
 import LineAmount from "./LineAmount";
 import BillingPanel from "./BillingPanel";
 import OrderEditor from "./OrderEditor";
+import DownloadButton from "../workshop/DownloadButton";
 import { formatQuantity, roundQuantity } from "../workshop/quantities";
 import {
   CHARGE_LABELS,
@@ -740,6 +741,17 @@ function JobView({
           }}
         />
       )}
+
+      {/* The customer's copy: what was done, the time and the material, no prices. */}
+      <div className="job-actions">
+        <DownloadButton
+          className="button secondary"
+          fetchFile={() => apiRequest(`${jobPath}/service-report.pdf`)}
+          fileName={`servicerapport-${job.order_number}.pdf`}
+        >
+          <FileText size={18} /> Servicerapport (PDF)
+        </DownloadButton>
+      </div>
     </div>
   );
 }

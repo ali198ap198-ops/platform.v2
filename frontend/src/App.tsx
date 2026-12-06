@@ -41,6 +41,7 @@ import {
   type UserRole,
 } from "./roles";
 import { API_URL, SessionExpiredError, createSession } from "./session";
+import { fileNameFrom, isFileType } from "./workshop/download";
 import "./App.css";
 
 type Page = "jobs" | "chat" | "documents" | "workshop" | "users" | "audit" | "settings";
@@ -86,7 +87,8 @@ function isNarrowScreen(): boolean {
 const session = createSession({ apiUrl: API_URL });
 
 // JSON in and out. A FormData body is sent as multipart (the browser
-// sets the boundary), and an image response is returned as a Blob.
+// sets the boundary), and a file response (an image, a PDF, a CSV or
+// Excel report) is returned as a File named by its Content-Disposition.
 // Defined outside App so that its identity never changes: pages can load
 // their data in an effect that depends on it.
 async function apiRequest(path: string, options: RequestInit = {}) {
@@ -104,8 +106,9 @@ async function apiRequest(path: string, options: RequestInit = {}) {
     throw new Error(CONNECTION_ERROR_MESSAGE);
   }
 
-  if (response.ok && (response.headers.get("Content-Type") ?? "").startsWith("image/")) {
-    return response.blob();
+  if (response.ok && isFileType(response.headers.get("Content-Type"))) {
+    const blob = await response.blob();
+    return new File([blob], fileNameFrom(response.headers.get("Content-Disposition")), { type: blob.type });
   }
 
   const data = await response.json().catch(() => ({}));

@@ -1,11 +1,14 @@
 import uuid
 
-from fastapi import APIRouter, Depends, Query, status
+from typing import Literal
+
+from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.security.permissions import Permission, has_permission
-from app.workshop import schemas
+from app.workshop import reports, schemas
+from app.workshop.downloads import attachment
 from app.workshop.dependencies import WorkshopActor, count_approver, stock_counter, viewer
 from app.workshop.stock_count_service import stock_count_service
 
@@ -34,6 +37,21 @@ def list_counts(
     return stock_count_service.list_counts(
         db=db, tenant_id=actor.tenant_id, status_filter=status_filter, limit=limit,
     )
+
+
+@router.get("/{count_id}/report.{file_format}", response_class=Response)
+def get_count_report(
+    count_id: uuid.UUID,
+    file_format: Literal["csv", "xlsx"],
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(viewer),
+):
+    """The count's lines as CSV or Excel. During a blind count the system
+    stock is left out for those who may not see it, as in the app."""
+    content, media_type, name = reports.count_file(
+        db, actor.tenant_id, count_id, actor.user_id, _approves(actor), file_format,
+    )
+    return attachment(content, media_type, name)
 
 
 @router.post("", response_model=schemas.StockCountDetail, status_code=status.HTTP_201_CREATED)

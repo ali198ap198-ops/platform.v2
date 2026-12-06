@@ -477,6 +477,7 @@ function WorkshopPage({ apiRequest, currentUser }: WorkshopPageProps) {
       }
     },
     cancel: (countId) => changeCount(countPath(countId, "cancel")),
+    report: (countId, format) => apiRequest(countPath(countId, `report.${format}`)),
   };
 
   const openCounts = data.stockCounts.filter(
@@ -568,6 +569,7 @@ function WorkshopPage({ apiRequest, currentUser }: WorkshopPageProps) {
               expiringLots={data.expiringLots}
               currentUser={currentUser}
               onNavigate={setTab}
+              stockValue={(format) => apiRequest(`/workshop/reports/stock-value.${format}`)}
             />
           </div>
 

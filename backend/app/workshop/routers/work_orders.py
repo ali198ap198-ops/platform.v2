@@ -5,7 +5,8 @@ from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.workshop import part_images, schemas
+from app.workshop import documents, part_images, schemas
+from app.workshop.downloads import attachment
 from app.workshop.dependencies import (
     WorkshopActor,
     invoicer,
@@ -50,6 +51,30 @@ def get_work_order_detail(
 ):
     """Customer, machine card with history, material and invoice basis."""
     return work_order_service.detail(db, actor.tenant_id, work_order_id)
+
+
+@router.get("/{work_order_id}/service-report.pdf", response_class=Response)
+def get_service_report(
+    work_order_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(viewer),
+):
+    """The service report for the customer: the job, the work done, time,
+    parts with batches and serial numbers, travel and photos. No prices."""
+    pdf, name = documents.service_report(db, actor.tenant_id, work_order_id)
+    return attachment(pdf, documents.PDF_MEDIA_TYPE, name)
+
+
+@router.get("/{work_order_id}/invoice-basis.pdf", response_class=Response)
+def get_invoice_basis_pdf(
+    work_order_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(viewer),
+):
+    """The invoice basis with the VAT specification: frozen once invoiced,
+    marked preliminary before that."""
+    pdf, name = documents.invoice_basis(db, actor.tenant_id, work_order_id)
+    return attachment(pdf, documents.PDF_MEDIA_TYPE, name)
 
 
 @router.patch("/{work_order_id}", response_model=schemas.WorkOrderResponse)

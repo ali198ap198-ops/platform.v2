@@ -1921,6 +1921,33 @@ button {
   margin: 12px 0 4px;
 }
 
+.count-header-actions,
+.download-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+/* A download button, with its error under it when the file could not be fetched. */
+.download {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 100%;
+}
+
+.download > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.download-error {
+  color: #991b1b;
+  font-size: 0.85rem;
+}
+
 .count-filters {
   display: flex;
   flex-wrap: wrap;

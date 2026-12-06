@@ -328,6 +328,22 @@ CASES = {
         set(TENANT_ROLES),
         lambda s: ("get", f"/workshop/machines/{s['machine']['id']}/history", None),
     ),
+    "service report PDF": (
+        set(TENANT_ROLES),
+        lambda s: ("get", f"/workshop/work-orders/{s['new_order']()['id']}/service-report.pdf", None),
+    ),
+    "invoice basis PDF": (
+        set(TENANT_ROLES),
+        lambda s: ("get", f"/workshop/work-orders/{s['new_order']()['id']}/invoice-basis.pdf", None),
+    ),
+    "stock value list": (
+        set(TENANT_ROLES),
+        lambda s: ("get", "/workshop/reports/stock-value.xlsx", None),
+    ),
+    "stock count report": (
+        set(TENANT_ROLES),
+        lambda s: ("get", f"/workshop/stock-counts/{uuid.uuid4()}/report.csv", None),
+    ),
 }
 
 

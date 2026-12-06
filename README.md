@@ -25,6 +25,7 @@ Utvecklarguide och regler finns i [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md), och pl
 - **Priser** (fliken Priser): företagets timpris, restid, framkörning, milersättning per km och moms. Ett timpris på ordern går före kundens eget, och kundens går före företagets. Kunden kan också ha rabatt på artiklar och avtalsvillkor.
 - **Kunder och maskiner**: läggs upp, ändras och arkiveras i samma vy. En arkiverad kund eller maskin får inga nya order men historiken finns kvar, och den kan återställas.
 - **Inleverans direkt till en arbetsorder**: materialet registreras som inlevererat och uttaget på ordern i ett steg.
+- **Dokument**: varje arbetsorder har "Servicerapport (PDF)" till kunden (utfört arbete, tid, material med batch och serienummer, resor, foton och plats för underskrift, utan priser). Faktureringskön har "Fakturaunderlag (PDF)" med alla rader, kundens villkor och momsspecifikation; en fakturerad order skriver ut det låsta underlaget.
 - Tills företaget har sparat egna priser gäller `WORKSHOP_HOURLY_RATE` (standard 895 kr/h), `WORKSHOP_TRAVEL_RATE`, `WORKSHOP_CALLOUT_FEE`, `WORKSHOP_MILEAGE_RATE` och `WORKSHOP_VAT_PERCENT` (standard 25). Verkstadens tidszon, som avgör när en batch är utgången: `WORKSHOP_TIMEZONE` (standard Europe/Stockholm).
 
 ### 1.2 Workshop: lagerhantering och spårbarhet
@@ -54,7 +55,9 @@ Utvecklarguide och regler finns i [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md), och pl
   - artiklar som hittas på fel plats läggs till direkt, och okänt gods registreras med beskrivning och kopplas till en artikel eller avfärdas före godkännandet;
   - granskningen visar förväntat, räknat, differens och värdet av differensen till inköpspris, med orsakskod (skadad, utgången, svinn, felplacerad, felregistrering, hittad, annat) och kommentar per rad;
   - valda rader kan skickas tillbaka för omräkning;
-  - godkännandet låser inventeringen och justerar saldot i lagerboken i en transaktion, och den som räknat får inte godkänna; uttag och inleveranser under pågående inventering räknas inte bort.
+  - godkännandet låser inventeringen och justerar saldot i lagerboken i en transaktion, och den som räknat får inte godkänna; uttag och inleveranser under pågående inventering räknas inte bort;
+  - inventeringsrapporten laddas ned som CSV eller Excel med alla rader, differenser, värden, orsaker och okänt gods; under en blind inventering visar den inte systemets saldo för den som räknar.
+- **Lagervärdeslista** (Lager › Översikt): saldo per plats och per artikel, värderat till dagens inköps- och försäljningspris, som CSV eller Excel. CSV-filerna är gjorda för Excel på svenska (semikolon och decimalkomma).
 - **Lageravstämning** (en enstaka räkning av en plats):
   - det räknade antalet registreras för en plats tillsammans med platsens förväntade saldo och vem som räknade;
   - en administratör godkänner eller avslår efter en bekräftelse som visar nytt saldo och differens; den som räknade kan inte godkänna sin egen räkning;

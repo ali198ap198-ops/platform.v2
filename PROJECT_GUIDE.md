@@ -119,12 +119,13 @@ committed.
 | `WORKSHOP_MILEAGE_RATE` | empty | Price per kilometre excluding VAT; empty leaves the rows for the office to price. A default |
 | `WORKSHOP_VAT_PERCENT` | `25` | VAT on the invoice basis, 0–100. A default |
 | `WORKSHOP_TIMEZONE` | `Europe/Stockholm` | The workshop's time zone (IANA name): what "today" is when a batch counts as expired; checked at start |
+| `PDF_FONT_DIR` | `/usr/share/fonts/truetype/dejavu` | Folder with `DejaVuSans.ttf` and `DejaVuSans-Bold.ttf` for the PDFs. The Docker image installs them (`fonts-dejavu-core`). Without them, outside production, the PDFs use Helvetica, which prints characters outside Windows-1252 (such as Ł or ő) as "?" |
 
 With `ENVIRONMENT=production` the backend refuses to start, and names every
 problem, if `JWT_SECRET_KEY` is the development key or shorter than 32
 characters, `DATABASE_URL` is the default, `COOKIE_SECURE` is false,
-`CORS_ORIGINS` is empty or holds `*` or a non-https origin, or `API_DOCS` is
-true.
+`CORS_ORIGINS` is empty or holds `*` or a non-https origin, `API_DOCS` is
+true, or `PDF_FONT_DIR` lacks the two DejaVu fonts.
 
 ## 3. Implemented functionality
 
@@ -327,6 +328,51 @@ Fältkoll makes the invoice basis; the invoice itself is made in the ERP
   invoiced; the work order shows the frozen basis from then on
   (`basis.frozen`, `basis.billed_to`). Orders invoiced before
   `f2b8d4c6a1e3` have no frozen basis and are shown with today's prices.
+
+#### Documents and exports (`documents.py`, `reports.py`, `tables.py`)
+
+Every file is made when it is asked for, from the data as it is then, and
+sent with `Content-Disposition: attachment` (an ASCII name and the UTF-8
+name) and `Cache-Control: no-store`. Nothing is stored on the server.
+
+- **Service report** (`GET /workshop/work-orders/{id}/service-report.pdf`,
+  `servicerapport-<order number>.pdf`): the customer's copy, with no
+  prices. Customer and machine, the task, the work text, working time per
+  technician (the billed hours when the office has adjusted them), the
+  material with batch and serial numbers, travel, call-outs and mileage,
+  the photos as thumbnails (a photo whose file is gone is named instead),
+  and lines for the customer's and the technician's signatures. On an
+  order that is not done it says so at the top.
+- **Invoice basis** (`GET /workshop/work-orders/{id}/invoice-basis.pdf`,
+  `fakturaunderlag-<order number>.pdf`): the rows of the basis as the
+  office sees them (see "Office and invoicing"), the customer's terms, the
+  net amount, a VAT specification and the total. An invoiced order prints
+  the frozen basis, with the customer as invoiced; any other order is
+  marked preliminary. Rows without a price are marked and left out of the
+  sum.
+- Both PDFs are A4 with the company (tenant) name and the order number at
+  the top of each page and "Sida x av y" at the bottom (reportlab, with
+  the fonts in `PDF_FONT_DIR`).
+- **Stock value list** (`GET /workshop/reports/stock-value.csv` or
+  `.xlsx`): every balance that is not zero or is flagged for a count,
+  per location and per part, valued at the part's purchase price and
+  sales price as they are now. Negative balances are listed with a
+  negative value. The Excel file has an "Info" sheet (company, time, the
+  totals, parts without a purchase price, balances below zero) and the
+  sheets "Per plats" and "Per artikel".
+- **Stock count report** (`GET /workshop/stock-counts/{id}/report.csv` or
+  `.xlsx`): every line with system stock, counted quantity, difference,
+  the value of the difference at purchase price, reason, note and who
+  counted, and in Excel also the unknown goods and their resolution. It
+  follows the same visibility as the count itself: during a blind count,
+  someone who cannot approve sees no system stock or differences.
+- **CSV** is written for Excel set to Swedish: UTF-8 with BOM, semicolons,
+  decimal commas and CRLF line ends. A text that starts with `=`, `+`,
+  `-`, `@`, a tab or a carriage return gets a leading `'`, so a
+  spreadsheet never runs it as a formula. **Excel** (openpyxl) has a bold
+  frozen header row, filters, column widths, number formats and a "Summa"
+  row with `SUBTOTAL`, so the sum follows the filter; text cells are
+  always stored as text.
 
 #### Customers and machines (`registry_service.py`)
 
@@ -634,6 +680,7 @@ requires.
 | POST | `/workshop/work-orders/{id}/start`, `/pause`, `/complete` | `WORK_ON_JOBS` |
 | POST, DELETE | `/workshop/work-orders/{id}/charges`, `/charges/{charge_id}`, `/photos`, `/photos/{photo_id}` | `WORK_ON_JOBS` or `MANAGE_WORK_ORDERS`, then checked in the service: technicians only on their own or an unassigned job; removing only your own unless office |
 | GET | `/workshop/work-orders/{id}/photos/{photo_id}`, `/workshop/machines/{id}/history` | `VIEW_DATA` |
+| GET | `/workshop/work-orders/{id}/service-report.pdf`, `/invoice-basis.pdf`, `/workshop/reports/stock-value.{csv,xlsx}`, `/workshop/stock-counts/{id}/report.{csv,xlsx}` | `VIEW_DATA`; the count report shows system stock during a blind count only with `APPROVE_COUNTS` |
 | POST | `/workshop/withdrawals`, `/workshop/returns` | `WORK_ON_JOBS` |
 | POST | `/workshop/work-orders`, `/workshop/work-orders/{id}/reopen` | `MANAGE_WORK_ORDERS` |
 | POST | `/workshop/work-orders/{id}/invoiced` | `INVOICE` |
@@ -713,10 +760,11 @@ after login) and gets the error above.
   completed job the billing queue (`BillingPanel`): every row of the
   invoice basis with a pencil to adjust hours and the order's rate, a
   travel row's quantity and price, or a part's price on the order; net,
-  VAT and the total; "Kopiera underlag", "Markera fakturerad" (disabled
-  while a row has no price) and "Öppna igen". The work text is edited
-  with an explicit "Spara text" there, since each change is logged. An
-  invoiced job shows the frozen basis.
+  VAT and the total; "Kopiera underlag", "Fakturaunderlag (PDF)",
+  "Markera fakturerad" (disabled while a row has no price) and "Öppna
+  igen". The work text is edited with an explicit "Spara text" there,
+  since each change is logged. An invoiced job shows the frozen basis.
+  Every job ends with "Servicerapport (PDF)", for every role.
 - "Arbetsordrar" has the tabs "Översikt", "Ny arbetsorder", "Kunder och
   maskiner" (`RegistryPanel`: add, edit, archive and restore customers
   with their own rate, discount and terms, and machine cards; archived
@@ -765,7 +813,15 @@ after login) and gets the error above.
 - `OverviewTab`: counters and short lists for open work orders, parts
   below their minimum level (`min_level` on the part card) or at or below
   zero, locations flagged for a count, pending reconciliations, stock
-  counts waiting for approval and the latest withdrawals.
+  counts waiting for approval and the latest withdrawals, and the stock
+  value list as CSV or Excel. A stock count has "Rapport (CSV)" and
+  "Rapport (Excel)" in its header.
+- Files (`download.ts`, tested in `tests/download.test.ts`, and
+  `DownloadButton`): `apiRequest` returns a PDF, CSV, Excel or image
+  response as a `File` named by its `Content-Disposition` (never a path);
+  `DownloadButton` fetches it with the session, saves it and shows why
+  when it could not. The API exposes `Content-Disposition` to the
+  development origin through CORS.
 - Locations (`locations.ts`, pure helpers mirroring the backend's
   defaults, tested in `tests/locations.test.ts`):
   - `LocationsTab` ("Platser") shows the tree with the vans, what each
@@ -977,6 +1033,10 @@ The schema is built by migrations only. The chain has a single head,
 ### 5.1 Requirements
 
 - Python 3.13, PostgreSQL 17, Node.js 22 (the versions CI uses).
+- The DejaVu fonts for the PDFs (`fonts-dejavu-core` on Debian and
+  Ubuntu). Elsewhere, point `PDF_FONT_DIR` at a folder with
+  `DejaVuSans.ttf` and `DejaVuSans-Bold.ttf`; without them the PDFs fall
+  back to Helvetica outside production.
 - Ollama with `llama3.1:8b` and `nomic-embed-text`, only for the AI features
   and for the tests marked `ollama`.
 
@@ -1074,8 +1134,10 @@ on pushes to `main`:
 - **Frontend**, on Node 22: `npm ci`, lint (any warning fails the run), test and build.
 - **Docker stack**, with `SITE_DOMAIN=localhost` (Caddy's own
   certificate): builds both images, starts the stack, runs
-  `deploy/smoke-test.sh` with a new tenant and login through HTTPS, makes a
-  backup, adds data, restores the backup and checks the data is gone.
+  `deploy/smoke-test.sh` with a new tenant and login through HTTPS (and a
+  service report PDF drawn with the DejaVu fonts and the stock value list
+  in Excel), makes a backup, adds data, restores the backup and checks the
+  data is gone.
 
 A pull request must be green in CI before it is merged. This is a
 mandatory project rule.
@@ -1136,8 +1198,14 @@ whoever merges:
 11. **AI does not use workshop data.** The AI assistant answers from
    uploaded PDF documents only.
 12. There is no ERP integration yet (Pyramid comes in a later step). The
-   invoice basis is copied as text; PDFs and exports come in the next
-   step.
+   invoice basis is copied as text or downloaded as a PDF.
+15. **Documents.**
+   - The stock value list values stock at today's purchase and sales
+     prices; there is no value at an earlier date and no average or FIFO
+     cost.
+   - The PDFs carry the company name only, no logo, address or
+     organisation number of the company itself.
+   - Files are downloaded; the app does not e-mail them.
 13. **Scanner and camera features depend on the device.**
    - The torch button appears only where the browser exposes the camera's
      torch (Chrome on Android does; Safari on iPhone does not).
