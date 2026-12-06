@@ -1,0 +1,83 @@
+# Vad som har ändrats i Fältkoll (platform.v2)
+
+En sammanställning av allt som har gjorts sedan kopian av
+[Inooferno/ai-platform](https://github.com/Inooferno/ai-platform) (commit
+`cebc074`), till och med produktionsplanens sista steg. Detaljerna står i
+varje pull request och i [`PROJECT_GUIDE.md`](../PROJECT_GUIDE.md).
+
+## Kort
+
+- **Från lagerverktyg till fältservice.** Originalet höll reda på lager,
+  uttag och avstämningar. Fältkoll är nu hela flödet för en verkstad med
+  servicebilar: teknikerns jobb i mobilen med klocka, artiklar, resor,
+  foton och text, kontorets fakturaunderlag och export till Pyramid, och
+  ett lager med platser, servicebilar, batcher, serienummer och
+  inventering.
+- **Driftsäkert.** Databasen byggs bara av migrationer som går att backa,
+  inloggningen förnyas säkert, sex roller styr vad var och en får göra,
+  och allt körs med Docker Compose, automatisk HTTPS och dagliga
+  säkerhetskopior som provas i CI.
+- **Fungerar utan täckning.** Appen startar utan nät, sparar ändringarna på
+  telefonen och skickar dem en gång när nätet kommer tillbaka.
+- **Testat.** 208 backendtester i originalet; nu 1 087 backendtester, 339
+  frontendtester och 6 end-to-end-tester i en riktig webbläsare, alla i CI
+  på varje ändring.
+
+## Steg för steg
+
+| PR | Steg | Vad |
+|---|---|---|
+| [#1](https://github.com/ali198ap198-ops/platform.v2/pull/1) | Teknikerflöde | Mina jobb i mobilen, arbetsorder med kund, maskinkort och historik, klocka per kvart, kontorets fakturering, kunder och maskiner. |
+| [#2](https://github.com/ali198ap198-ops/platform.v2/pull/2) | 1. Backend | En router och en service per område i stället för en stor fil. |
+| [#3](https://github.com/ali198ap198-ops/platform.v2/pull/3) | 2. Migrationer | Hela databasen byggs av Alembic; CI kör upgrade, downgrade till grunden och upgrade igen, och `alembic check`. |
+| [#4](https://github.com/ali198ap198-ops/platform.v2/pull/4) | 3. Säkerhet | Åtkomsttoken på 15 minuter och roterande förnyelsetoken i httpOnly-cookie, spärr efter felaktiga inloggningar, roller för lager och kontor, hälsokontroller, säkerhetshuvuden, produktion vägrar starta med osäkra inställningar. |
+| [#5](https://github.com/ali198ap198-ops/platform.v2/pull/5) | 3. Drift | Docker Compose med Caddy (automatisk HTTPS), migrering före start, dagliga säkerhetskopior med återställning, serverkommandon för kundmiljöer, driftguide. |
+| [#6](https://github.com/ali198ap198-ops/platform.v2/pull/6) | 3. Ändringslogg | Vem som ändrat användare, roller, lösenord, priser och godkännanden, i samma transaktion som ändringen och utan möjlighet att ändra i efterhand. |
+| [#7](https://github.com/ali198ap198-ops/platform.v2/pull/7) | 4a. Artikelregister | Enheter och decimaler, flera streckkoder och förpackningskoder, inköps- och försäljningspris, miniminivå, produktbild. |
+| [#8](https://github.com/ali198ap198-ops/platform.v2/pull/8) | Lint | Inga lintvarningar, och lint stoppar på varningar. |
+| [#9](https://github.com/ali198ap198-ops/platform.v2/pull/9) | 4b. Lagerplatser | Lager, zoner, hyllor och servicebilar, saldo per plats, flytt, lagerbok där inget skrivs över, negativt saldo tillåtet och flaggat. |
+| [#10](https://github.com/ali198ap198-ops/platform.v2/pull/10) | 4c. Batcher | Batch, serienummer och bäst före, först utgående, GS1-koder. |
+| [#11](https://github.com/ali198ap198-ops/platform.v2/pull/11) | 5. Inventering | Hel, rullande och flaggad inventering, blind räkning, flera som räknar samtidigt, okänt gods, granskning med orsak och värde, godkännande av någon som inte räknat. |
+| [#12](https://github.com/ali198ap198-ops/platform.v2/pull/12) | 6. Fältservice | Arbetspass med vem och när, restid, framkörning och mil, foton, maskinhistorik, prioritet och planerad dag. |
+| [#13](https://github.com/ali198ap198-ops/platform.v2/pull/13) | 7a. Fakturering | Företagets och kundens priser, kundvillkor och rabatt, faktureringskö där varje justering loggas, låst fakturaunderlag. |
+| [#14](https://github.com/ali198ap198-ops/platform.v2/pull/14) | 7b. Dokument | Servicerapport och fakturaunderlag som PDF, lagervärde och inventeringsrapport som CSV och Excel. |
+| [#15](https://github.com/ali198ap198-ops/platform.v2/pull/15) | 8. Pyramid | Filadapter (CSV med semikolon eller XML, inställbara kolumner och teckenkodning), import av kunder och artiklar med provkörning, export av fakturaunderlag, körlogg. |
+| [#16](https://github.com/ali198ap198-ops/platform.v2/pull/16) | 9. Frontend | Egen adress för varje sida, gemensam API-klient med cache, designsystem med ljust och mörkt läge och 48 px knappar för handskar. |
+| [#17](https://github.com/ali198ap198-ops/platform.v2/pull/17) | 10. Offline | Installerbar app som startar utan nät, kö för ändringar på telefonen, idempotensnyckel på alla skrivande anrop, krockhantering utan dataförlust. |
+| Denna | 11. Produktion | End-to-end-tester i CI, README, driftguide, demoguide, roadmap och den här sammanställningen. |
+
+## Databasen
+
+Migrationerna i ordning från originalet (alla med förkontroll och en
+downgrade som är provad i CI; vad en downgrade raderar står i
+`PROJECT_GUIDE.md`, avsnitt 4):
+
+| Migration | Vad |
+|---|---|
+| `e4b7c2a9d1f6` | Teknikerns arbetsorder, kunder och maskiner |
+| `1c6e0b7d4a52` | Dubbel främmande nyckel borttagen |
+| `2d7a9c41e8b3` | Förnyelsetoken och inloggningsförsök |
+| `6b3e0f2c9a71` | Ändringslogg och rollkontroll |
+| `8c1d5a7e3f20` | Artikelregister, streckkoder, decimaler |
+| `a3c9e5f17b42` | Lagerplatser, saldo per plats, flytt, lagerbok |
+| `b6f1d3a8c2e9` | Batch, serienummer, bäst före |
+| `d4e8a2c6f1b3` | Inventering |
+| `e5c3a9d7b1f4` | Fältservice: arbetspass, resor, foton, planering |
+| `f2b8d4c6a1e3` | Priser, kundvillkor, arkivering, låsta underlag |
+| `a6d1f3b8c2e9` | Pyramid: kundnummer, inställningar, körningar |
+| `c7e2a9f4b1d8` | Offline: idempotensnycklar, textversioner |
+
+## Beslut som Ali har tagit
+
+- Ingen frysning inför demon; onsdagen är en presentation.
+- Negativt saldo per lagerplats är tillåtet och flaggas för inventering.
+- Fältkoll gör bara fakturaunderlaget; Pyramid fakturerar.
+- Pyramid kopplas med en utbytbar adapter: filer (CSV med semikolon och
+  XML) nu, fältmappning när formatet är känt.
+- Drift med Docker Compose och Caddy hos valfri svensk eller EU-baserad
+  leverantör, all konfiguration i `.env`.
+
+## Det som återstår
+
+Beslut och uppgifter som behövs innan första kunden, och det som byggs
+därefter, står i [`DEVELOPMENT_ROADMAP.md`](../DEVELOPMENT_ROADMAP.md).

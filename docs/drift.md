@@ -106,6 +106,13 @@ säkerhetskopian från första raden (avsnitt 7).
 Sätt gärna `FALTKOLL_VERSION` i `.env` till den version som körs (till
 exempel git-taggen), så får avbildningarna samma namn.
 
+Telefonerna hämtar den nya versionen av appen själva och visar "En ny
+version av Fältkoll är hämtad" med knappen Uppdatera (avsnitt 13). Ändringar
+som väntar på telefonerna försvinner inte vid en uppdatering, och de skickas
+till den nya versionen. Gör därför aldrig en downgrade av databasen för att
+backa en version (den raderar data; se `PROJECT_GUIDE.md`, avsnitt 4):
+återställ säkerhetskopian i stället.
+
 ## 6. Säkerhetskopior
 
 `backup` gör varje dag klockan `BACKUP_TIME` (svensk tid som standard):
@@ -209,3 +216,27 @@ docker compose down --volumes
 ```
 
 Webbläsaren varnar för det lokala certifikatet; det är väntat.
+
+## 13. Telefonerna
+
+Appen är en webbapp. Den öppnas på `https://<domän>` i telefonens
+webbläsare och kan läggas till på hemskärmen (i Chrome via menyn, i Safari
+via Dela). Ingen appbutik behövs.
+
+- **Utan täckning.** När någon har loggat in en gång finns appen och den
+  användarens jobb, artiklar och platser på telefonen. Ändringar sparas där
+  och skickas när nätet kommer tillbaka; toppraden visar hur många som
+  väntar. Inloggning kräver nät.
+- **Delade telefoner.** Logga ut efter passet. Utloggningen tar bort det
+  användaren har sparat på telefonen, men ändringar som inte har skickats
+  ligger kvar tills samma person loggar in igen. Appen frågar därför före en
+  utloggning med väntande ändringar.
+- **En borttappad telefon.** Avaktivera användaren under Användare: alla
+  inloggningar upphör, och ändringar som skickas därifrån tas inte emot.
+- **Uppdateringar.** Webbservern skickar `sw.js` och `index.html` utan
+  cache (`deploy/Caddyfile`), så telefonerna märker en ny version nästa gång
+  appen öppnas eller inom en timme. Filerna under `/assets/` har versionen
+  i namnet och cachas ett år.
+- **Dubbletter.** Varje ändring har en nyckel, och servern sparar nycklarna
+  i 30 dagar (`idempotency_records`). En ändring som skickas igen inom den
+  tiden görs inte två gånger.

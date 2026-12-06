@@ -3,23 +3,29 @@
 Working guide for developers and AI coding assistants. Read it before
 changing code. Product direction is in `DEVELOPMENT_ROADMAP.md`.
 
-Status as of 2026-12-01 (`main` at `c386aaf`).
+Status as of 2026-12-06: all eleven steps of the production plan are
+merged. What changed since the original is summarised in
+`docs/andringar.md`.
 
 ## 1. Product direction
 
-The current focus is **inventory accuracy and traceability from shelf to
-work order** (the Workshop module):
+Fältkoll is the work order, the stock and the invoice basis of a workshop
+with technicians in the field. The direction, what is done and what is
+left are in `DEVELOPMENT_ROADMAP.md`. In short:
 
-- Every material withdrawal is linked to a work order, a user and a time.
-- Differences between expected and actual stock are detected, reviewed and
-  resolved traceably.
-- Registration must be quick and simple: stock is never more accurate than
-  the registrations behind it.
-- AI cannot know that a part has been taken if the withdrawal was never
-  registered. It can only interpret what has been registered.
-- AI supports interpreting reliable data. It is not the main product, and
-  general AI diagnostics should not be built as the main product.
-- Barcodes are not required in the first version.
+- **No extra step for the technician** compared with today: open the job,
+  Påbörja, scan what is used, write what was done, Klar.
+- **Stock that can be trusted:** every withdrawal is linked to a part, a
+  location, a work order, a user and a time; the ledger is never
+  rewritten, and differences are found by counting and corrected
+  traceably.
+- **The ERP invoices:** Fältkoll makes the invoice basis; Pyramid (or
+  another system through its own adapter) makes the invoice.
+- **Works without coverage:** what the technician and the warehouse do
+  works offline and arrives once.
+- **AI supports** interpreting data that is already registered correctly.
+  It cannot know that a part was taken if the withdrawal was never
+  registered, and it is not the main product.
 
 ## 2. Architecture
 
@@ -45,6 +51,7 @@ backend/
     core/middleware.py   request id, security headers, access log, 500 handler
     core/client_ip.py    client IP behind TRUSTED_PROXY_HOPS reverse proxies
     core/system_router.py  GET /, GET /health and GET /health/ready
+    core/idempotency.py  Idempotency-Key on every write (offline replay)
     database.py          engine, SessionLocal, Base, get_db
     security/            tokens, passwords, roles and permissions;
                          session_service.py (login, refresh, logout,
@@ -94,8 +101,17 @@ frontend/
   src/warehouse/         the stock pages ("Lager")
   src/admin/             users and the audit log
   src/ai/                AI assistant and documents, a module of its own
+  src/offline/           the phone's storage (IndexedDB), the queue of
+                         changes, sync and its status in the top bar
   src/shared/            types, roles, texts and helpers used by several areas
+  build/serviceWorker.ts  writes dist/sw.js, which keeps the app offline
+  public/                icons and the web app manifest
   tests/                 node --test tests
+  e2e/                   Playwright end-to-end tests (see e2e/README.md)
+docs/
+  drift.md               running a server: install, update, backups
+  demo-guide.md          the demo company and a walk through every role
+  andringar.md           everything that changed since the original
 ```
 
 ### Configuration
@@ -1398,15 +1414,20 @@ Frontend:
 cd frontend && npm run lint && npm test && npm run build
 ```
 
-Baseline on 2026-12-05 (branch `chore/lint-noll`):
+End-to-end, against a database whose name ends in `_e2e` (it is emptied
+and filled with the demo company each run; see `frontend/e2e/README.md`):
 
-- Backend: ruff passes; 516 tests pass with `-m "not ollama"`.
+```sh
+cd frontend && E2E_DATABASE_URL=postgresql+psycopg://.../faltkoll_e2e npm run e2e
+```
+
+Baseline on 2026-12-06 (branch `docs/produktion`):
+
+- Backend: ruff passes; 1087 tests pass with `-m "not ollama"`.
 - Frontend: type check and build pass. Lint has no warnings, and
   `npm run lint` (`oxlint --deny-warnings`) fails on any warning, locally
-  and in CI. All 136 tests pass (logic tests for sessions, roles and the
-  permission table, the audit log texts, part search, quantities,
-  barcodes and the part form, user labels, the overview, receipts, review
-  confirmation and the job flow).
+  and in CI. All 339 logic tests pass.
+- End-to-end: all 6 Playwright tests pass.
 
 ### 5.5 CI
 
@@ -1420,6 +1441,12 @@ on pushes to `main`:
   3. `alembic check`;
   4. `pytest -m "not ollama"` (warnings fail the run).
 - **Frontend**, on Node 22: `npm ci`, lint (any warning fails the run), test and build.
+- **End-to-end**, Playwright with Chromium against the production build
+  (served with `/api` on the same origin, as behind Caddy), the real
+  backend and a fresh demo database: the technician's job to invoice, a
+  stock count with approval, and work without a connection with the
+  replay of lost answers (`frontend/e2e/`). Screenshots of a failure are
+  kept as the "playwright-report" artifact.
 - **Docker stack**, with `SITE_DOMAIN=localhost` (Caddy's own
   certificate): builds both images, starts the stack, runs
   `deploy/smoke-test.sh` with a new tenant and login through HTTPS (and a
@@ -1466,11 +1493,12 @@ whoever merges:
    log) scroll horizontally inside their own area rather than turning
    into cards.
 7. **The Ollama tests do not run in CI**, since CI has no Ollama server.
-8. **A wrong receipt or withdrawal cannot be corrected as such.** Both are
-   never changed or deleted, and there is no reversal. A mistake can only
-   be corrected with a reconciliation, which does not refer to the
-   original record. How to correct them is an open product decision (see
-   `docs/next-areas-proposal.md`).
+8. **A wrong receipt cannot be corrected as such.** Receipts and
+   withdrawals are never changed or deleted. Unused material goes back with
+   a return that refers to the work order, but a wrong receipt can only be
+   corrected with a reconciliation or a stock count, which do not refer to
+   the original record. A reversal is an open product decision (see
+   `DEVELOPMENT_ROADMAP.md`).
 9. **Opening balances from the move to locations have no user.** Stock
    that existed before `a3c9e5f17b42` is one `opening_balance` row per
    part without a user; everything after it is recorded with its user.
