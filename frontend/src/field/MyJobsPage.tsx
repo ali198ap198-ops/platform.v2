@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
+import { useApiQuery } from "../api/query";
 import { ChevronRight, RefreshCw } from "lucide-react";
 import { workshopErrorMessage } from "../shared/messages";
 import type { ApiRequest, StockLocation, WorkshopUser } from "../shared/types";
@@ -10,82 +11,43 @@ import type { Customer, Job, Machine, StockPart } from "../shared/jobTypes";
 type Props = {
   apiRequest: ApiRequest;
   currentUser: WorkshopUser;
-  // A job to open directly (e.g. from the office's list).
-  openJobId?: string | null;
-  onOpenJob?: (jobId: string | null) => void;
+  // The open job, from the address, and how to open another (null: the list).
+  openJobId: string | null;
+  onOpenJob: (jobId: string | null) => void;
 };
 
-type JobData = {
-  jobs: Job[];
-  machines: Machine[];
-  customers: Customer[];
-  parts: StockPart[];
-  // Where material is taken from (the technician's van).
-  locations: StockLocation[];
-};
-
-const NO_DATA: JobData = { jobs: [], machines: [], customers: [], parts: [], locations: [] };
+// One empty list for every query without an answer, so memos keep.
+const NONE: never[] = [];
 const LOAD_ERROR = "Kunde inte hämta jobben.";
 
-async function fetchJobData(apiRequest: ApiRequest): Promise<JobData> {
-  const [jobs, machines, customers, parts, locations] = await Promise.all([
-    apiRequest("/workshop/work-orders"),
-    apiRequest("/workshop/machines"),
-    apiRequest("/workshop/customers"),
-    apiRequest("/workshop/parts"),
-    apiRequest("/workshop/locations"),
-  ]);
+// What the list and a job need. Kept in the API client's cache: back from
+// a job, the list shows at once.
+function useJobData() {
+  const queries = {
+    jobs: useApiQuery<Job[]>("/workshop/work-orders"),
+    machines: useApiQuery<Machine[]>("/workshop/machines"),
+    customers: useApiQuery<Customer[]>("/workshop/customers"),
+    parts: useApiQuery<StockPart[]>("/workshop/parts"),
+    // Where material is taken from (the technician's van).
+    locations: useApiQuery<StockLocation[]>("/workshop/locations"),
+  };
+  const all = Object.values(queries);
   return {
-    jobs: jobs as Job[],
-    machines: machines as Machine[],
-    customers: customers as Customer[],
-    parts: parts as StockPart[],
-    locations: locations as StockLocation[],
+    jobs: queries.jobs.data ?? NONE,
+    machines: queries.machines.data ?? NONE,
+    customers: queries.customers.data ?? NONE,
+    parts: queries.parts.data ?? NONE,
+    locations: queries.locations.data ?? NONE,
+    loading: all.some((query) => query.loading),
+    failed: all.find((query) => query.error !== null)?.error ?? null,
+    reload: () => all.forEach((query) => query.reload()),
   };
 }
 
 // "Mina jobb": the technician's start page, made for a phone.
-function MyJobsPage({ apiRequest, currentUser, openJobId = null, onOpenJob }: Props) {
-  const [data, setData] = useState<JobData>(NO_DATA);
-  const { jobs, machines, customers, parts, locations } = data;
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [localOpen, setLocalOpen] = useState<string | null>(null);
-  const selected = onOpenJob ? openJobId : localOpen;
-  const open = onOpenJob ?? setLocalOpen;
-
-  // After a change in JobView, or the refresh button.
-  async function reload() {
-    try {
-      setData(await fetchJobData(apiRequest));
-      setError("");
-    } catch (err) {
-      setError(workshopErrorMessage(err, LOAD_ERROR));
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  // The first load. A response that arrives after the page was left is
-  // ignored.
-  useEffect(() => {
-    let cancelled = false;
-    fetchJobData(apiRequest)
-      .then((loaded) => {
-        if (cancelled) return;
-        setData(loaded);
-        setError("");
-      })
-      .catch((err) => {
-        if (!cancelled) setError(workshopErrorMessage(err, LOAD_ERROR));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [apiRequest]);
+function MyJobsPage({ apiRequest, currentUser, openJobId: selected, onOpenJob: open }: Props) {
+  const { jobs, machines, customers, parts, locations, loading, failed, reload } = useJobData();
+  const error = failed !== null ? workshopErrorMessage(failed, LOAD_ERROR) : "";
 
   const machineById = useMemo(() => new Map(machines.map((m) => [m.id, m])), [machines]);
   const customerById = useMemo(() => new Map(customers.map((c) => [c.id, c])), [customers]);
@@ -99,11 +61,8 @@ function MyJobsPage({ apiRequest, currentUser, openJobId = null, onOpenJob }: Pr
         jobId={selected}
         parts={parts}
         locations={locations}
-        onBack={() => {
-          open(null);
-          void reload();
-        }}
-        onChanged={() => void reload()}
+        onBack={() => open(null)}
+        onChanged={reload}
       />
     );
   }
@@ -153,7 +112,7 @@ function MyJobsPage({ apiRequest, currentUser, openJobId = null, onOpenJob }: Pr
     <div className="job-page">
       <div className="job-row spread">
         <h1>Mina jobb</h1>
-        <button type="button" className="button ghost" onClick={() => void reload()} aria-label="Uppdatera">
+        <button type="button" className="button ghost" onClick={reload} aria-label="Uppdatera">
           <RefreshCw size={18} />
         </button>
       </div>

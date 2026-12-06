@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import type { ApiRequest } from "../shared/types";
+import { useApiClient } from "../api/query";
 import { formatDateTime } from "../shared/utils";
 import {
   AUDIT_FILTERS,
@@ -10,10 +10,6 @@ import {
   describeEntry,
   type AuditEntry,
 } from "./auditLog";
-
-type Props = {
-  apiRequest: ApiRequest;
-};
 
 // What has been fetched for one filter and one press of "Uppdatera".
 type Loaded = {
@@ -29,7 +25,8 @@ function errorText(err: unknown): string {
 
 // Administrators only: the menu shows the page to roles that manage users,
 // and GET /audit-log answers 403 to everyone else.
-function AuditLogPage({ apiRequest }: Props) {
+function AuditLogPage() {
+  const { request: apiRequest } = useApiClient();
   const [filter, setFilter] = useState<number | null>(null);
   const [reloads, setReloads] = useState(0);
   const [loaded, setLoaded] = useState<Loaded | null>(null);

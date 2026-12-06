@@ -52,7 +52,8 @@ import PartsTab from "./PartsTab";
 import WithdrawalsTab from "./WithdrawalsTab";
 import ReconciliationsTab from "./ReconciliationsTab";
 import ReceiptsTab from "./ReceiptsTab";
-import OverviewTab, { type OverviewTarget } from "./OverviewTab";
+import OverviewTab from "./OverviewTab";
+import type { WarehouseTab } from "../app/navigation";
 import LocationsTab, { type LocationActions } from "./LocationsTab";
 import TransfersTab from "./TransfersTab";
 import StockCountsTab from "./StockCountsTab";
@@ -61,7 +62,7 @@ import type { MovementFilter } from "./StockHistory";
 import { LotLoaderContext } from "./partLots";
 import { EXPIRY_WARNING_DAYS, addDays, todayIso } from "../shared/lots";
 
-type Tab = "overview" | OverviewTarget | "receipts" | "transfers";
+type Tab = WarehouseTab;
 
 type Resource =
   | "workOrders"
@@ -146,12 +147,15 @@ const EMPTY_DATA: WorkshopData = {
   stockCounts: [],
 };
 
-type WorkshopPageProps = {
+type WarehousePageProps = {
   apiRequest: ApiRequest;
   currentUser: WorkshopUser;
+  // The tab, from the address, and how to go to another.
+  tab: Tab;
+  onTab: (tab: Tab) => void;
 };
 
-function WorkshopPage({ apiRequest, currentUser }: WorkshopPageProps) {
+function WarehousePage({ apiRequest, currentUser, tab, onTab: setTab }: WarehousePageProps) {
   // Mirrors backend permissions; the backend remains the authority.
   const canPlanJobs = can(currentUser.role, "manage_work_orders");
   const canManageParts = can(currentUser.role, "manage_parts");
@@ -162,7 +166,6 @@ function WorkshopPage({ apiRequest, currentUser }: WorkshopPageProps) {
   const canMove = can(currentUser.role, "move_stock");
   const managesStock = canManageParts || canReceive || canCount;
 
-  const [tab, setTab] = useState<Tab>("overview");
   const [data, setData] = useState<WorkshopData>(EMPTY_DATA);
   // `loading` covers only the first load; a manual refresh keeps the tabs
   // (and their form state) mounted.
@@ -692,4 +695,4 @@ function WorkshopPage({ apiRequest, currentUser }: WorkshopPageProps) {
   );
 }
 
-export default WorkshopPage;
+export default WarehousePage;

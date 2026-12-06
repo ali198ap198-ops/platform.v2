@@ -134,19 +134,6 @@ export function worksInTheField(role: UserRole): boolean {
   return can(role, "work_on_jobs") && !can(role, "manage_work_orders");
 }
 
-/**
- * The page a user lands on after signing in: the work orders for the
- * workshop roles ("Mina jobb" in the field, the office's list for the
- * others), the AI assistant for a platform admin.
- */
-export function startPageForRole(role: UserRole): "jobs" | "chat" {
-  return WORKSHOP_ROLES.includes(role) ? "jobs" : "chat";
-}
-
-/** Menu name of the work order page: people in the field see their own jobs. */
-export function jobsPageLabel(role: UserRole): string {
-  return worksInTheField(role) ? "Mina jobb" : "Arbetsordrar";
-}
 
 /**
  * Roles the current user may give a listed user in the user list.

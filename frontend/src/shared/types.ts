@@ -556,15 +556,21 @@ export type StockCountDetail = StockCountSummary & {
   unknowns: StockCountUnknown[];
 };
 
-export type ApiRequest = (
-  path: string,
-  options?: RequestInit
-) => Promise<unknown>;
+export type { ApiRequest } from "../api/client";
 
 // GET /workshop/users: users referenced in the tenant's workshop records.
 export type WorkshopUserIdentity = {
   id: string;
   email: string;
+};
+
+// GET /auth/me and /users: a signed-in or listed user.
+export type AppUser = {
+  id: string;
+  email: string;
+  role: UserRole;
+  tenant_id: string | null;
+  is_active: boolean;
 };
 
 export type WorkshopUser = {

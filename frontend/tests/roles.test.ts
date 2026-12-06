@@ -12,9 +12,7 @@ import {
   canManageDocuments,
   canManageUsers,
   canUseAiAssistant,
-  jobsPageLabel,
   roleLabel,
-  startPageForRole,
   type Permission,
   type UserRole,
 } from "../src/shared/roles.ts";
@@ -75,22 +73,6 @@ describe("canChangeRole", () => {
         }
       }
     }
-  });
-});
-
-describe("start page", () => {
-  it("starts every workshop role on the work orders and a platform admin on the AI", () => {
-    for (const role of ALL_ROLES) {
-      assert.equal(startPageForRole(role), role === "platform_admin" ? "chat" : "jobs");
-    }
-  });
-
-  it("calls the page Mina jobb for people in the field and Arbetsordrar for the office", () => {
-    assert.equal(jobsPageLabel("technician"), "Mina jobb");
-    assert.equal(jobsPageLabel("warehouse"), "Mina jobb");
-    assert.equal(jobsPageLabel("customer_admin"), "Arbetsordrar");
-    assert.equal(jobsPageLabel("office"), "Arbetsordrar");
-    assert.equal(jobsPageLabel("viewer"), "Arbetsordrar");
   });
 });
 

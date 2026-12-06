@@ -1,4 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { Link, useNavigate, useParams } from "react-router";
+import { pyramidPath, pyramidSection, type PyramidSection } from "../app/navigation";
 import { Download, FileUp, RefreshCw, Send } from "lucide-react";
 import { workshopErrorMessage } from "../shared/messages";
 import { saveFile } from "../shared/download";
@@ -33,15 +35,12 @@ import type { Person } from "../shared/jobTypes";
 type Props = {
   apiRequest: ApiRequest;
   currentUser: WorkshopUser;
-  // An import changed customers or parts.
-  onImported: () => void;
 };
 
 const BASE = "/workshop/integration";
 // Changes shown under a run; the full list is in the run's details.
 const CHANGES_SHOWN = 50;
 
-type Section = "export" | "import" | "runs" | "settings";
 
 async function download(apiRequest: ApiRequest, run: IntegrationRun) {
   const file = await apiRequest(`${BASE}/runs/${run.id}/file`);
@@ -52,8 +51,10 @@ async function download(apiRequest: ApiRequest, run: IntegrationRun) {
 // Pyramid: invoice bases out, customers and parts in, and the log of every
 // file. The ERP takes and gives files; their layout is set under
 // "Inställningar".
-function ErpPanel({ apiRequest, currentUser, onImported }: Props) {
-  const [section, setSection] = useState<Section>("export");
+function ErpPanel({ apiRequest, currentUser }: Props) {
+  const section = pyramidSection(useParams().section);
+  const navigate = useNavigate();
+  const setSection = (next: PyramidSection) => navigate(pyramidPath(next));
   const [settings, setSettings] = useState<IntegrationSettings | null>(null);
   const [directory, setDirectory] = useState<UserDirectory>(EMPTY_USER_DIRECTORY);
   const [error, setError] = useState("");
@@ -80,25 +81,26 @@ function ErpPanel({ apiRequest, currentUser, onImported }: Props) {
     };
   }, [apiRequest]);
 
+  if (!section) return <p className="job-error">Den delen av Pyramid-fliken finns inte.</p>;
   if (!settings) return error ? <p className="job-error">{error}</p> : <p className="job-note">Hämtar...</p>;
 
   const changed = () => setVersion((value) => value + 1);
   return (
     <div className="erp">
-      <div className="segmented" role="tablist" aria-label="Pyramid">
+      <nav className="segmented" aria-label="Pyramid">
         {(
           [
             ["export", "Fakturaunderlag"],
             ["import", "Importera"],
             ["runs", "Körningar"],
             ["settings", "Inställningar"],
-          ] as [Section, string][]
+          ] as [PyramidSection, string][]
         ).map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={section === id} onClick={() => setSection(id)}>
+          <Link key={id} to={pyramidPath(id)} aria-current={section === id ? "page" : undefined}>
             {label}
-          </button>
+          </Link>
         ))}
-      </div>
+      </nav>
       {!settings.configured && section !== "settings" && (
         <p className="job-note warn">
           Filernas format är standardvärden tills de sparas under Inställningar. Ställ in dem efter Pyramids importformat.
@@ -112,7 +114,6 @@ function ErpPanel({ apiRequest, currentUser, onImported }: Props) {
           apiRequest={apiRequest}
           format={settings.config.file_format}
           onChanged={changed}
-          onImported={onImported}
         />
       )}
       {section === "runs" && (
@@ -258,12 +259,10 @@ function ImportForm({
   apiRequest,
   format,
   onChanged,
-  onImported,
 }: {
   apiRequest: ApiRequest;
   format: FileFormat;
   onChanged: () => void;
-  onImported: () => void;
 }) {
   const [entity, setEntity] = useState<ErpEntity>("customers");
   const [file, setFile] = useState<File | null>(null);
@@ -285,7 +284,6 @@ function ImportForm({
       setRun(result);
       onChanged();
       if (!dryRun && result.status === "succeeded") {
-        onImported();
         setFile(null);
         setInputKey((value) => value + 1);
       }

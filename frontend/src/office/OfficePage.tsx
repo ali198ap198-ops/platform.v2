@@ -1,5 +1,8 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { ChevronRight, Plus, RefreshCw } from "lucide-react";
+import { useApiQuery } from "../api/query";
+import { OFFICE_PATHS, PATHS, jobPath, type OfficeView } from "../app/navigation";
 import { workshopErrorMessage } from "../shared/messages";
 import type { ApiRequest, StockLocation, WorkshopUser } from "../shared/types";
 import { can } from "../shared/roles";
@@ -15,91 +18,57 @@ import type { Customer, Job, Machine, Person, Priority, StockPart } from "../sha
 type Props = {
   apiRequest: ApiRequest;
   currentUser: WorkshopUser;
+  // The tab, from the address.
+  view: OfficeView;
 };
 
-type View = "orders" | "new" | "registry" | "prices" | "pyramid";
-
-type OfficeData = {
-  jobs: Job[];
-  machines: Machine[];
-  customers: Customer[];
-  parts: StockPart[];
-  technicians: Person[];
-  locations: StockLocation[];
-};
-
-const NO_DATA: OfficeData = { jobs: [], machines: [], customers: [], parts: [], technicians: [], locations: [] };
+// One empty list for every query without an answer, so memos keep.
+const NONE: never[] = [];
 const LOAD_ERROR = "Kunde inte hämta arbetsordrarna.";
 
-async function fetchOfficeData(apiRequest: ApiRequest): Promise<OfficeData> {
-  const [jobs, machines, customers, parts, technicians, locations] = await Promise.all([
-    apiRequest("/workshop/work-orders"),
-    apiRequest("/workshop/machines"),
-    apiRequest("/workshop/customers"),
-    apiRequest("/workshop/parts"),
-    apiRequest("/workshop/technicians"),
-    apiRequest("/workshop/locations"),
-  ]);
+// Set by the page that sends the user here, e.g. after a new order.
+type OfficeLocationState = { notice?: string } | null;
+
+// Everything the office's lists show. Kept in the API client's cache, so
+// coming back to a tab shows it at once while it is fetched again.
+function useOfficeData() {
+  const queries = {
+    jobs: useApiQuery<Job[]>("/workshop/work-orders"),
+    machines: useApiQuery<Machine[]>("/workshop/machines"),
+    customers: useApiQuery<Customer[]>("/workshop/customers"),
+    parts: useApiQuery<StockPart[]>("/workshop/parts"),
+    technicians: useApiQuery<Person[]>("/workshop/technicians"),
+    locations: useApiQuery<StockLocation[]>("/workshop/locations"),
+  };
+  const all = Object.values(queries);
   return {
-    jobs: jobs as Job[],
-    machines: machines as Machine[],
-    customers: customers as Customer[],
-    parts: parts as StockPart[],
-    technicians: technicians as Person[],
-    locations: locations as StockLocation[],
+    jobs: queries.jobs.data ?? NONE,
+    machines: queries.machines.data ?? NONE,
+    customers: queries.customers.data ?? NONE,
+    parts: queries.parts.data ?? NONE,
+    technicians: queries.technicians.data ?? NONE,
+    locations: queries.locations.data ?? NONE,
+    loading: all.some((query) => query.loading),
+    error: all.find((query) => query.error !== null)?.error ?? null,
+    reload: () => all.forEach((query) => query.reload()),
   };
 }
 
 // The office: hand out jobs, invoice finished ones, keep customers and
 // machine cards. Viewers see the lists read-only.
-function OfficePage({ apiRequest, currentUser }: Props) {
+function OfficePage({ apiRequest, currentUser, view }: Props) {
   const plansJobs = can(currentUser.role, "manage_work_orders");
   const managesRegistry = can(currentUser.role, "manage_registry");
   const setsPrices = can(currentUser.role, "invoice");
   const integrates = can(currentUser.role, "manage_integrations");
-  const [data, setData] = useState<OfficeData>(NO_DATA);
-  const { jobs, machines, customers, parts, technicians, locations } = data;
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  const [view, setView] = useState<View>("orders");
-  const [selected, setSelected] = useState<string | null>(null);
-  const [search, setSearch] = useState("");
+  const { jobs, machines, customers, parts, technicians, locations, loading, error: loadError, reload } = useOfficeData();
+  const error = loadError !== null ? workshopErrorMessage(loadError, LOAD_ERROR) : "";
+  const navigate = useNavigate();
+  const selected = useParams().jobId ?? null;
   // The machine picked from a machine card's "Arbetsorder" button.
-  const [newJobMachine, setNewJobMachine] = useState("");
-
-  // After every change below, and the refresh button.
-  async function reload() {
-    try {
-      setData(await fetchOfficeData(apiRequest));
-      setError("");
-    } catch (err) {
-      setError(workshopErrorMessage(err, LOAD_ERROR));
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  // The first load. A response that arrives after the page was left is
-  // ignored.
-  useEffect(() => {
-    let cancelled = false;
-    fetchOfficeData(apiRequest)
-      .then((loaded) => {
-        if (cancelled) return;
-        setData(loaded);
-        setError("");
-      })
-      .catch((err) => {
-        if (!cancelled) setError(workshopErrorMessage(err, LOAD_ERROR));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [apiRequest]);
+  const newJobMachine = useSearchParams()[0].get("maskin") ?? "";
+  const notice = (useLocation().state as OfficeLocationState)?.notice ?? "";
+  const [search, setSearch] = useState("");
 
   const machineById = useMemo(() => new Map(machines.map((m) => [m.id, m])), [machines]);
   const customerById = useMemo(() => new Map(customers.map((c) => [c.id, c])), [customers]);
@@ -118,11 +87,8 @@ function OfficePage({ apiRequest, currentUser }: Props) {
         technicians={plansJobs ? technicians : undefined}
         machines={plansJobs ? machines : undefined}
         customers={customers}
-        onBack={() => {
-          setSelected(null);
-          void reload();
-        }}
-        onChanged={() => void reload()}
+        onBack={() => navigate(PATHS.workOrders)}
+        onChanged={reload}
       />
     );
   }
@@ -150,7 +116,7 @@ function OfficePage({ apiRequest, currentUser }: Props) {
     const planned = plannedText(job, today);
     return (
       <li key={job.id}>
-        <button type="button" className="job-list-item" onClick={() => setSelected(job.id)}>
+        <button type="button" className="job-list-item" onClick={() => navigate(jobPath(currentUser.role, job.id))}>
           <span className="job-list-main">
             <span className="job-row spread">
               <strong>
@@ -187,36 +153,30 @@ function OfficePage({ apiRequest, currentUser }: Props) {
     </>
   );
 
+  const tabs: [OfficeView, string][] = [
+    ["orders", "Översikt"],
+    ...(plansJobs ? ([["new", "Ny arbetsorder"]] as [OfficeView, string][]) : []),
+    ["registry", "Kunder och maskiner"],
+    ["prices", "Priser"],
+    ...(integrates ? ([["pyramid", "Pyramid"]] as [OfficeView, string][]) : []),
+  ];
+
   return (
     <div className="job-page wide">
       <div className="job-row spread">
         <h1>Arbetsordrar</h1>
-        <button type="button" className="button ghost" onClick={() => void reload()} aria-label="Uppdatera">
+        <button type="button" className="button ghost" onClick={reload} aria-label="Uppdatera">
           <RefreshCw size={18} />
         </button>
       </div>
 
-      <div className="segmented" role="tablist">
-        <button type="button" role="tab" aria-selected={view === "orders"} onClick={() => setView("orders")}>
-          Översikt
-        </button>
-        {plansJobs && (
-          <button type="button" role="tab" aria-selected={view === "new"} onClick={() => setView("new")}>
-            <Plus size={16} /> Ny arbetsorder
-          </button>
-        )}
-        <button type="button" role="tab" aria-selected={view === "registry"} onClick={() => setView("registry")}>
-          Kunder och maskiner
-        </button>
-        <button type="button" role="tab" aria-selected={view === "prices"} onClick={() => setView("prices")}>
-          Priser
-        </button>
-        {integrates && (
-          <button type="button" role="tab" aria-selected={view === "pyramid"} onClick={() => setView("pyramid")}>
-            Pyramid
-          </button>
-        )}
-      </div>
+      <nav className="segmented" aria-label="Kontoret">
+        {tabs.map(([id, label]) => (
+          <Link key={id} to={OFFICE_PATHS[id]} aria-current={view === id ? "page" : undefined}>
+            {id === "new" && <Plus size={16} aria-hidden="true" />} {label}
+          </Link>
+        ))}
+      </nav>
 
       {(error || notice) && (
         <p className={error ? "job-error" : "job-success"} role="status">
@@ -253,15 +213,12 @@ function OfficePage({ apiRequest, currentUser }: Props) {
           machines={activeMachines(machines, customers, null)}
           customerById={customerById}
           technicians={technicians}
-          onCreated={async (job) => {
-            await reload();
-            setView("orders");
-            setNewJobMachine("");
-            setNotice(`Arbetsorder ${job.order_number} är skapad.`);
-          }}
+          onCreated={(job) =>
+            navigate(PATHS.workOrders, { state: { notice: `Arbetsorder ${job.order_number} är skapad.` } satisfies OfficeLocationState })
+          }
         />
       ) : view === "pyramid" && integrates ? (
-        <ErpPanel apiRequest={apiRequest} currentUser={currentUser} onImported={() => void reload()} />
+        <ErpPanel apiRequest={apiRequest} currentUser={currentUser} />
       ) : view === "prices" ? (
         <PricesPanel apiRequest={apiRequest} currentUser={currentUser} canEdit={setsPrices} />
       ) : (
@@ -271,11 +228,8 @@ function OfficePage({ apiRequest, currentUser }: Props) {
           canPlan={plansJobs}
           customers={customers}
           machines={machines}
-          onChanged={() => void reload()}
-          onNewJob={(machineId) => {
-            setNewJobMachine(machineId);
-            setView("new");
-          }}
+          onChanged={reload}
+          onNewJob={(machineId) => navigate(`${PATHS.newWorkOrder}?maskin=${encodeURIComponent(machineId)}`)}
         />
       )}
     </div>
