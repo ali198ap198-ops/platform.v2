@@ -9,11 +9,11 @@ the session.
 import math
 import uuid
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.audit.service import AuditAction, record
@@ -38,6 +38,7 @@ from app.workshop.models import (
     StockLotDB,
     WorkOrderDB,
     WorkOrderPartPriceDB,
+    WorkOrderTextVersionDB,
     WorkSessionDB,
 )
 from app.workshop.field_service import charges_of, machine_history, photos_of
@@ -58,6 +59,10 @@ CUSTOMER_ARCHIVED = "The machine's customer is archived"
 WORK_ORDER_INVOICED = "The work order is already invoiced"
 UNPRICED_ROWS = "Every row needs a price before the work order is invoiced"
 PART_NOT_ON_ORDER = "The part is not on the work order"
+# A press of Påbörja, Pausa or Klar saved on a phone while offline may be
+# sent this long afterwards.
+MAX_ACTION_AGE = timedelta(days=30)
+ACTION_TOO_OLD = "The time is more than 30 days old"
 
 _ASSIGNABLE = {role.value for role in ASSIGNABLE_ROLES}
 
@@ -77,13 +82,78 @@ def elapsed_seconds(work_order: WorkOrderDB, at: datetime | None = None) -> int:
     return seconds
 
 
-def _end_session(session: WorkSessionDB) -> None:
-    session.ended_at = max(now(), session.started_at)
+def action_time(at: datetime | None) -> datetime:
+    """When a button was pressed: `at` from a phone that was offline, else
+    now. A phone clock ahead of the server's counts as now."""
+    current = now()
+    if at is None or at > current:
+        return current
+    if at < current - MAX_ACTION_AGE:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=ACTION_TOO_OLD)
+    return at
+
+
+def _end_session(session: WorkSessionDB, at: datetime) -> None:
+    # Never before it started, so a late press cannot give negative time.
+    session.ended_at = max(at, session.started_at)
     session.seconds = int((session.ended_at - session.started_at).total_seconds())
 
 
-def _stop_clock(db: Session, work_order: WorkOrderDB) -> None:
-    """End the work order's running session, whoever runs it."""
+def _last_end(db: Session, tenant_id: uuid.UUID, **where) -> datetime | None:
+    query = select(func.max(WorkSessionDB.ended_at)).where(WorkSessionDB.tenant_id == tenant_id)
+    for column, value in where.items():
+        query = query.where(getattr(WorkSessionDB, column) == value)
+    return db.scalar(query)
+
+
+def _write_text(db: Session, work_order: WorkOrderDB, text: str | None, based_on: str | None,
+                written_at: datetime, user_id: uuid.UUID) -> None:
+    """Set the work text, unless a later concurrent text is already saved.
+
+    Writing on from the job's current text is the normal case. When the
+    writer started from another text, and the job's text has changed since
+    (another person, or a phone that was offline), the two are concurrent:
+    the one written last wins, and the other is kept as a text version, so
+    no text is lost.
+    """
+    current = work_order.work_text
+    if text == current:
+        return
+    if current and (based_on or "") != current:
+        current_at = work_order.work_text_edited_at
+        if current_at is not None and current_at > written_at:
+            if text:
+                db.add(WorkOrderTextVersionDB(
+                    tenant_id=work_order.tenant_id, work_order_id=work_order.id, text=text,
+                    reason="older_edit", written_by=user_id, written_at=written_at,
+                ))
+            return
+        db.add(WorkOrderTextVersionDB(
+            tenant_id=work_order.tenant_id, work_order_id=work_order.id, text=current,
+            reason="replaced", written_by=work_order.work_text_edited_by, written_at=current_at,
+        ))
+    # The text the customer reads: the office's change after completion is
+    # part of the invoicing and logged.
+    if work_order.status == "completed":
+        _audit(db, work_order, AuditAction.WORK_ORDER_TEXT_ADJUSTED, user_id, {"from": current, "to": text})
+    work_order.work_text = text
+    work_order.work_text_edited_at = written_at
+    work_order.work_text_edited_by = user_id
+
+
+def _text_versions(db: Session, work_order: WorkOrderDB) -> list[WorkOrderTextVersionDB]:
+    return list(db.scalars(
+        select(WorkOrderTextVersionDB)
+        .where(
+            WorkOrderTextVersionDB.tenant_id == work_order.tenant_id,
+            WorkOrderTextVersionDB.work_order_id == work_order.id,
+        )
+        .order_by(WorkOrderTextVersionDB.saved_at.desc(), WorkOrderTextVersionDB.id)
+    ))
+
+
+def _stop_clock(db: Session, work_order: WorkOrderDB, at: datetime) -> None:
+    """End the work order's running session at `at`, whoever runs it."""
     running = db.scalar(
         select(WorkSessionDB).where(
             WorkSessionDB.tenant_id == work_order.tenant_id,
@@ -93,7 +163,7 @@ def _stop_clock(db: Session, work_order: WorkOrderDB) -> None:
         ).with_for_update()
     )
     if running is not None:
-        _end_session(running)
+        _end_session(running, at)
         db.flush()
 
 
@@ -229,12 +299,9 @@ class WorkOrderService:
             if "work_text" in fields:
                 if work_order.status == "invoiced":
                     raise conflict(WORK_ORDER_INVOICED)
-                # The text the customer reads: the office's change after
-                # completion is part of the invoicing and logged.
-                if work_order.status == "completed" and data.work_text != work_order.work_text:
-                    _audit(db, work_order, AuditAction.WORK_ORDER_TEXT_ADJUSTED, user_id,
-                           {"from": work_order.work_text, "to": data.work_text})
-                work_order.work_text = data.work_text
+                based_on = data.work_text_based_on if "work_text_based_on" in fields else work_order.work_text
+                written_at = action_time(data.work_text_edited_at)
+                _write_text(db, work_order, data.work_text, based_on, written_at, user_id)
             if "description" in fields:
                 work_order.description = data.description
             if "priority" in fields:
@@ -272,12 +339,17 @@ class WorkOrderService:
 
     @staticmethod
     def start(db: Session, tenant_id: uuid.UUID, work_order_id: uuid.UUID,
-              user_id: uuid.UUID, role: str) -> WorkOrderDB:
+              user_id: uuid.UUID, role: str, at: datetime | None = None) -> WorkOrderDB:
         """Start or resume the clock: a new work session of the caller. An
         unassigned job becomes the caller's. A clock the caller has running
         on another job is paused first, since one person works on one job
-        at a time."""
+        at a time.
+
+        `at` is when Påbörja was pressed on a phone that was offline. The
+        session never starts before the caller's previous one ended, so a
+        person's sessions never overlap."""
         try:
+            pressed = action_time(at)
             elsewhere = db.scalar(
                 select(WorkSessionDB.work_order_id).where(
                     WorkSessionDB.tenant_id == tenant_id,
@@ -303,16 +375,17 @@ class WorkOrderService:
                 raise conflict(CLOCK_RUNS_FOR_SOMEONE_ELSE)
             if elsewhere is not None:
                 other = locked[elsewhere]
-                _stop_clock(db, other)
+                _stop_clock(db, other, pressed)
                 if other.status == "in_progress":
                     other.status = "paused"
 
             if work_order.assigned_to is None:
                 work_order.assigned_to = user_id
             if running is None:
+                previous = _last_end(db, tenant_id, user_id=user_id)
                 db.add(WorkSessionDB(
                     tenant_id=tenant_id, work_order_id=work_order.id,
-                    user_id=user_id, started_at=now(),
+                    user_id=user_id, started_at=max(pressed, previous) if previous else pressed,
                 ))
             work_order.status = "in_progress"
 
@@ -326,14 +399,16 @@ class WorkOrderService:
 
     @staticmethod
     def pause(db: Session, tenant_id: uuid.UUID, work_order_id: uuid.UUID,
-              user_id: uuid.UUID, role: str) -> WorkOrderDB:
+              user_id: uuid.UUID, role: str, at: datetime | None = None) -> WorkOrderDB:
+        """Stop the clock; `at` as for start."""
         try:
+            pressed = action_time(at)
             work_order = get_work_order(db, tenant_id, work_order_id, lock=True)
             check_may_work_on(work_order, user_id, role)
             if work_order.status in CLOSED_STATUSES:
                 raise conflict(WORK_ORDER_CLOSED)
 
-            _stop_clock(db, work_order)
+            _stop_clock(db, work_order, pressed)
             work_order.status = "paused"
 
             return _save(db, work_order)
@@ -344,19 +419,22 @@ class WorkOrderService:
     @staticmethod
     def complete(db: Session, tenant_id: uuid.UUID, work_order_id: uuid.UUID,
                  user_id: uuid.UUID, role: str, data) -> WorkOrderDB:
-        """Stop the clock and hand the job over for invoicing."""
+        """Stop the clock and hand the job over for invoicing. `data.at` is
+        when Klar was pressed on a phone that was offline."""
         try:
+            pressed = action_time(data.at)
             work_order = get_work_order(db, tenant_id, work_order_id, lock=True)
             check_may_work_on(work_order, user_id, role)
             if work_order.status in CLOSED_STATUSES:
                 raise conflict("The work order is already completed")
 
-            _stop_clock(db, work_order)
+            _stop_clock(db, work_order, pressed)
             if data.work_text is not None:
-                work_order.work_text = data.work_text
+                _write_text(db, work_order, data.work_text, work_order.work_text, pressed, user_id)
             work_order.billed_hours = billable_hours(work_order.worked_seconds)
             work_order.status = "completed"
-            work_order.completed_at = now()
+            last_end = _last_end(db, tenant_id, work_order_id=work_order.id)
+            work_order.completed_at = max(pressed, last_end) if last_end else pressed
             work_order.completed_by = user_id
 
             return _save(db, work_order)
@@ -495,6 +573,7 @@ class WorkOrderService:
             "sessions": sessions,
             "charges": priced["charges"],
             "photos": photos,
+            "text_versions": _text_versions(db, work_order),
             "hourly_rate": basis["hourly_rate"],
             "hours": labor["quantity"],
             "labor_amount": labor["amount"],

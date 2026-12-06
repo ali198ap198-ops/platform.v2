@@ -25,10 +25,13 @@ import {
   pendingEntries,
   pendingFromDrafts,
   progressText,
+  withQueuedCounts,
   withSavedLines,
   withoutSaved,
   type CountDrafts,
 } from "./stockCounts";
+import { useQueuedFor, useReloadWhenDelivered } from "../offline/OfflineContext";
+import { queuedCounts, queuedFound } from "../offline/projection";
 import { Download } from "lucide-react";
 import DownloadButton from "../shared/DownloadButton";
 import { REPORT_FORMATS, type ReportFormat } from "../shared/download";
@@ -41,7 +44,8 @@ import StockCountUnknowns from "./StockCountUnknowns";
 export type StockCountActions = {
   load: (countId: string) => Promise<StockCountDetail>;
   create: (data: StockCountCreate) => Promise<StockCountDetail>;
-  addEntries: (countId: string, entries: StockCountEntryCreate[]) => Promise<StockCountLine[]>;
+  /** The saved lines; null when the entries were kept on the phone. */
+  addEntries: (countId: string, entries: StockCountEntryCreate[]) => Promise<StockCountLine[] | null>;
   updateLine: (
     countId: string,
     lineId: string,
@@ -95,6 +99,15 @@ function StockCountView({
   const confirmRef = useRef<HTMLDivElement>(null);
 
   const load = useEffectEvent((id: string) => actions.load(id));
+  // Counted on the phone while offline: shown on top of the server's count
+  // until sent, then the count is fetched again.
+  const queued = useQueuedFor(countId);
+  useReloadWhenDelivered(countId, () => {
+    actions.load(countId).then(
+      (detail) => setLoaded({ detail, error: "" }),
+      () => undefined,
+    );
+  });
   useEffect(() => {
     let cancelled = false;
     load(countId).then(
@@ -114,7 +127,7 @@ function StockCountView({
     if (confirming) confirmRef.current?.focus();
   }, [confirming]);
 
-  const count = loaded.detail;
+  const count = loaded.detail ? withQueuedCounts(loaded.detail, queuedCounts(queued, countId)) : null;
   if (!count) {
     return (
       <div className="list-section workshop-detail">
@@ -171,7 +184,11 @@ function StockCountView({
     setSuccess("");
     try {
       const saved = await actions.addEntries(count.id, entries);
-      setDetail(withSavedLines(count, saved));
+      if (saved === null) {
+        setSuccess("Räkningen är sparad på telefonen och skickas när du har täckning.");
+      } else if (loaded.detail) {
+        setDetail(withSavedLines(loaded.detail, saved));
+      }
       const savedIds = entries.flatMap((entry) => ("line_id" in entry ? [entry.line_id] : []));
       setDrafts((current) => withoutSaved(current, savedIds));
     } finally {
@@ -290,6 +307,13 @@ function StockCountView({
 
       {error && <div className="notice error">{error}</div>}
       {success && <div className="workshop-success">{success}</div>}
+      {queued.some((entry) => entry.state === "pending") && (
+        <p className="job-note">
+          <span className="pending-tag">Väntar på täckning</span> Det du räknat utan täckning finns med i siffrorna och
+          skickas automatiskt.
+          {queuedFound(queued, countId) > 0 && ` ${queuedFound(queued, countId)} artiklar på oväntad plats visas när de har skickats.`}
+        </p>
+      )}
 
       {counting && (
         <StockCountCounting

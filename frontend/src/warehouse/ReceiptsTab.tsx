@@ -3,12 +3,8 @@ import type { Part, StockLocation, StockReceipt, StockReceiptCreate, WorkOrder, 
 import { workshopErrorMessage } from "../shared/messages";
 import { formatDateTime, userLabel } from "../shared/utils";
 import { useUserDirectory } from "../shared/userDirectory";
-import {
-  MAX_RECEIPT_REFERENCE_LENGTH,
-  newIdempotencyKey,
-  normalizeReceiptReference,
-  receiptStockPreview,
-} from "./receipts";
+import { newIdempotencyKey } from "../api/idempotency";
+import { MAX_RECEIPT_REFERENCE_LENGTH, normalizeReceiptReference, receiptStockPreview } from "./receipts";
 import PartPicker from "./PartPicker";
 import LocationSelect from "./LocationSelect";
 import { balanceAt, locationForPart, locationLabel } from "../shared/locations";

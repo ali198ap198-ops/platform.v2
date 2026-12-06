@@ -2,12 +2,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import {
-  MAX_RECEIPT_REFERENCE_LENGTH,
-  newIdempotencyKey,
-  normalizeReceiptReference,
-  receiptStockPreview,
-} from "../src/warehouse/receipts.ts";
+import { newIdempotencyKey } from "../src/api/idempotency.ts";
+import { MAX_RECEIPT_REFERENCE_LENGTH, normalizeReceiptReference, receiptStockPreview } from "../src/warehouse/receipts.ts";
 
 describe("normalizeReceiptReference", () => {
   it("trims the reference", () => {

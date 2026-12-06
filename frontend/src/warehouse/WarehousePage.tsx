@@ -43,6 +43,7 @@ import type {
   WorkshopUser,
   WorkshopUserIdentity,
 } from "../shared/types";
+import { isQueued } from "../api/client";
 import { workshopErrorMessage } from "../shared/messages";
 import { can } from "../shared/roles";
 import { buildUserDirectory, indexById } from "../shared/utils";
@@ -459,8 +460,14 @@ function WarehousePage({ apiRequest, currentUser, tab, onTab: setTab }: Warehous
   const stockCountActions: StockCountActions = {
     load: async (countId) => (await apiRequest(countPath(countId))) as StockCountDetail,
     create: (payload) => changeCount(ENDPOINTS.stockCounts, payload),
-    addEntries: async (countId, entries) =>
-      (await post(countPath(countId, "entries"), { entries })) as StockCountLine[],
+    addEntries: async (countId, entries) => {
+      const saved = await apiRequest(countPath(countId, "entries"), {
+        method: "POST",
+        queue: true,
+        body: JSON.stringify({ entries }),
+      });
+      return isQueued(saved) ? null : (saved as StockCountLine[]);
+    },
     updateLine: async (countId, lineId, payload) =>
       (await apiRequest(countPath(countId, `lines/${lineId}`), {
         method: "PATCH",

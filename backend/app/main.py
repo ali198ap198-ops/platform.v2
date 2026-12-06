@@ -1,12 +1,13 @@
 """The FastAPI application: middleware and the routers of each domain."""
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.audit.router import router as audit_router
 from app.conversations.router import router as conversations_router
 from app.core import middleware
 from app.core.config import settings
+from app.core.idempotency import IdempotencyMiddleware, Replay, idempotency_guard, replay_response
 from app.core.logging import configure_logging
 from app.core.system_router import router as system_router
 from app.security.auth_router import router as auth_router
@@ -28,7 +29,10 @@ def create_app() -> FastAPI:
         docs_url="/docs" if docs else None,
         redoc_url=None,
         openapi_url="/openapi.json" if docs else None,
+        # Every writing endpoint takes an Idempotency-Key (app/core/idempotency.py).
+        dependencies=[Depends(idempotency_guard)],
     )
+    app.add_exception_handler(Replay, replay_response)
 
     app.add_middleware(
         CORSMiddleware,
@@ -38,6 +42,9 @@ def create_app() -> FastAPI:
         allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Request-ID"],
         expose_headers=["X-Request-ID", "Idempotent-Replayed", "Retry-After", "Content-Disposition"],
     )
+    # Outside CORS, inside the request id: stores the answer to a change
+    # made with an Idempotency-Key before it is sent.
+    app.add_middleware(IdempotencyMiddleware)
     # Added after CORS, so it runs outside it and also covers CORS replies.
     middleware.install(app)
 

@@ -1,5 +1,7 @@
-import { useMemo } from "react";
-import { useApiQuery } from "../api/query";
+import { useEffect, useMemo } from "react";
+import { useApiClient, useApiQuery } from "../api/query";
+import { useOffline } from "../offline/OfflineContext";
+import { projectJobList } from "../offline/projection";
 import { ChevronRight, RefreshCw } from "lucide-react";
 import { workshopErrorMessage } from "../shared/messages";
 import type { ApiRequest, StockLocation, WorkshopUser } from "../shared/types";
@@ -44,9 +46,36 @@ function useJobData() {
   };
 }
 
+// Each job is fetched again at most this often to keep it on the phone.
+const PREFETCH_MAX_AGE_MS = 5 * 60 * 1000;
+// The most jobs kept ready for a shift without a connection.
+const PREFETCH_LIMIT = 30;
+
+// While online, the technician's open jobs are fetched in the background,
+// so that they open on site without a connection (the answers are kept on
+// the phone by the API client).
+function usePrefetchJobs(jobs: Job[], userId: string, online: boolean) {
+  const client = useApiClient();
+  useEffect(() => {
+    if (!online) return;
+    const mine = jobs
+      .filter((job) => !isClosed(job.status) && (job.assigned_to === userId || job.assigned_to === null))
+      .slice(0, PREFETCH_LIMIT);
+    for (const job of mine) {
+      const path = `/workshop/work-orders/${job.id}`;
+      if (!client.isFresh(path, PREFETCH_MAX_AGE_MS)) void client.request(path).catch(() => undefined);
+    }
+  }, [client, jobs, userId, online]);
+}
+
 // "Mina jobb": the technician's start page, made for a phone.
 function MyJobsPage({ apiRequest, currentUser, openJobId: selected, onOpenJob: open }: Props) {
-  const { jobs, machines, customers, parts, locations, loading, failed, reload } = useJobData();
+  const { jobs: serverJobs, machines, customers, parts, locations, loading, failed, reload } = useJobData();
+  const { online, entries } = useOffline();
+  usePrefetchJobs(serverJobs, currentUser.id, online);
+  // Started, paused or finished on the phone: shown so until sent.
+  const jobs = useMemo(() => projectJobList(serverJobs, entries, currentUser.id), [serverJobs, entries, currentUser.id]);
+  const waiting = useMemo(() => new Set(entries.map((entry) => entry.target)), [entries]);
   const error = failed !== null ? workshopErrorMessage(failed, LOAD_ERROR) : "";
 
   const machineById = useMemo(() => new Map(machines.map((m) => [m.id, m])), [machines]);
@@ -79,7 +108,10 @@ function MyJobsPage({ apiRequest, currentUser, openJobId: selected, onOpenJob: o
           <span className="job-list-main">
             <span className="job-row spread">
               <strong>{customer?.name ?? `Arbetsorder ${job.order_number}`}</strong>
-              <span className={`status-pill ${job.status}`}>{STATUS_LABELS[job.status]}</span>
+              <span className="job-row">
+                {waiting.has(job.id) && <span className="pending-tag">Väntar på täckning</span>}
+                <span className={`status-pill ${job.status}`}>{STATUS_LABELS[job.status]}</span>
+              </span>
             </span>
             {(job.priority !== "normal" || job.planned_date) && (
               <span className="job-row">

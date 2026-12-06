@@ -2,6 +2,9 @@ import { useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { ClipboardList, Ellipsis, FileText, History, LogOut, Menu, MessageSquare, Monitor, Moon, Package, Sun, Users, Wrench, type LucideIcon } from "lucide-react";
 import { THEME_LABELS, applyTheme, nextTheme, readTheme, type ThemeChoice } from "../design/theme";
+import { useOffline } from "../offline/OfflineContext";
+import SyncStatus from "../offline/SyncStatus";
+import UpdateBanner from "./UpdateBanner";
 import { roleLabel, type UserRole } from "../shared/roles";
 import { activeItem, bottomNavigation, navigationFor, type NavItem, type NavKey } from "./navigation";
 
@@ -34,6 +37,9 @@ type Props = {
 function Layout({ user, onLogout }: Props) {
   const [sidebarOpen, setSidebarOpen] = useState(() => !isNarrowScreen());
   const [theme, setTheme] = useState<ThemeChoice>(readTheme);
+  // Signing out with changes that wait asks first.
+  const [confirmLogout, setConfirmLogout] = useState(false);
+  const waiting = useOffline().entries.length;
   const ThemeIcon = THEME_ICONS[theme];
   const { pathname } = useLocation();
   const navigate = useNavigate();
@@ -74,17 +80,33 @@ function Layout({ user, onLogout }: Props) {
           )}
         </nav>
         <div className="sidebar-bottom">
+          {confirmLogout && (
+            <div className="logout-warning" role="alert">
+              <p>
+                {waiting === 1 ? "1 ändring" : `${waiting} ändringar`} har inte skickats än. De sparas på enheten och skickas
+                när du loggar in igen här.
+              </p>
+              <button type="button" className="button secondary small" onClick={() => setConfirmLogout(false)}>
+                Avbryt
+              </button>
+            </div>
+          )}
           <button
             type="button"
             className="nav-item"
             onClick={() => {
+              if (waiting > 0 && !confirmLogout) {
+                setConfirmLogout(true);
+                return;
+              }
+              setConfirmLogout(false);
               // The next user starts on their own start page.
               navigate("/", { replace: true });
               onLogout();
             }}
           >
             <LogOut size={20} aria-hidden="true" />
-            <span>Logga ut</span>
+            <span>{confirmLogout ? "Logga ut ändå" : "Logga ut"}</span>
           </button>
         </div>
       </aside>
@@ -107,6 +129,7 @@ function Layout({ user, onLogout }: Props) {
             <Menu size={22} aria-hidden="true" />
           </button>
           <span className="topbar-title">{current?.label ?? "Fältkoll"}</span>
+          <SyncStatus />
           <button
             type="button"
             className="menu-button theme-button"
@@ -126,6 +149,7 @@ function Layout({ user, onLogout }: Props) {
           </span>
         </header>
 
+        <UpdateBanner />
         <section className="content">
           <Outlet />
         </section>
