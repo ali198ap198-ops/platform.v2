@@ -183,6 +183,21 @@ const BACKEND_MESSAGES: Record<string, string> = {
   "machine_number cannot be empty": "Ange maskinens MK-nummer.",
   "model cannot be empty": "Ange modellen.",
   "customer_id cannot be empty": "Välj vem som äger maskinen.",
+  "Customer number already exists": "Det finns redan en kund med det kundnumret.",
+  // Pyramid files (backend/app/workshop/integration/service.py).
+  "The integration settings no longer fit; open them and save them again":
+    "Inställningarna för Pyramid passar inte längre. Öppna Inställningar, kontrollera dem och spara igen.",
+  "The file is larger than 5 MB": "Filen är större än 5 MB. Dela upp den i flera filer.",
+  "Set from which invoicing date orders are exported before the first export":
+    "Ange under Inställningar från vilket fakturadatum order ska exporteras innan den första filen skapas.",
+  "No invoiced orders are ready to export": "Inga fakturerade order väntar på att skickas till Pyramid.",
+  "Only an export of invoice bases can be made again": "Bara en fil med fakturaunderlag kan göras om.",
+  "The settings were saved by someone else at the same time; try again":
+    "Någon annan sparade inställningarna samtidigt. Ladda om och försök igen.",
+  "The data changed during the import; nothing was saved. Try again":
+    "Uppgifterna ändrades under importen, så inget sparades. Försök igen.",
+  "Run not found": "Körningen hittades inte.",
+  "File not found": "Körningen har ingen fil.",
 };
 
 // Messages with a batch or serial number, a date, a location or a quantity

@@ -4,6 +4,7 @@ import { workshopErrorMessage } from "../workshop/messages";
 import type { ApiRequest, StockLocation, WorkshopUser } from "../workshop/types";
 import { can } from "../roles";
 import JobView from "./JobView";
+import ErpPanel from "./ErpPanel";
 import PricesPanel from "./PricesPanel";
 import RegistryPanel from "./RegistryPanel";
 import { activeMachines } from "./registryLogic";
@@ -16,7 +17,7 @@ type Props = {
   currentUser: WorkshopUser;
 };
 
-type View = "orders" | "new" | "registry" | "prices";
+type View = "orders" | "new" | "registry" | "prices" | "pyramid";
 
 type OfficeData = {
   jobs: Job[];
@@ -55,6 +56,7 @@ function OfficePage({ apiRequest, currentUser }: Props) {
   const plansJobs = can(currentUser.role, "manage_work_orders");
   const managesRegistry = can(currentUser.role, "manage_registry");
   const setsPrices = can(currentUser.role, "invoice");
+  const integrates = can(currentUser.role, "manage_integrations");
   const [data, setData] = useState<OfficeData>(NO_DATA);
   const { jobs, machines, customers, parts, technicians, locations } = data;
   const [loading, setLoading] = useState(true);
@@ -209,6 +211,11 @@ function OfficePage({ apiRequest, currentUser }: Props) {
         <button type="button" role="tab" aria-selected={view === "prices"} onClick={() => setView("prices")}>
           Priser
         </button>
+        {integrates && (
+          <button type="button" role="tab" aria-selected={view === "pyramid"} onClick={() => setView("pyramid")}>
+            Pyramid
+          </button>
+        )}
       </div>
 
       {(error || notice) && (
@@ -253,6 +260,8 @@ function OfficePage({ apiRequest, currentUser }: Props) {
             setNotice(`Arbetsorder ${job.order_number} är skapad.`);
           }}
         />
+      ) : view === "pyramid" && integrates ? (
+        <ErpPanel apiRequest={apiRequest} currentUser={currentUser} onImported={() => void reload()} />
       ) : view === "prices" ? (
         <PricesPanel apiRequest={apiRequest} currentUser={currentUser} canEdit={setsPrices} />
       ) : (

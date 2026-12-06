@@ -106,6 +106,7 @@ function RegistryPanel({ apiRequest, canEdit, canPlan, customers, machines, onCh
                   <div className="registry-main">
                     <strong>
                       {c.name}
+                      {c.customer_number && <span className="job-muted"> · Kundnr {c.customer_number}</span>}
                       {archived && <span className="archived-tag">Arkiverad</span>}
                     </strong>
                     <span className="job-muted">
@@ -303,10 +304,16 @@ function CustomerFields({
   return (
     <form className="job-form" onSubmit={(event) => void submit(event)}>
       <h2>{title}</h2>
-      <label className="job-field">
-        <span>Namn</span>
-        <input required maxLength={255} value={form.name} onChange={set("name")} />
-      </label>
+      <div className="job-row wrap">
+        <label className="job-field grow">
+          <span>Namn</span>
+          <input required maxLength={255} value={form.name} onChange={set("name")} />
+        </label>
+        <label className="job-field">
+          <span>Kundnummer i Pyramid</span>
+          <input maxLength={50} value={form.customer_number} onChange={set("customer_number")} />
+        </label>
+      </div>
       <div className="job-row wrap">
         <label className="job-field grow">
           <span>Telefon</span>

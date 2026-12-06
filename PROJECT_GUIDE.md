@@ -67,6 +67,8 @@ backend/
                            many counters, reviewed and approved as a whole
       open_counts.py       whether stock is in an open stock count
       registry_service.py  customers, machine cards, technicians, user identities
+      integration/         Pyramid: fields, settings, file reading and
+                           writing, the adapter, import and export
       routers/             one router per area, all under /workshop
   migrations/            Alembic
   tests/                 pytest (every warning is an error, see pytest.ini)
@@ -189,7 +191,8 @@ true, or `PDF_FONT_DIR` lacks the two DejaVu fonts.
     machine changed, archived or restored; stock count approved or
     rejected (expected, counted, difference, who counted, the lot); a
     part's tracking changed (from, to, the lots its stock was put into);
-    a lot's best-before date corrected.
+    a lot's best-before date corrected; the Pyramid settings changed, an
+    import (with every customer or part it changed) and an export.
   - Each entry has the time, tenant, the user who did it (none for
     `python -m app.manage`, whose entries say `"via": "kommandorad"`), the
     thing changed, the details (old and new value), and the request's
@@ -373,6 +376,92 @@ name) and `Cache-Control: no-store`. Nothing is stored on the server.
   frozen header row, filters, column widths, number formats and a "Summa"
   row with `SUBTOTAL`, so the sum follows the filter; text cells are
   always stored as text.
+
+#### Pyramid: files in and out (`integration/`)
+
+Fältkoll makes the invoice basis; Pyramid invoices. The two systems
+exchange files that the office moves by hand: invoice bases out, customers
+and parts in, and the registers out when Pyramid needs them. Everything is
+on the office's "Pyramid" tab (`MANAGE_INTEGRATIONS`: office and
+administrators).
+
+- **Layers.** `service.py` works with records (a dict of field values per
+  customer or part, an `InvoiceRecord` per invoiced order).
+  `adapter.py` defines `ErpAdapter` (read, write, write_invoices) and
+  `FileAdapter`, which turns records into CSV or XML and back. An adapter
+  for Pyramid's API implements the same protocol when there are API
+  credentials; `adapter_for(config)` picks it, and nothing else changes.
+- **Settings** (`integration_settings`, one row per company, validated by
+  `IntegrationConfig` in `settings.py`): CSV or XML, the encoding
+  (Windows-1252 by default, UTF-8, ISO-8859-1), the delimiter (`;` by
+  default), the decimal separator, the date format, whether a CSV file has
+  a header row (otherwise columns are given by position, 1–200), the units
+  that new parts may have decimals in, and for every entity which column
+  or element holds which field (`fields.py` lists the fields; key and
+  required fields must be mapped, a field without a column is not in the
+  file). For invoice files also the XML element names and the article
+  numbers that Pyramid uses for labour, travel time, call-outs and
+  mileage. Until the company saves its own, the defaults in
+  `default_config()` apply (Swedish column names, semicolons). Every save
+  is audited (`integration.settings_changed`, with the changed keys).
+  Stored settings that no longer validate (after a field is removed)
+  answer 409 until they are saved again.
+- **Import** (`POST /workshop/integration/import/{customers|parts}`,
+  multipart `file` and `dry_run`). At most 5 MB (413) and 20,000 records.
+  The whole file is checked before anything is written: one error and
+  nothing is saved, and the run lists every error with row, field, column
+  and value. A trial run (`dry_run=true`) does everything and rolls back;
+  the app enables "Importera" only after a successful trial of the same
+  file. Customers match on `customer_number` (trimmed, case-insensitive);
+  a customer without a number is linked when exactly one has the same
+  name. Parts match on an active article number or alias; a new part gets
+  the number as its primary number, and counts in whole units unless its
+  unit is in the decimal units. A number that is a barcode of another part
+  is refused. Empty cells never clear a value. Changes are audited per
+  record (`customer.updated`, `part.price_changed` and so on, with
+  `import_run_id`), and the import as a whole (`integration.imported`).
+  Parts are locked for the whole tenant during an import (`claim_all_codes`),
+  so a number cannot be taken in between; a conflict that still happens
+  gives a failed run with `changed_during_import` and 409.
+- **Reading files.** CSV: a BOM decides the encoding, otherwise the
+  configured one; strict quoting; header names match case-insensitively.
+  XML: read with `defusedxml` (a DTD or entities are refused,
+  `forbidden_xml`); namespaces are ignored; element names match
+  case-insensitively. Numbers accept spaces, NBSP and `'` as grouping;
+  with a decimal comma a lone `.` is an error rather than a guess; more
+  than two decimals (öre) is refused.
+- **Invoice export** (`POST /workshop/integration/export/invoices`): every
+  invoiced order with a frozen basis, invoiced on or after
+  `export_invoices_from` (the workshop's time zone; required before the
+  first export, so orders already invoiced in Pyramid stay out) and not
+  exported before (`integration_run_orders`). An order whose customer has
+  no customer number is skipped and listed; it goes in a later file once
+  the number is set. CSV has one row per line with the order's columns
+  repeated; XML nests the lines in the order. Labour, travel, call-outs
+  and mileage get the configured article numbers. An advisory lock per
+  tenant keeps two exports from taking the same orders. Nothing ready
+  answers 409. `POST /runs/{id}/repeat` makes a new file for the same
+  orders (`repeat_of`), for a file that got lost.
+- **Register export** (`/export/customers`, `/export/parts`): all active
+  customers or all parts, in the same layout as the import.
+- **Runs** (`integration_runs`): every import, trial and export is kept,
+  with the file name, size, SHA-256, a summary, the errors (the first
+  500), the changes, and for exports the file itself, which can be
+  downloaded again (`GET /runs/{id}/file`). `GET /runs` lists them newest
+  first; `GET /invoices/pending` lists the orders the next file would
+  take.
+- **Error codes** in a run: `missing_column`, `duplicate_column`,
+  `empty_file`, `invalid_encoding`, `invalid_csv`, `too_many_rows`,
+  `forbidden_xml`, `invalid_xml`, `wrong_root`, `changed_during_import`
+  for the file; `required`, `required_for_new`, `invalid_number`,
+  `too_many_decimals`, `negative`, `too_large`, `over_100_percent`,
+  `too_long`, `invalid_email`, `duplicate_key`, `number_is_barcode`,
+  `invalid_article_number`, `duplicate_element` per row; `no_customer`
+  and `no_customer_number` for skipped orders. The app shows them in
+  Swedish (`frontend/src/jobs/erpLogic.ts`).
+- Customers have a `customer_number` (Pyramid's), unique per company
+  among those that have one; it is set in "Kunder och maskiner" or by an
+  import.
 
 #### Customers and machines (`registry_service.py`)
 
@@ -686,6 +775,7 @@ requires.
 | POST | `/workshop/work-orders/{id}/invoiced` | `INVOICE` |
 | POST, PATCH | `/workshop/customers`, `/workshop/machines`, `/{id}`, `/{id}/archive`, `/{id}/restore` | `MANAGE_REGISTRY` |
 | PUT | `/workshop/prices` | `INVOICE` |
+| GET, PUT, POST | `/workshop/integration/settings`, `/import/{customers,parts}`, `/export/{customers,parts,invoices}`, `/invoices/pending`, `/runs`, `/runs/{id}`, `/runs/{id}/file`, `/runs/{id}/repeat` | `MANAGE_INTEGRATIONS` |
 | POST, PATCH | `/workshop/parts`, `/workshop/parts/{id}`, `/aliases`, `/primary-number`, `/numbers/{number_id}/retire`, `/tracking` | `MANAGE_PARTS` |
 | PATCH | `/workshop/stock-lots/{id}` | `MANAGE_PARTS` |
 | POST | `/workshop/receipts` (requires `Idempotency-Key`) | `RECEIVE_GOODS` |
@@ -769,8 +859,12 @@ after login) and gets the error above.
   maskiner" (`RegistryPanel`: add, edit, archive and restore customers
   with their own rate, discount and terms, and machine cards; archived
   ones behind "Visa arkiverade") and "Priser" (`PricesPanel`; editable
-  with `INVOICE`). Archived machines and machines of archived customers
-  are not offered for new orders (`activeMachines`).
+  with `INVOICE`), and with `MANAGE_INTEGRATIONS` "Pyramid" (`ErpPanel`,
+  texts and the settings form in `erpLogic.ts`): the invoiced orders
+  waiting for a file and the register exports, the import with its trial
+  run, the runs with their files, and the settings. Archived machines and
+  machines of archived customers are not offered for new orders
+  (`activeMachines`).
 - Parts on site (`PartAdder`): scan with the camera (`BarcodeScanner`,
   loaded on first use, with a torch button where the camera has one),
   a hand or Bluetooth scanner (it types like a keyboard; a fast burst
@@ -891,7 +985,7 @@ after login) and gets the error above.
 ## 4. Database and migrations
 
 The schema is built by migrations only. The chain has a single head,
-`f2b8d4c6a1e3`:
+`a6d1f3b8c2e9`:
 
 ```text
 <base> -> 0f1501a3b94c  create tenants and users
@@ -914,7 +1008,8 @@ The schema is built by migrations only. The chain has a single head,
        -> b6f1d3a8c2e9  add stock lots: batches, serial numbers and best-before dates
        -> d4e8a2c6f1b3  add stock counts
        -> e5c3a9d7b1f4  add field service: work sessions, travel, photos, priority, planned date
-       -> f2b8d4c6a1e3  add office billing: prices, customer terms, archiving, frozen invoice bases (head)
+       -> f2b8d4c6a1e3  add office billing: prices, customer terms, archiving, frozen invoice bases
+       -> a6d1f3b8c2e9  add ERP integration: customer numbers, settings, runs (head)
 ```
 
 - `0f1501a3b94c` creates `tenants` and `users`, which the removed
@@ -1025,6 +1120,15 @@ The schema is built by migrations only. The chain has a single head,
   companies' prices, the customers' e-mail, organisation numbers, rates,
   discounts and terms, the archive marks, every price adjustment and
   every frozen invoice basis**; the work orders, hours and statuses stay.
+- `a6d1f3b8c2e9` adds `customer_number` to customers (with the computed
+  `customer_number_key`, unique per tenant among customers that have a
+  number), `integration_settings`, `integration_runs` (with the exported
+  files) and `integration_run_orders` (which orders a file took).
+  Existing customers get no number. Its preflight aborts if
+  `integration_settings` or `customers.customer_number` exists. Its
+  downgrade **permanently deletes the customer numbers, the Pyramid
+  settings and every run with its files**, so the record of which orders
+  were exported is gone too.
 - After `alembic upgrade head`, `alembic check` reports no differences
   between the migrations and the models.
 
@@ -1197,8 +1301,19 @@ whoever merges:
      device and has not been tested on real packages.
 11. **AI does not use workshop data.** The AI assistant answers from
    uploaded PDF documents only.
-12. There is no ERP integration yet (Pyramid comes in a later step). The
-   invoice basis is copied as text or downloaded as a PDF.
+12. **Pyramid works with files.**
+   - The office moves the files between the systems; the API adapter is
+     added when Pyramid's API credentials exist.
+   - The default column names are a starting point; the real layout is
+     set under "Inställningar" once Pyramid's import format is known.
+   - One column per field; a value cannot be split over columns or built
+     from several.
+   - Stock balances are not imported or exported; Fältkoll keeps its own.
+   - An empty cell never clears a value; a value is removed in Fältkoll.
+   - A mapped column that is missing from the file stops the import, so a
+     misspelt name is never silently ignored.
+   - CSV in Windows-1252 or ISO-8859-1 writes characters the encoding
+     lacks (such as Ł) as "?".
 15. **Documents.**
    - The stock value list values stock at today's purchase and sales
      prices; there is no value at an earlier date and no average or FIFO

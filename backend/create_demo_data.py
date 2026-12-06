@@ -74,6 +74,10 @@ CUSTOMERS = {
     "byggmark": ("Bygg & Mark Norden AB", "070-174 06 45", "Kyrkogatan 18, 745 31 Enköping"),
 }
 
+# Customer numbers in Pyramid. Bygg & Mark has none yet, so the Pyramid
+# tab shows an order waiting for one.
+CUSTOMER_NUMBERS = {"ekholm": "10045", "lindqvist": "10112"}
+
 MACHINES = [
     ("MK-1042", "Volvo L60H hjullastare", None, 2018, "ekholm"),
     ("MK-0877", "Scania R450", "KLM 482", 2016, "ekholm"),
@@ -300,6 +304,7 @@ def main() -> None:
             terms = CUSTOMER_TERMS.get(key, {})
             customers[key] = CustomerDB(
                 tenant_id=tenant.id, name=name, phone=phone, address=address,
+                customer_number=CUSTOMER_NUMBERS.get(key),
                 email=terms.get("email"),
                 hourly_rate=Decimal(terms["hourly_rate"]) if "hourly_rate" in terms else None,
                 parts_discount_percent=Decimal(terms.get("parts_discount_percent", "0")),

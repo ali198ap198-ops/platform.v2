@@ -74,7 +74,26 @@ export const AUDIT_FILTERS: ReadonlyArray<{ label: string; actions: readonly str
     ],
   },
   { label: "Batcher och serienummer", actions: ["part.tracking_changed", "stock_lot.changed"] },
+  {
+    label: "Pyramid",
+    actions: ["integration.settings_changed", "integration.imported", "integration.exported"],
+  },
 ];
+
+const INTEGRATION_ENTITY_TEXT: Record<string, string> = {
+  customers: "kunder",
+  parts: "artiklar",
+  invoices: "fakturaunderlag",
+};
+
+function integrationEntity(value: unknown): string {
+  return typeof value === "string" ? INTEGRATION_ENTITY_TEXT[value] ?? value : "–";
+}
+
+// Who changed a customer or a part's price: "(import från Pyramid)".
+function viaImport(entry: AuditEntry): string {
+  return typeof entry.details.import_run_id === "string" ? " (import från Pyramid)" : "";
+}
 
 const TRACKING_TEXT: Record<string, string> = {
   none: "ingen spårning",
@@ -127,6 +146,7 @@ const FIELD_LABELS: Record<string, string> = {
   address: "adress",
   email: "e-post",
   org_number: "organisationsnummer",
+  customer_number: "kundnummer",
   parts_discount_percent: "rabatt på artiklar",
   terms: "villkor",
   machine_number: "MK-nummer",
@@ -193,7 +213,7 @@ export function describeEntry(entry: AuditEntry): string {
       return `En kopierad inloggning upptäcktes för ${text(d.email)}. Alla dess sessioner avslutades.`;
     case "part.price_changed": {
       const which = d.price === "purchase" ? "inköpspriset" : "försäljningspriset";
-      return `Ändrade ${which} på ${text(d.article_number)} från ${kronor(d.from)} till ${kronor(d.to)}`;
+      return `Ändrade ${which} på ${text(d.article_number)} från ${kronor(d.from)} till ${kronor(d.to)}${viaImport(entry)}`;
     }
     case "work_order.hours_adjusted":
       return `Justerade timmarna på order ${text(d.order_number)} från ${swedishNumber(d.from)} h till ${swedishNumber(d.to)} h`;
@@ -214,7 +234,7 @@ export function describeEntry(entry: AuditEntry): string {
     case "prices.changed":
       return `Ändrade företagets priser: ${describeChanges(d.changes)}`;
     case "customer.updated":
-      return `Ändrade kunden ${text(d.name)}: ${describeChanges(d.changes)}`;
+      return `Ändrade kunden ${text(d.name)}: ${describeChanges(d.changes)}${viaImport(entry)}`;
     case "customer.archived":
       return `Arkiverade kunden ${text(d.name)}`;
     case "customer.restored":
@@ -269,6 +289,22 @@ export function describeEntry(entry: AuditEntry): string {
       );
     case "stock_lot.changed":
       return `Rättade bäst före för ${text(d.lot)} (${text(d.article_number)}) från ${d.best_before_from ? text(d.best_before_from) : "inget"} till ${d.best_before_to ? text(d.best_before_to) : "inget"}`;
+    case "integration.settings_changed":
+      return (
+        "Ändrade inställningarna för Pyramid" +
+        (d.export_invoices_from && typeof d.export_invoices_from === "object"
+          ? `, fakturerade order exporteras från ${text((d.export_invoices_from as { to?: unknown }).to ?? "–")}`
+          : "")
+      );
+    case "integration.imported":
+      return (
+        `Importerade ${integrationEntity(d.entity)} från Pyramid (${text(d.file_name)}): ` +
+        `${swedishNumber(d.created)} nya, ${swedishNumber(d.updated)} ändrade, ${swedishNumber(d.linked)} kopplade`
+      );
+    case "integration.exported":
+      return d.entity === "invoices"
+        ? `Exporterade ${swedishNumber(d.orders)} fakturaunderlag till Pyramid (${text(d.file_name)})`
+        : `Exporterade ${swedishNumber(d.records)} ${integrationEntity(d.entity)} till Pyramid (${text(d.file_name)})`;
     default:
       return entry.action;
   }

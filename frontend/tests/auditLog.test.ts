@@ -165,6 +165,33 @@ describe("describeEntry", () => {
     );
   });
 
+  it("describes the Pyramid settings, imports and exports, and what an import changed", () => {
+    assert.equal(
+      describeEntry(entry("integration.settings_changed", { changed: ["file_format"], export_invoices_from: { from: null, to: "2026-12-07" } })),
+      "Ändrade inställningarna för Pyramid, fakturerade order exporteras från 2026-12-07",
+    );
+    assert.equal(
+      describeEntry(entry("integration.imported", { entity: "customers", file_name: "kunder.csv", created: 2, updated: 1, linked: 0 })),
+      "Importerade kunder från Pyramid (kunder.csv): 2 nya, 1 ändrade, 0 kopplade",
+    );
+    assert.equal(
+      describeEntry(entry("integration.exported", { entity: "invoices", file_name: "fakturaunderlag.csv", orders: 3 })),
+      "Exporterade 3 fakturaunderlag till Pyramid (fakturaunderlag.csv)",
+    );
+    assert.equal(
+      describeEntry(entry("integration.exported", { entity: "parts", file_name: "artiklar.xml", records: 120 })),
+      "Exporterade 120 artiklar till Pyramid (artiklar.xml)",
+    );
+    assert.equal(
+      describeEntry(entry("part.price_changed", { article_number: "10-4410", price: "sales", from: "1450.00", to: "1495.00", import_run_id: "r" })),
+      "Ändrade försäljningspriset på 10-4410 från 1450,00 kr till 1495,00 kr (import från Pyramid)",
+    );
+    assert.equal(
+      describeEntry(entry("customer.updated", { name: "Berg AB", changes: { customer_number: { from: null, to: "K1" } }, import_run_id: "r" })),
+      'Ändrade kunden Berg AB: kundnummer från inget till "K1" (import från Pyramid)',
+    );
+  });
+
   it("describes every action the filters offer", () => {
     for (const group of AUDIT_FILTERS) {
       for (const action of group.actions) {

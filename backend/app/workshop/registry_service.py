@@ -41,6 +41,8 @@ from app.workshop.models import (
 
 
 MACHINE_EXISTS = "Machine number already exists"
+CUSTOMER_NUMBER_EXISTS = "Customer number already exists"
+CUSTOMER_NUMBER_INDEX = "uq_customers_tenant_customer_number"
 CUSTOMER_ARCHIVED = "The customer is archived"
 ALREADY_ARCHIVED = "It is already archived"
 NOT_ARCHIVED = "It is not archived"
@@ -121,6 +123,7 @@ class RegistryService:
         customer = CustomerDB(
             tenant_id=tenant_id,
             name=data.name.strip(),
+            customer_number=_clean(data.customer_number),
             phone=_clean(data.phone),
             address=_clean(data.address),
             email=_clean(data.email),
@@ -130,7 +133,7 @@ class RegistryService:
             terms=_clean(data.terms),
         )
         db.add(customer)
-        commit(db)
+        commit(db, CUSTOMER_NUMBER_INDEX, CUSTOMER_NUMBER_EXISTS)
         db.refresh(customer)
         return customer
 
@@ -147,7 +150,7 @@ class RegistryService:
             if "parts_discount_percent" in fields and data.parts_discount_percent is None:
                 raise _invalid("The discount cannot be empty; use 0 for none")
             values = {}
-            for field in ("name", "phone", "address", "email", "org_number", "terms"):
+            for field in ("name", "customer_number", "phone", "address", "email", "org_number", "terms"):
                 if field in fields:
                     values[field] = _clean(getattr(data, field))
             for field in ("hourly_rate", "parts_discount_percent"):
@@ -158,7 +161,7 @@ class RegistryService:
                 record(db, AuditAction.CUSTOMER_UPDATED, tenant_id=tenant_id, actor_id=user_id,
                        entity_type="customer", entity_id=customer.id,
                        details={"name": customer.name, "changes": changes})
-            commit(db)
+            commit(db, CUSTOMER_NUMBER_INDEX, CUSTOMER_NUMBER_EXISTS)
             db.refresh(customer)
             return customer
         except Exception:

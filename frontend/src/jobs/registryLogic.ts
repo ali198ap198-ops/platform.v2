@@ -6,6 +6,7 @@ import { formatPercent, moneyInput, parseMoney, parsePercent } from "./billingLo
 
 export type CustomerForm = {
   name: string;
+  customer_number: string;
   phone: string;
   address: string;
   email: string;
@@ -17,6 +18,7 @@ export type CustomerForm = {
 
 export const EMPTY_CUSTOMER_FORM: CustomerForm = {
   name: "",
+  customer_number: "",
   phone: "",
   address: "",
   email: "",
@@ -29,6 +31,7 @@ export const EMPTY_CUSTOMER_FORM: CustomerForm = {
 export function customerForm(customer: Customer): CustomerForm {
   return {
     name: customer.name,
+    customer_number: customer.customer_number ?? "",
     phone: customer.phone ?? "",
     address: customer.address ?? "",
     email: customer.email ?? "",
@@ -58,6 +61,7 @@ export function customerPayload(form: CustomerForm): { body: Record<string, stri
   return {
     body: {
       name,
+      customer_number: text(form.customer_number),
       phone: text(form.phone),
       address: text(form.address),
       email: email || null,
