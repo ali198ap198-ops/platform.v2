@@ -76,6 +76,8 @@ downgrade som är provad i CI; vad en downgrade raderar står i
   XML) nu, fältmappning när formatet är känt.
 - Drift med Docker Compose och Caddy hos valfri svensk eller EU-baserad
   leverantör, all konfiguration i `.env`.
+- Domänen är `havra.se`, registrerad hos Strato; appen ligger på
+  `app.havra.se`.
 
 ## Det som återstår
 

@@ -36,9 +36,10 @@ riktig Docker-stack.
 
 Beslut och uppgifter som väntar på Ali:
 
-- [ ] **Server och domän.** En VPS hos en svensk eller EU-baserad
-  leverantör och domänen (platsmarkören är `app.faltkoll.se`). Sedan
-  `docs/drift.md`, avsnitt 3.
+- [ ] **Server.** En VPS hos en svensk eller EU-baserad leverantör.
+  Domänen är klar: `havra.se` hos Strato, och appen ska ligga på
+  `app.havra.se`. När servern finns: peka A-posten på den
+  (`docs/drift.md`, avsnitt 2) och följ sedan avsnitt 3.
 - [ ] **Säkerhetskopior på en annan plats.** Kopiorna ligger i dag på samma
   server. Välj en plats hos en annan leverantör eller i ett annat
   datacenter inom EU, så läggs kopieringen in.

@@ -130,7 +130,7 @@ PRODUCTION = {
     "JWT_SECRET_KEY": "x" * 48,
     "DATABASE_URL": "postgresql+psycopg://faltkoll:pw@db/faltkoll",
     "COOKIE_SECURE": "true",
-    "CORS_ORIGINS": "https://app.faltkoll.se",
+    "CORS_ORIGINS": "https://app.havra.se",
     "API_DOCS": "false",
 }
 
@@ -144,7 +144,7 @@ def production_settings(monkeypatch, **overrides):
 def test_valid_production_settings_are_accepted(monkeypatch):
     configured = production_settings(monkeypatch)
 
-    assert configured.CORS_ORIGINS == ["https://app.faltkoll.se"]
+    assert configured.CORS_ORIGINS == ["https://app.havra.se"]
     assert configured.COOKIE_SECURE is True
 
 
@@ -153,7 +153,7 @@ def test_valid_production_settings_are_accepted(monkeypatch):
     {"JWT_SECRET_KEY": "too-short"},
     {"DATABASE_URL": "postgresql+psycopg://localhost/ai_platform"},
     {"COOKIE_SECURE": "false"},
-    {"CORS_ORIGINS": "http://app.faltkoll.se"},
+    {"CORS_ORIGINS": "http://app.havra.se"},
     {"CORS_ORIGINS": "*"},
     {"API_DOCS": "true"},
 ])
