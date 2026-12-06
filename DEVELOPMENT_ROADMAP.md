@@ -1,165 +1,71 @@
-# AI Platform – Development Roadmap
+# Fältkoll – roadmap
 
-## 1. Project Vision
+Vart produkten är på väg, vad som är klart och vad som återstår. Hur koden
+är byggd och reglerna för att ändra den står i
+[`PROJECT_GUIDE.md`](PROJECT_GUIDE.md); allt som har ändrats sedan
+originalet står i [`docs/andringar.md`](docs/andringar.md).
 
-Build a secure, multi-tenant platform for workshops and service companies.
-It should give them **accurate inventory and full traceability from shelf
-to work order**.
+## 1. Inriktning
 
-The platform should help companies:
-- Link every material withdrawal to a work order, a user and a time.
-- Detect, review and resolve differences between expected and actual stock.
-- Register withdrawals quickly and simply. Stock is never more accurate
-  than the registrations behind it.
-- Use AI to interpret reliable data: deviations, patterns, warnings and
-  internal documentation.
-- Process restricted data locally.
+Fältkoll är arbetsordern, lagret och fakturaunderlaget för en verkstad med
+tekniker i fält.
 
-AI supports interpreting the data. It is not the main product, and general
-AI diagnostics should not be built as the main product. Barcodes are not
-required in the first version.
+- **Inget extra steg.** Teknikern ska inte göra mer än i dag: öppna jobbet,
+  Påbörja, skanna det som går åt, skriv vad som är gjort, Klar.
+- **Lagret går att lita på.** Varje uttag är knutet till artikel, plats,
+  arbetsorder, användare och tid, och lagerboken skrivs aldrig över.
+  Avvikelser hittas vid inventering och rättas spårbart.
+- **Affärssystemet fakturerar.** Fältkoll gör underlaget; Pyramid (eller ett
+  annat affärssystem genom en ny adapter) gör fakturan och bokföringen.
+- **Fungerar i källaren.** Allt teknikern och lagret gör fungerar utan
+  täckning och kommer fram en gång.
+- **AI är ett stöd**, som tolkar data som redan är rätt registrerad. Den är
+  inte produkten.
 
-## 2. Current Technical Architecture
+## 2. Klart
 
-See `PROJECT_GUIDE.md`, section 2.
+Produktionsplanens elva steg är klara och mergade (se
+`docs/andringar.md`): teknikerflödet, fältservice, kontor och fakturering
+med PDF och export, Pyramid som filer, lager med platser, servicebilar,
+batcher och inventering, säker inloggning och roller, ändringslogg, drift
+med Docker Compose, HTTPS och säkerhetskopior, en ny frontend och offline.
+Allt provas i CI med backend-, frontend- och end-to-end-tester och en
+riktig Docker-stack.
 
-- Backend: FastAPI, Python, SQLAlchemy 2, PostgreSQL, Alembic, JWT, Pytest
-- Frontend: React, TypeScript, Vite
-- AI: local Ollama (Llama 3.1 8B, nomic-embed-text), RAG
+## 3. Innan första kunden
 
-## 3. Completed Features
+Beslut och uppgifter som väntar på Ali:
 
-### Platform
-- [x] FastAPI backend
-- [x] PostgreSQL integration
-- [x] Database migrations
-- [x] JWT authentication
-- [x] User management
-- [x] Role-based permissions
-- [x] Multi-tenant architecture
-- [x] Tenant isolation for conversations
-- [x] Tenant isolation for documents
-- [x] AI chat using Ollama
-- [x] RAG functionality
-- [x] PDF upload and extraction
-- [x] Document indexing
-- [x] Conversation history
-- [x] Document listing and reindexing
-- [x] React frontend
-- [x] TypeScript validation
-- [x] GitHub repository
-- [x] Pull Request workflow
+- [ ] **Server och domän.** En VPS hos en svensk eller EU-baserad
+  leverantör och domänen (platsmarkören är `app.faltkoll.se`). Sedan
+  `docs/drift.md`, avsnitt 3.
+- [ ] **Säkerhetskopior på en annan plats.** Kopiorna ligger i dag på samma
+  server. Välj en plats hos en annan leverantör eller i ett annat
+  datacenter inom EU, så läggs kopieringen in.
+- [ ] **Foton och filer.** I dag en Docker-volym på servern som ingår i
+  säkerhetskopian. Räcker det, eller ska de ligga i objektlagring?
+- [ ] **Pyramids format.** Exempelfiler eller dokumentation för import av
+  kunder och artiklar och för fakturaunderlaget. Kolumnerna ställs in i
+  appen, utan ny kod, när formatet är känt.
+- [ ] **Pilotkunden.** Vilka användare, vilka artiklar och vilket saldo som
+  läses in från start.
 
-### Workshop
-- [x] Work orders (number unique per tenant)
-- [x] Parts with stock that can never become negative
-- [x] Withdrawals linked to part, work order, user and time, with atomic stock updates
-- [x] Stock reconciliations with expected quantities read under a row lock
-- [x] Review of reconciliations by a customer admin
-- [x] Part number history and aliases
-- [x] Workshop frontend: overview, work orders, parts, withdrawals, receipts, reconciliations
-- [x] Part picker with search on numbers, aliases and names
-- [x] Tenant isolation enforced by composite foreign keys
-- [x] Goods receipts (inleverans) with idempotency protection against double registration
-- [x] Who registered and who reviewed each reconciliation
-- [x] Confirmation before a reconciliation is approved or rejected; approval blocked when stock changed
-- [x] User emails shown in every workshop list for all workshop roles
+## 4. Nästa
 
-## 4. Development Priorities
+I ungefärlig ordning efter nytta. Var och en blir en egen gren och PR med
+tester, och de som ändrar schemat får förkontroll och downgrade.
 
-### Phase 1 – Stabilization (current)
-- [x] Update project documentation (`PROJECT_GUIDE.md`, this roadmap)
-- [x] Guard the test database against accidental writes
-- [x] Add CI (GitHub Actions): backend tests on PostgreSQL, frontend lint, test and build
-- [x] Fix `npm test` on Node 22
-- [x] Update `README.md` to describe the Workshop module
-- [ ] Pin the supported Node version (`engines` or `.nvmrc`)
-- [ ] Make a new database installable by migrations alone, which needs schema approval
-- [ ] Verify complete installation from a clean environment
+- [ ] **Pyramid via API** när det finns inloggningsuppgifter: samma adapter,
+  utan att kontoret flyttar filer.
+- [ ] **Rätta en inleverans eller ett uttag** med en motpost som pekar på
+  originalet, i stället för en avstämning (behöver ett produktbeslut: ska
+  rättelser granskas?).
+- [ ] **Sökning på servern** i stället för hela artikellistan i
+  webbläsaren, för lager med tiotusentals artiklar.
+- [ ] **Leverantörer och inköpsorder**, när beställt mot levererat behöver
+  jämföras.
+- [ ] **AI över verkstadens data**, till exempel återkommande avvikelser per
+  artikel och plats, bearbetat lokalt.
+- [ ] **Komponenttester** för de största vyerna (i dag testas logiken, och
+  flödena end-to-end).
 
-Note on migrations: downgrading `a7c3e5f1b2d4` (add `part_numbers`)
-permanently deletes all part number history and aliases. Once the feature
-is in use, a rollback must restore from a backup instead of running the
-downgrade. See `PROJECT_GUIDE.md`, section 4.
-
-### Phase 2 – Workshop at Scale
-- [ ] Server-side part search with pagination and indexes, replacing the full part list in the browser
-- [ ] Show part numbers and names in lists without loading every part
-- [ ] Component tests for `PartPicker` and `PartNumbersPanel`
-- [x] Sidebar on narrow screens: starts closed and covers the content while open
-- [ ] Remove the leftover Vite template styles in `index.css` (centered, oversized headings)
-- [x] Hide menu items a role cannot use (AI assistant, documents)
-- [ ] Review registration speed and error states in the withdrawal flow
-
-### Phase 2b – Inventory Corrections and Work Orders
-
-Prioritized proposal with design and tests: `docs/next-areas-proposal.md`.
-
-- [ ] Stock history per part (receipts, withdrawals, approved counts) from existing data
-- [ ] Close work orders and block withdrawals on closed work orders (needs schema approval)
-- [ ] Correct a wrong receipt or withdrawal with a reversal that refers to the original (needs a product decision and schema approval)
-- [ ] Review comment on approve/reject and an optional four-eyes rule (product decision)
-- [ ] Record the start stock of a part as a traceable movement
-
-### Phase 3 – Deviation Analysis
-- [ ] Reports on recurring stock deviations per part and user
-- [ ] Deviations per storage location. The data model has no storage
-  location yet; this needs a schema change, which requires approval,
-  before it can be built
-- [ ] Warnings for unusual withdrawals and repeated reconciliation differences
-- [ ] AI-assisted interpretation of deviation patterns, processed locally
-
-### Phase 4 – Security and Reliability
-- [ ] Review tenant isolation across all endpoints
-- [ ] Verify access control for every sensitive endpoint
-- [ ] Review password and JWT handling
-- [ ] Add audit logging
-- [ ] Add backup and recovery procedures
-- [ ] Review logging for sensitive information
-- [ ] Verify local/cloud AI data boundaries
-- [ ] Review file storage security
-- [ ] Review production configuration
-
-### Phase 5 – MVP Preparation
-- [ ] Prepare customer installation guide
-- [ ] Prepare administrator guide
-- [ ] Prepare demonstration environment
-- [ ] Test complete customer workflows
-- [ ] Perform final security review
-- [ ] Fix critical bugs
-- [ ] Prepare first customer pilot
-
-### Later
-- [ ] ERP integration
-- [ ] Barcode support
-
-## 5. Development Rules
-
-The full rules are in `PROJECT_GUIDE.md`, sections 7–9. In short:
-
-- Never work directly on main.
-- Use a separate feature branch for each task.
-- Submit changes through Pull Requests. They are never merged automatically.
-- Review all AI-generated code.
-- Write tests for new functionality, and run tests, lint and build after changes.
-- Ask before changing the database schema.
-- Avoid unnecessary architectural changes.
-- Never commit secrets or customer data.
-- Maintain strict tenant isolation.
-- Restricted customer data must not be sent to cloud AI without explicit authorization.
-- Critical machine actions require human approval.
-
-## 6. Definition of Done
-
-See `PROJECT_GUIDE.md`, section 10.
-
-## 7. Main Objective
-
-Deliver a stable, secure and usable MVP for the first business customer.
-Inventory accuracy and traceability come first.
-
-Prioritize reliability, security and usability over adding unnecessary features.
-
----
-
-AI Platform – Building secure and intelligent business workflows.

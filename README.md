@@ -2,15 +2,19 @@
 
 Version 2 av AI Platform, byggd på en kopia av [Inooferno/ai-platform](https://github.com/Inooferno/ai-platform) (commit `cebc074`). Originalet ändras inte härifrån.
 
-Nytt i v2 är **teknikerns arbetsorder**, byggd efter hur en verkstad jobbar i dag: teknikern öppnar jobbet i mobilen, trycker Påbörja, lägger till artiklar med streckkod eller sökning, restid och foton, beskriver arbetet i fritext och "Klar" skickar ordern till fakturering. Se avsnitt 1.1 och [testa själv](#testa-sj%C3%A4lv-med-demodata).
+Fältkoll är arbetsordern, lagret och fakturaunderlaget för en verkstad med tekniker i fält. Teknikern öppnar jobbet i mobilen, trycker Påbörja, lägger till artiklar med streckkod eller sökning, restid och foton, beskriver arbetet och "Klar" skickar ordern till kontoret, även utan täckning. Kontoret justerar underlaget och exporterar det till Pyramid, som fakturerar. Lagret håller saldo per hylla och servicebil, med batcher, serienummer och inventering. Allt är spårbart till person och tid, och flera företag kan dela installationen med helt separata data.
 
-En säker multi-tenant-plattform för verkstäder och serviceföretag. Fokus är **lagerprecision och spårbarhet från lagerhylla till arbetsorder** (Workshop-modulen). Plattformen har också AI-stöd med lokal bearbetning via Ollama.
-
-Utvecklarguide och regler finns i [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md), och planen finns i [`DEVELOPMENT_ROADMAP.md`](DEVELOPMENT_ROADMAP.md).
+| Dokument | Innehåll |
+|---|---|
+| [`docs/demo-guide.md`](docs/demo-guide.md) | Demoföretaget och en genomgång av varje roll, med och utan täckning |
+| [`docs/drift.md`](docs/drift.md) | Driftguide: installera, uppdatera, säkerhetskopior, felsökning |
+| [`docs/andringar.md`](docs/andringar.md) | Allt som har ändrats sedan originalet, steg för steg |
+| [`DEVELOPMENT_ROADMAP.md`](DEVELOPMENT_ROADMAP.md) | Inriktning, vad som återstår och vilka beslut som väntar |
+| [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md) | Utvecklarguide: arkitektur, databas, regler och kända begränsningar |
 
 ## 1. Projektöversikt
 
-### 1.1 Arbetsordern i fält (nytt i v2)
+### 1.1 Arbetsordern i fält
 
 - **Mina jobb** (tekniker, startsida i mobilen): det som pågår, dagens jobb, kommande jobb per planerad dag och jobb utan dag, sedan lediga jobb som vem som helst kan ta. Akuta och högprioriterade jobb står först, och ett jobb vars planerade dag har passerat visas i rött.
 - **Arbetsordern** visar kundens namn, telefon (ring med ett tryck) och adress (öppnar kartan), maskinkortet (MK-nummer, modell, årsmodell, reg.nr) och maskinens historik: tidigare jobb med utfört arbete, monterade artiklar och foton.
@@ -51,7 +55,7 @@ Utvecklarguide och regler finns i [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md), och pl
   - alias kan pensioneras; historiken sparas med vem som ändrade och när;
   - pensionerade nummer visas som historik vid sökning men kan inte väljas.
 - **Inleverans:** inkommande material registreras till en plats (artikelns hylla om inget annat väljs) med artikel, antal, valfri referens (till exempel följesedel eller inköpsordernummer), användare och tidpunkt. Saldot ökar direkt. En idempotensnyckel gör att samma inleverans aldrig registreras två gånger, även om begäran skickas om efter ett nätverksfel.
-- **Materialuttag** som alltid knyts till artikel, arbetsorder, plats, användare och tidpunkt. Saldot på platsen minskas atomiskt. Det som saknades sparas som `shortfall` och platsen flaggas för inventering. Material som inte gick åt lämnas tillbaka som en retur, till bilen om teknikern har en.
+- **Materialuttag** som alltid knyts till artikel, arbetsorder, plats, användare och tidpunkt. Saldot på platsen minskas atomiskt. Visade systemet för lite sparas det som saknades (`shortfall`), saldot blir negativt och platsen flaggas för inventering. Material som inte gick åt lämnas tillbaka som en retur, till bilen om teknikern har en.
 - **Inventering** (fliken Inventering):
   - helinventering av en zon, ett lager eller allt, rullande inventering av de artiklar som räknades för längst sedan, eller bara flaggade platser (negativt saldo, brist vid uttag); valfritt blind, så att den som räknar inte ser systemets saldo;
   - flera personer räknar samtidigt, plats för plats med − och +, och varje inmatning sparas med vem, var och när och summeras;
@@ -75,7 +79,7 @@ Utvecklarguide och regler finns i [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md), och pl
   - administratör (customer admin) kan allt ovan, godkänner räkningar och hanterar användarna i den egna kundmiljön;
   - plattformsadministratör (platform admin) skapar kundmiljöer och har ingen åtkomst till verkstadsdata.
 
-En guide för att demonstrera och testa Workshop finns i [`docs/demo-guide.md`](docs/demo-guide.md). Förslag på nästa utvecklingsområden finns i [`docs/next-areas-proposal.md`](docs/next-areas-proposal.md).
+En guide för att demonstrera och testa Fältkoll finns i [`docs/demo-guide.md`](docs/demo-guide.md). Vad som återstår står i [`DEVELOPMENT_ROADMAP.md`](DEVELOPMENT_ROADMAP.md).
 
 ### 1.3 Plattform och AI
 
@@ -91,18 +95,19 @@ AI är ett stöd för att tolka data som redan är tillförlitligt registrerad. 
 ## 2. Teknikstack
 
 - **Backend:** Python, FastAPI, SQLAlchemy 2, Pydantic 2, PostgreSQL 17, Alembic, Pytest, JWT-autentisering
-- **Frontend:** React 19, TypeScript, Vite, oxlint, `node --test`
+- **Frontend:** React 19, TypeScript, Vite, React Router, oxlint, `node --test`; installerbar webbapp (PWA) med service worker och IndexedDB för offline
 - **AI:** Ollama med Llama 3.1 8B och nomic-embed-text, Retrieval-Augmented Generation (RAG)
-- **CI:** GitHub Actions (`.github/workflows/ci.yml`)
+- **Drift:** Docker Compose, Caddy (automatisk HTTPS), PostgreSQL 17, dagliga säkerhetskopior
+- **CI:** GitHub Actions (`.github/workflows/ci.yml`): backend, frontend, end-to-end med Playwright och hela Docker-stacken
 
 ## 3. Projektstruktur
 
 ```text
 .
-├── .github/workflows/ci.yml   CI för backend och frontend
+├── .github/workflows/ci.yml   CI: backend, frontend, end-to-end och Docker-stacken
 ├── backend/
 │   ├── app/
-│   │   ├── core/              inställningar
+│   │   ├── core/              inställningar, loggning, idempotensnycklar
 │   │   ├── security/          JWT, lösenord, roller och behörigheter
 │   │   ├── tenants/           tenants
 │   │   ├── conversations/     konversationer och meddelanden
@@ -119,12 +124,17 @@ AI är ett stöd för att tolka data som redan är tillförlitligt registrerad. 
 ├── frontend/
 │   ├── src/                   React-appen: app/ (inloggning, meny, adresser), api/,
 │   │                          design/ (designsystem), field/, office/, warehouse/,
-│   │                          admin/, ai/ och shared/
-│   ├── tests/
+│   │                          offline/ (telefonens lagring och synk), admin/, ai/ och shared/
+│   ├── build/serviceWorker.ts service workern som gör att appen startar utan nät
+│   ├── tests/                 logiktester (node --test)
+│   ├── e2e/                   end-to-end-tester (Playwright)
 │   └── package.json
+├── deploy/                    Caddyfile, webbavbildningen, säkerhetskopior, röktest
+├── docker-compose.yml         produktionsstacken (inställningar i .env, mall .env.example)
 ├── docs/
-│   ├── demo-guide.md          demo- och testguide för Workshop
-│   └── next-areas-proposal.md förslag på nästa utvecklingsområden
+│   ├── demo-guide.md          demo- och testguide
+│   ├── drift.md               driftguide
+│   └── andringar.md           sammanställning av alla ändringar
 ├── DEVELOPMENT_ROADMAP.md
 ├── PROJECT_GUIDE.md
 └── README.md
@@ -183,7 +193,7 @@ cd backend
 python create_demo_data.py
 ```
 
-Det skapar företaget "Demoverkstad" med påhittade kunder, maskiner, artiklar (med streckkoder), ett huvudlager med zoner och hyllor, en servicebil per tekniker som är påfylld från lagret, fem arbetsordrar med prioritet och planerad dag (idag, imorgon och utan dag), ett tidigare fakturerat bromsjobb på Scanian (MK-0877) så att maskinkortet har historik, och en inventering av zon B som väntar på godkännande (två differenser och okänt gods, räknad av lager@demo.se). Lösenord för alla: `Demo1234!`
+Det skapar företaget "Demoverkstad" med påhittade kunder (en med eget timpris och rabatt), maskiner, artiklar med streckkoder, batcher och serienummer, ett huvudlager med zoner och hyllor, en servicebil per tekniker som är påfylld från lagret, företagets priser, fem arbetsordrar med prioritet och planerad dag, ett fakturerat bromsjobb på Scanian (MK-0877) så att maskinkortet har historik, ett oljebyte som väntar i faktureringskön och en inventering av zon B som väntar på godkännande. Lösenord för alla: `Demo1234!`. Hela demon steg för steg står i [`docs/demo-guide.md`](docs/demo-guide.md).
 
 - `patrik@demo.se` och `sara@demo.se`: tekniker. Öppna sidan i mobilen (eller smalt fönster) för teknikervyn.
 - `kontor@demo.se`: kontoret.
@@ -202,7 +212,7 @@ Aktivera backendens virtuella miljö innan backendtesterna körs, annars hittas 
 
 ```sh
 source backend/.venv/bin/activate
-(cd backend && pytest -m "not ollama")
+(cd backend && ruff check . && pytest -m "not ollama")
 (cd frontend && npm run lint && npm test && npm run build)
 ```
 
@@ -210,3 +220,10 @@ Backendtesterna tömmer databasen i `TEST_DATABASE_URL`. Därför vägrar de kö
 
 - databasnamnet i `TEST_DATABASE_URL` slutar på `_test`;
 - testdatabasen är en annan databas än den som `DATABASE_URL` pekar på.
+
+End-to-end-testerna kör produktionsbygget mot backend och en ny demodatabas i Chromium (se [`frontend/e2e/README.md`](frontend/e2e/README.md)):
+
+```sh
+createdb faltkoll_e2e
+(cd frontend && E2E_DATABASE_URL=postgresql+psycopg://<användare>:<lösenord>@localhost:5432/faltkoll_e2e npm run e2e)
+```

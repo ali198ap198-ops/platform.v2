@@ -1,0 +1,35 @@
+# End-to-end tests (Playwright)
+
+The production build of the app, served as in production (the API under
+`/api` on the same origin), against the real backend and a fresh demo
+database. They run in CI (`.github/workflows/ci.yml`, job "End-to-end").
+
+| File | What it checks |
+|---|---|
+| `1-technician-billing.spec.ts` | The technician starts order 1001 on a phone, adds a part by its EAN, travel and the work text, and presses Klar. The office bills 1.5 h, downloads the invoice basis PDF and marks the order invoiced. |
+| `2-stock-count.spec.ts` | The warehouse worker counts zone A on a phone and sends it for review; the administrator approves it. |
+| `3-offline.spec.ts` | The app opens without a connection after it was closed; a job is started and gets a part, travel, a photo and text offline; all of it reaches the server once. A travel row whose answer is lost is sent again with the same key and answered from the server's record, not made twice. Two texts written at the same time: the later one wins and the other is kept as an earlier version. |
+
+Each test checks the result through the API as well as on screen.
+
+## Running them
+
+Needs PostgreSQL, the backend's Python packages (`pip install -r
+backend/requirements.txt`), `npm ci` in `frontend/` and Chromium for
+Playwright (`npx playwright install chromium`).
+
+```sh
+createdb faltkoll_e2e
+export E2E_DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/faltkoll_e2e
+cd frontend
+npm run e2e
+```
+
+- `E2E_DATABASE_URL` must name a database whose name ends in `_e2e`:
+  `e2e/start-backend.sh` drops everything in it, builds it with the
+  migrations and fills it with `create_demo_data.py`, every run.
+- Ports 8000 (backend) and 4173 (app) must be free.
+- The tests run one at a time in file order, since they share the demo
+  company.
+- On failure the screenshots are in `test-results/`, and in CI in the
+  "playwright-report" artifact.

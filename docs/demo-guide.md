@@ -1,271 +1,248 @@
-# Demo- och testguide: Workshop
+# Demo- och testguide för Fältkoll
 
-Guiden visar hur man förbereder en demomiljö och demonstrerar Workshop-modulen
-steg för steg: artikelregister, inleverans, uttag, inventeringsavstämning och
-spårbarhet. Varje steg har ett förväntat resultat. Texterna inom citattecken
-är exakt det som visas i gränssnittet.
+Guiden visar hur man startar en demomiljö och går igenom Fältkoll som
+tekniker, kontor, lager och administratör: från att teknikern öppnar jobbet
+i mobilen till att ordern är fakturerad och lagret inventerat, med och utan
+täckning. Varje avsnitt säger vad som ska hända. Texter inom citattecken är
+exakt det som står i appen.
 
-Guiden beskriver bara funktioner som finns i koden. Tekniska detaljer finns i
-[`PROJECT_GUIDE.md`](../PROJECT_GUIDE.md), avsnitt 3.
+Guiden beskriver bara det som finns i koden. Tekniska detaljer finns i
+[`PROJECT_GUIDE.md`](../PROJECT_GUIDE.md), och driften av en riktig server i
+[`drift.md`](drift.md).
 
-> **Använd aldrig riktiga lösenord, riktiga kunduppgifter eller en databas
-> med riktiga data i en demo.** Alla namn, e-postadresser och artiklar nedan
-> är påhittade. Välj egna engångslösenord.
+> **Använd aldrig riktiga kunduppgifter eller en databas med riktiga data i
+> en demo.** Allt i demoföretaget är påhittat, telefonnumren ligger i
+> serien som är reserverad för fiktion (070-174 06 xx), och lösenordet
+> `Demo1234!` är offentligt.
 
-## 1. Förberedelser
+## 1. Starta demomiljön
 
 ### 1.1 Krav
 
-- Python 3.13, PostgreSQL 17 och Node.js 22.
-- Ollama behövs inte för Workshop-demon.
+Python 3.13, PostgreSQL 17 och Node.js 22. Ollama behövs bara för
+AI-assistenten, som inte ingår i demon.
 
-### 1.2 Egen demodatabas
+### 1.2 Databas och demodata
 
-Skapa en separat databas som bara används för demon, till exempel
-`workshop_demo`. Använd inte utvecklings-, test- eller produktionsdatabasen.
-
-```sh
-createdb workshop_demo
-```
-
-### 1.3 Starta backend mot demodatabasen
-
-Från `backend/`, med den virtuella miljön aktiverad (se `PROJECT_GUIDE.md`,
-avsnitt 5.2). Kontrollera att `DATABASE_URL` pekar på demodatabasen innan
-något körs:
+Använd en egen databas för demon, aldrig utvecklings-, test- eller
+produktionsdatabasen.
 
 ```sh
-export DATABASE_URL=postgresql+psycopg://localhost/workshop_demo
+createdb faltkoll_demo
+cd backend
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+export DATABASE_URL=postgresql+psycopg://<användare>:<lösenord>@localhost:5432/faltkoll_demo
 alembic upgrade head
+python create_demo_data.py
 ```
 
-### 1.4 Skapa kundmiljö och demoanvändare
+`create_demo_data.py` kör bara med `ENVIRONMENT=development` (standard)
+och vägrar om demoföretaget redan finns. Vill du börja om: ta bort
+databasen, skapa den igen och kör de två sista raderna på nytt.
 
-Det finns inget gränssnitt för att skapa en kundmiljö (tenant) eller den
-första administratören. Spara därför skriptet nedan **utanför repot**, till
-exempel som `~/skapa_demomiljo.py`. Det skapar kundmiljön "Demoverkstad" och
-tre användare, en per roll, och frågar efter lösenorden när det körs.
-Lösenorden hamnar alltså varken i filen eller i terminalhistoriken.
+### 1.3 Starta appen som i produktion
 
-```python
-import getpass
-
-from app.database import SessionLocal
-from app.security.permissions import UserRole
-from app.security.user_service import user_service
-from app.tenants.db_models import TenantDB
-
-USERS = [
-    ("admin@example.com", UserRole.CUSTOMER_ADMIN),
-    ("tekniker@example.com", UserRole.TECHNICIAN),
-    ("lasare@example.com", UserRole.VIEWER),
-]
-
-with SessionLocal() as db:
-    tenant = TenantDB(name="Demoverkstad", slug="demoverkstad")
-    db.add(tenant)
-    db.commit()
-    db.refresh(tenant)
-
-    for email, role in USERS:
-        password = getpass.getpass(f"Lösenord för {email} (minst 12 tecken): ")
-        if len(password) < 12:
-            raise SystemExit("Lösenordet måste ha minst 12 tecken.")
-        user_service.create_user(
-            db=db, email=email, password=password, role=role, tenant_id=tenant.id,
-        )
-        print(f"Skapade {email} ({role.value})")
-
-    print(f"Kundmiljö: {tenant.name} ({tenant.id})")
-```
-
-Kör det från `backend/`, med samma `DATABASE_URL` som i 1.3:
+Offline och installation på hemskärmen fungerar bara i ett produktionsbygge.
+Kör API:t under `/api`, som bakom Caddy i produktion, och appen med
+`vite preview`:
 
 ```sh
-PYTHONPATH=. python ~/skapa_demomiljo.py
-```
+# Terminal 1, i backend/ med samma DATABASE_URL
+API_ROOT_PATH=/api uvicorn app.main:app --port 8000
 
-**Förväntat:** tre rader "Skapade …", en per användare, och sist
-"Kundmiljö: Demoverkstad (…)".
-
-`PYTHONPATH=.` behövs eftersom skriptet ligger utanför `backend/`.
-
-### 1.5 Starta servrarna
-
-Backend, från `backend/` med samma `DATABASE_URL`:
-
-```sh
-uvicorn app.main:app --port 8000
-```
-
-Frontend, från `frontend/`:
-
-```sh
+# Terminal 2, i frontend/
 npm ci
-npm run dev
+VITE_API_URL=/api npx vite build --config e2e/vite.e2e.config.ts
+npx vite preview --config e2e/vite.e2e.config.ts
 ```
 
-Öppna `http://localhost:5173`. Backend tillåter bara anrop från den adressen
-(CORS), och frontend anropar `http://localhost:8000` om inte `VITE_API_URL`
-är satt.
+Öppna <http://localhost:4173>. För att bara titta på skärmarna räcker
+`uvicorn app.main:app --reload` och `npm run dev` (<http://localhost:5173>),
+men då finns ingen offline.
 
-### 1.6 Skärm
+### 1.4 Telefon eller dator
 
-Demon fungerar på dator, surfplatta och mobil. På skärmar som är högst
-700 px breda är sidomenyn stängd från början. Öppna den med ☰ uppe till
-vänster. Den stängs när du väljer en sida eller klickar utanför den. Breda
-tabeller kan scrollas i sidled på smala skärmar.
+Teknikerns och lagrets vyer är byggda för mobilen. På datorn: öppna
+webbläsarens utvecklarverktyg och välj mobilvy (till exempel 390 × 844).
+Kontoret och administratören visas bäst i vanlig storlek.
 
-## 2. Roller i demon
+En riktig telefon behöver HTTPS för kameran, offline och installationen på
+hemskärmen (webbläsare tillåter dem bara på `localhost` och HTTPS). Kör då
+hela stacken med en domän enligt [`drift.md`](drift.md), och lägg in
+demodatan i en separat demoinstallation, aldrig i produktion. Utan kamera
+går det alltid att skriva koden.
 
-| Användare | Roll | Kan i Workshop |
+## 2. Demoföretaget
+
+Företaget heter **Demoverkstad**. Alla loggar in med `Demo1234!`.
+
+| Inloggning | Roll | Startsida |
 |---|---|---|
-| `admin@example.com` | Kundadministratör (`customer_admin`) | Allt: arbetsordrar, artiklar och nummer, inleveranser, uttag, avstämningar och granskning |
-| `tekniker@example.com` | Tekniker (`technician`) | Se allt, ta jobb och registrera uttag och returer |
-| `lasare@example.com` | Läsare (`viewer`) | Se allt, men inte ändra något |
+| `patrik@demo.se` | Tekniker, Servicebil Patrik | Mina jobb |
+| `sara@demo.se` | Tekniker, Servicebil Sara | Mina jobb |
+| `kontor@demo.se` | Kontor | Arbetsordrar |
+| `lager@demo.se` | Lager | Mina jobb (lagret tar också uttag till order); Lager i menyn |
+| `admin@demo.se` | Administratör | Arbetsordrar |
 
-Det finns också rollerna kontor (`office`: arbetsordrar, kunder, maskinkort,
-inleverans och fakturering) och lagermedarbetare (`warehouse`: artiklar,
-inleverans, räkning och uttag; räkningarna godkänns av administratören). Skapa dem på
-samma sätt om du vill visa dem. En plattformsadministratör (`platform_admin`)
-har ingen åtkomst till verkstadsdata och behövs inte i demon.
+Det finns:
 
-Den inloggade användarens roll visas uppe till höger, bredvid e-postadressen,
-till exempel "Tekniker". Alla workshop-roller landar på **Verkstad → Översikt**
-efter inloggningen.
-Formulär visas bara för roller som får använda dem. Listorna visas för alla.
+- **Kunder:** Ekholms Åkeri AB (kundnummer 10045, eget timpris 850 kr och
+  10 % rabatt på reservdelar), Lindqvist Lantbruk (10112) och Bygg & Mark
+  Norden AB (inget kundnummer än).
+- **Maskiner:** MK-0877 Scania R450 och MK-1042 Volvo L60H (Ekholm),
+  MK-1310 John Deere 6155R (Lindqvist), MK-0951 Toyota Hilux (Bygg & Mark).
+- **Priser:** 895 kr/h, framkörning 495 kr, milersättning 6,50 kr/km,
+  moms 25 %. Restid debiteras med timpriset.
+- **Arbetsordrar:**
 
-## 3. Artikelregister (som kundadministratör)
+  | Order | Maskin | Vad | Tekniker | Läge |
+  |---|---|---|---|---|
+  | 1000 | MK-0877 | Bromsbelägg fram | Patrik | Fakturerad (historik på maskinkortet) |
+  | 1001 | MK-0877 | Gnissel från bromsar fram | Patrik | Ny, hög prioritet, idag |
+  | 1002 | MK-1310 | Läckage hydraulik | Patrik | Ny, imorgon |
+  | 1003 | MK-0951 | Service 90 000 km, glödlampa | Sara | Ny, idag |
+  | 1004 | MK-1042 | Varningslampa luftfilter | ingen | Ledig, utan dag |
+  | 1005 | MK-1042 | Skopan sjunker | ingen | Ledig, akut, idag |
+  | 1006 | MK-1310 | Oljebyte | Sara | Klar, väntar på fakturering |
 
-Logga in som `admin@example.com` och gå till fliken **Artiklar**.
+- **Lager:** Huvudlager med Zon A (förbrukning, hyllorna 1A, 1C, 2A, 2B och
+  3A) och Zon B (reservdelar, 8D, 11A, 14B och 16C), och en servicebil per
+  tekniker, påfylld från hyllorna. Tolv artiklar med EAN-koder, bland dem
+  bromsbelägg `7350012440152`, oljefilter `7350012406103` och skruv M8×25
+  (`7350012908256`, och förpackningen om 100 st `7350012908997`). Bromsvätska
+  och motorolja följs per batch med bäst före-datum (en batch är utgången),
+  hydraulpumpen per serienummer, och lös olja och slang säljs per liter och
+  meter.
+- **Inventering:** "Inventering zon B", räknad av lagret, med två
+  differenser och en okänd vara (en blå hydraulslang), som väntar på
+  administratörens granskning.
 
-| Steg | Gör så här | Förväntat resultat |
-|---|---|---|
-| 3.1 | Fyll i Artikelnummer `OF-100`, Namn `Oljefilter`, Startsaldo `3` och klicka **Skapa artikel**. | "Artikel OF-100 skapades med saldo 3 st." Artikeln syns i listan "Artiklar och lagersaldo". |
-| 3.2 | Skapa `LF-200` `Luftfilter` med Startsaldo `10`. | "Artikel LF-200 skapades med saldo 10 st." |
-| 3.3 | Klicka **Hantera nummer** på raden för OF-100. Skriv `OLJ-100` under Aliasnummer och klicka **Lägg till alias**. | "Aliaset OLJ-100 lades till. Artikeln kan nu hittas på numret." |
-| 3.4 | Skriv `OF-101` under Nytt primärnummer, låt "Behåll OF-100 som aktivt alias" vara ikryssad och klicka **Byt primärnummer**. | En bekräftelse visas först. Klicka **Bekräfta**: "Primärnumret är nu OF-101. OF-100 behölls som alias." |
-| 3.5 | Titta på historiken i panelen. | OF-100 visas som pensionerat primärnummer, och OLJ-100, OF-100 och OF-101 som aktiva. Varje rad har datum och "Ändrad av". |
-| 3.6 | Sök på `OLJ-100` eller `OF-100` i sökfältet ovanför listan. | Artikeln OF-101 hittas på både alias och gammalt nummer. |
+## 3. Tio minuter: från jobb till faktura
 
-Skapa också en arbetsorder under fliken **Arbetsordrar**: Arbetsordernummer
-`AO-2026-001`, Beskrivning `Service bil 12`, **Skapa arbetsorder**.
-**Förväntat:** "Arbetsorder AO-2026-001 skapades." med status "Öppen".
+Den korta demon, till exempel för en verkstad som använder Pyramid.
 
-## 4. Inleverans (som kundadministratör)
+1. **Teknikern** (`patrik@demo.se`, i mobilen). "Mina jobb" visar idag
+   överst: order 1001 med "Hög" prioritet. Öppna den.
+   - Kundens namn, telefon (ring med ett tryck) och adress (öppnar kartan),
+     maskinkortet MK-0877 och "Maskinhistorik" med bromsjobbet 1000.
+   - Klockan går inte: "Klockan startar när du trycker på Påbörja."
+2. Tryck **Påbörja**. Klockan går.
+3. **Artikel:** skanna eller skriv `7350012440152` i sökfältet och tryck
+   Enter. Bromsbelägg sats fram läggs på ordern och dras från Patriks bil.
+4. **Restid:** under "Restid och resor" skriv 0,5 h och "Enköping t/r",
+   tryck "Lägg till restid".
+5. **Foto:** under Foton, välj Skada och ta ett foto. Det syns på ordern
+   och på maskinkortet.
+6. **Text:** skriv eller diktera vad som är gjort under "Utfört arbete".
+   Texten sparas av sig själv.
+7. Tryck **"Klar – skicka till fakturering"**. Svaret: "Klart! Ordern
+   ligger nu hos kontoret för fakturering." Tiden debiteras per påbörjad
+   kvart.
+8. **Kontoret** (`kontor@demo.se`, på datorn). Under "Klara att fakturera"
+   ligger 1001 och 1006. Öppna 1001.
+   - Underlaget har arbete, restid och belägg, med Ekholms timpris 850 kr
+     och 10 % rabatt på belägget, moms och "Att betala".
+   - Pennan vid en rad ändrar antal eller pris på just den ordern. Varje
+     ändring sparas i ändringsloggen med före och efter.
+   - "Fakturaunderlag (PDF)" och "Servicerapport (PDF)" laddar ner
+     dokumenten.
+   - **"Markera fakturerad"** låser underlaget: "Markerad som fakturerad.
+     Underlaget är låst."
+9. **Pyramid:** Arbetsordrar › Pyramid › Fakturaunderlag. Den fakturerade
+   ordern finns med i filen till Pyramid, och varje order kommer med en
+   gång. Filen sparas under Körningar.
 
-Fliken **Inleverans**.
+Poängen för Patrik: teknikern gör inget extra steg jämfört med i dag, och
+kontoret får ett färdigt underlag i stället för en lapp.
 
-| Steg | Gör så här | Förväntat resultat |
-|---|---|---|
-| 4.1 | Sök `OF-101` och tryck Enter. Ange Antal `10` och Referens `FS-1001`. | Under formuläret: "Registrerat saldo 3 st, efter inleverans 13 st." |
-| 4.2 | Klicka **Registrera inleverans**. | "Inlevererat: 10 st OF-101 Oljefilter. Aktuellt saldo: 13 st." Inleveransen visas överst i "Registrerade inleveranser" med referensen och "Registrerad av: Du". |
-| 4.3 | Ange Antal `0`. | "Ange ett heltal större än 0 (st)." och knappen är inaktiv. |
+## 4. Utan täckning
 
-### 4.4 Skydd mot dubbelregistrering (valfritt, tekniskt)
+Kräver produktionsbygget (avsnitt 1.3).
 
-Samma inleverans kan aldrig registreras två gånger, även om begäran skickas
-om efter ett nätverksfel. Varje inleverans har en idempotensnyckel, som
-frontend skickar automatiskt. Det syns inte i gränssnittet, men kan visas med
-`curl` mot API:t. Ersätt `<lösenord>` med det lösenord du valde, och
-`<artikel-id>` med id:t för LF-200 från `GET /workshop/parts`.
+1. Logga in som `sara@demo.se` i mobilen med nät, och öppna "Mina jobb"
+   en gång. Appen och Saras jobb sparas nu på telefonen. I Chrome och
+   Safari kan appen läggas till på hemskärmen.
+2. Stäng av nätet (flygplansläge, eller "Offline" i utvecklarverktygen).
+3. Stäng appen och öppna den igen. Den startar ändå, och toppraden visar
+   "Offline".
+4. Öppna order 1003 och tryck Påbörja, lägg till en artikel, restid, ett
+   foto och text. Varje ändring visas direkt med "Väntar på täckning", och
+   toppraden räknar "Offline · 5 väntar". Tryck på den för listan.
+5. Slå på nätet. Ändringarna skickas i ordning, med tiderna då knapparna
+   trycktes, och "väntar" försvinner. Logga in som kontoret: allt finns på
+   order 1003, en gång.
 
-```sh
-TOKEN=$(curl -s -X POST http://localhost:8000/auth/login -H 'Content-Type: application/json' -d '{"email":"admin@example.com","password":"<lösenord>"}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["access_token"])')
-```
+Vad som händer vid krockar:
 
-```sh
-KEY=$(python3 -c 'import uuid;print(uuid.uuid4())')
-```
+- Artiklar, resor, foton och inventeringsrader från flera telefoner läggs
+  ihop; inget skrivs över.
+- Skriver två personer arbetstext samtidigt gäller den som skrevs sist, och
+  den andra sparas under "Tidigare versioner av texten" på ordern.
+- En ändring som servern inte tar emot (till exempel ett jobb som kontoret
+  har hunnit fakturera) stannar som "ej sparad" med orsaken, och kan
+  skickas igen eller tas bort.
+- Försvinner ett svar på vägen skickas ändringen igen med samma nyckel, och
+  servern svarar med det den redan har gjort i stället för att göra det två
+  gånger.
 
-Kör sedan samma anrop två gånger:
+Utloggning med väntande ändringar frågar först ("Logga ut ändå").
 
-```sh
-curl -s -o /dev/null -D - -X POST http://localhost:8000/workshop/receipts -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -H "Idempotency-Key: $KEY" -d '{"part_id":"<artikel-id>","quantity":3,"reference":"FS-2002"}'
-```
+## 5. Lagret
 
-**Förväntat:**
-- första gången `201 Created`;
-- andra gången `200 OK` och `idempotent-replayed: true`;
-- saldot ökar bara en gång, och bara en inleverans med FS-2002 finns i listan.
+Som `lager@demo.se` (Lager):
 
-Samma nyckel med ett annat antal ger `409` ("Idempotency-Key has already
-been used for a different receipt"). Utan nyckel blir svaret `422`.
+- **Översikt:** under miniminivå, flaggade platser, utgångna och snart
+  utgångna batcher, och lagervärdet som CSV eller Excel.
+- **Artiklar:** artikelkortet med streckkoder, priser, saldo per plats och
+  batch, och lagerhistoriken rad för rad.
+- **Inleverans:** registrera inkommande gods till en hylla eller direkt till
+  en arbetsorder, med batch och bäst före där artikeln kräver det.
+- **Flytt:** fyll på en servicebil från en hylla. Batcher tas i ordningen
+  först utgående och hoppar över utgångna.
+- **Inventering:**
+  1. Starta en "Hel inventering" av Zon A (gärna blind, så att den som
+     räknar inte ser saldot).
+  2. Räkna plats för plats med − och + eller "0 här", och tryck "Spara
+     räkning". Fler kan räkna samtidigt; allt läggs ihop.
+  3. "Skicka till granskning" när allt är räknat.
+  4. Det fungerar också utan täckning: räkningen sparas på telefonen och
+     skickas när nätet kommer tillbaka.
 
-## 5. Uttag (som tekniker)
+Som `admin@demo.se`, Lager › Inventering:
 
-Logga ut och logga in som `tekniker@example.com`. Gå till fliken **Materialuttag**.
+- Granska "Inventering zon B": förväntat, räknat, differens och värde per
+  rad, med orsak. Koppla den okända hydraulslangen till artikeln 50-1212
+  eller avfärda den. "Godkänn inventeringen" och "Bekräfta godkännande"
+  justerar saldot i lagerboken.
+- Den som har räknat en inventering kan aldrig godkänna den, inte ens en
+  administratör; godkännandet kräver en andra person.
 
-| Steg | Gör så här | Förväntat resultat |
-|---|---|---|
-| 5.1 | Välj arbetsorder `AO-2026-001 – Service bil 12`. | Sökfältet för artikel aktiveras. |
-| 5.2 | Sök på aliaset `OLJ-100` och tryck Enter. | Artikeln OF-101 Oljefilter väljs, och fokus flyttas till Antal. |
-| 5.3 | Ange Antal `2` och klicka **Registrera uttag**. | "Registrerat: 2 st OF-101 Oljefilter på arbetsorder AO-2026-001. Aktuellt saldo: 11 st." |
-| 5.4 | Försök ta ut fler än saldot, till exempel `50`. | Varning om att antalet överstiger saldot. Om uttaget skickas avvisas det, och saldot ändras inte. |
-| 5.5 | Gå till flikarna **Inleverans**, **Avstämning** och **Artiklar**. | Teknikern ser listorna, men inga formulär för inleverans, avstämning eller ny artikel. |
+## 6. Administratören
 
-Under **Arbetsordrar** visar "Visa (n)" vilka uttag som gjorts på arbetsordern.
+Som `admin@demo.se`:
 
-## 6. Inventeringsavstämning (som kundadministratör)
+- **Användare:** lägg upp användare med roll, byt lösenord och avaktivera.
+  En avaktiverad användare loggas ut överallt.
+- **Ändringslogg:** vem som har ändrat användare, priser, underlag,
+  fakturerat och godkänt, och när.
+- **Arbetsordrar › Priser:** företagets priser. Ett pris på ordern går före
+  kundens, och kundens före företagets.
 
-Logga in som `admin@example.com` och gå till fliken **Avstämning**.
+## 7. Det som ännu inte finns
 
-| Steg | Gör så här | Förväntat resultat |
-|---|---|---|
-| 6.1 | Sök `OF-101`, ange Faktiskt antal `9`. | "Registrerat saldo 11 st, räknat 9 st: differens -2." |
-| 6.2 | Klicka **Registrera avstämning**. | "Räkningen för OF-101 registrerades och väntar på granskning. Lagret är oförändrat." Fliken visar "Avstämning (1)", och Översikt visar en väntande avstämning. |
-| 6.3 | Klicka **Godkänn** på raden. | Inget sparas än. En bekräftelse visas under raden: "Godkänn avstämningen för OF-101? Lagersaldot ändras från 11 till 9 (differens -2). Beslutet kan inte ångras." |
-| 6.4 | Klicka **Bekräfta godkännande**. | "Avstämningen godkändes. Lagersaldot för OF-101 är nu 9 st." Raden flyttas till "Godkända" med "Granskad av" och tidpunkt. |
-| 6.5 | **Avbryt** och Esc | Öppna en bekräftelse och klicka **Avbryt** eller tryck Esc: inget skickas. |
+- Pyramid är filer: kontoret flyttar filerna mellan systemen. Kolumnerna i
+  inställningarna är en början tills Pyramids importformat är känt.
+- Inloggning kräver nät; en telefon där någon är inloggad öppnar appen utan
+  nät.
+- Foton som redan finns på servern och PDF:er sparas inte på telefonen.
+- AI-assistenten svarar bara utifrån uppladdade PDF-dokument, inte utifrån
+  verkstadens data.
 
-### 6.6 Spärr när saldot har ändrats sedan räkningen
+Hela listan står i `PROJECT_GUIDE.md`, avsnitt 6.
 
-1. Registrera en räkning för `LF-200` med Faktiskt antal `8`.
-2. Gå till **Inleverans** och registrera 5 st `LF-200`.
-3. Gå tillbaka till **Avstämning**.
+## 8. Efter demon
 
-**Förväntat:**
-- raden får en varning: "Saldot för LF-200 har ändrats sedan räkningen (… → nu …). Godkännande är spärrat – avslå och registrera en ny räkning.";
-- **Godkänn** är inaktiv, men **Avslå** fungerar;
-- efter **Avslå** och **Bekräfta avslag** visas "Avstämningen avslogs. Lagret är oförändrat.", och raden flyttas till "Avslagna".
-
-## 7. Användarspårbarhet (som läsare)
-
-Logga in som `lasare@example.com`. Läsaren kan inte ändra något, men ser vem
-som gjort vad.
-
-| Var | Förväntat resultat |
-|---|---|
-| **Översikt**, "Senaste 10 uttagen" | Uttaget av OF-101 med "Registrerad av" `tekniker@example.com`. |
-| **Materialuttag** | Samma uttag med tidpunkt, arbetsorder och `tekniker@example.com`. Inget formulär. |
-| **Inleverans** | Inleveranserna med referens och `admin@example.com`. Inget formulär. |
-| **Avstämning** | "Registrerad av" och "Granskad av" visar `admin@example.com`. Inga knappar för att godkänna eller avslå. |
-| **Artiklar** → **Visa historik** på OF-101 | Nummerhistoriken med "Ändrad av" `admin@example.com` för varje ändring. |
-
-Den inloggade användaren visas alltid som "Du". Avstämningar som gjordes
-innan skaparen började sparas visas som "Okänd (före spårning)".
-
-## 8. Kända begränsningar att känna till under demon
-
-- **Menyn:** varje roll ser bara sidor den har behörighet till. Läsaren ser
-  bara "Verkstad". Teknikern ser "AI-assistent" och "Verkstad".
-- **Mobil:** breda tabeller, till exempel avstämningarna, måste scrollas i
-  sidled på en smal skärm.
-- **Rättning:** en felaktig inleverans eller ett felaktigt uttag kan inte
-  rättas eller ångras som sådant, bara via en avstämning.
-- **Arbetsordrar:** de kan inte avslutas, och alla har status "Öppen".
-- **Lågt lagersaldo:** visas bara för artiklar som har en miniminivå på artikelkortet, och för artiklar med saldo 0 eller lägre.
-- **Startsaldo:** det sparas inte som en egen spårbar händelse.
-- **AI:** AI-assistenten svarar bara utifrån uppladdade PDF-dokument, inte
-  utifrån verkstadsdata.
-- **Kundmiljöer:** det finns inget gränssnitt för att skapa dem, se 1.4.
-
-## 9. Efter demon
-
-Stoppa servrarna med Ctrl+C. Ta bort demodatabasen om den inte ska användas igen:
-
-```sh
-dropdb workshop_demo
-```
-
-Ta också bort `~/skapa_demomiljo.py` om den inte behövs.
+Ta bort demodatabasen (`dropdb faltkoll_demo`). Demoföretaget får aldrig
+läggas i en produktionsdatabas: lösenordet är offentligt, och skriptet
+vägrar köra med `ENVIRONMENT=production`.
