@@ -14,8 +14,8 @@ import {
   parentChoices,
   treeRows,
   vehicleOf,
-} from "../src/workshop/locations.ts";
-import type { LocationKind, StockLocation } from "../src/workshop/types.ts";
+} from "../src/shared/locations.ts";
+import type { LocationKind, StockLocation } from "../src/shared/types.ts";
 
 function location(
   id: string,

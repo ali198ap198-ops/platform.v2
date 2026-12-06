@@ -17,8 +17,8 @@ import {
   plannedText,
   officeGroups,
   telHref,
-} from "../src/jobs/jobLogic.ts";
-import type { Job, StockPart } from "../src/jobs/types.ts";
+} from "../src/shared/jobLogic.ts";
+import type { Job, StockPart } from "../src/shared/jobTypes.ts";
 
 function job(overrides: Partial<Job>): Job {
   return {

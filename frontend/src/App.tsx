@@ -20,12 +20,12 @@ import {
   CONNECTION_ERROR_MESSAGE,
   formatApiErrorDetail,
   loginErrorMessage,
-} from "./api";
-import AuditLogPage from "./audit/AuditLogPage";
-import WorkshopPage from "./workshop/WorkshopPage";
-import MyJobsPage from "./jobs/MyJobsPage";
-import OfficePage from "./jobs/OfficePage";
-import "./jobs/jobs.css";
+} from "./api/errors";
+import AuditLogPage from "./admin/AuditLogPage";
+import WorkshopPage from "./warehouse/WarehousePage";
+import MyJobsPage from "./field/MyJobsPage";
+import OfficePage from "./office/OfficePage";
+import "./shared/jobs.css";
 import {
   assignableRoles,
   canChangeRole,
@@ -39,9 +39,9 @@ import {
   WORKSHOP_ROLES,
   worksInTheField,
   type UserRole,
-} from "./roles";
-import { API_URL, SessionExpiredError, createSession } from "./session";
-import { fileNameFrom, isFileType } from "./workshop/download";
+} from "./shared/roles";
+import { API_URL, SessionExpiredError, createSession } from "./api/session";
+import { fileNameFrom, isFileType } from "./shared/download";
 import "./App.css";
 
 type Page = "jobs" | "chat" | "documents" | "workshop" | "users" | "audit" | "settings";

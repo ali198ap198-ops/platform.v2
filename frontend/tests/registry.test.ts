@@ -11,8 +11,8 @@ import {
   customerTermsText,
   machineForm,
   machinePayload,
-} from "../src/jobs/registryLogic.ts";
-import type { Customer, Machine } from "../src/jobs/types";
+} from "../src/office/registryLogic.ts";
+import type { Customer, Machine } from "../src/shared/jobTypes";
 
 function customer(overrides: Partial<Customer>): Customer {
   return {

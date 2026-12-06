@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { createSession, SessionExpiredError } from "../src/session.ts";
+import { createSession, SessionExpiredError } from "../src/api/session.ts";
 
 type Call = { url: string; init: RequestInit };
 

@@ -7,8 +7,8 @@ import {
   normalizeArticleNumber,
   partForEnter,
   searchParts as searchIndex,
-} from "../src/workshop/partSearch.ts";
-import type { Part } from "../src/workshop/types.ts";
+} from "../src/warehouse/partSearch.ts";
+import type { Part } from "../src/shared/types.ts";
 
 // The components build the index once per parts list (useMemo); the tests
 // build it per call.

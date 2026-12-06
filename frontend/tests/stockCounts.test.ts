@@ -23,11 +23,11 @@ import {
   totalWithPending,
   withSavedLines,
   withoutSaved,
-} from "../src/workshop/stockCounts.ts";
-import { translateBackendMessage } from "../src/workshop/messages.ts";
-import { isOwnCount } from "../src/workshop/reviewConfirmation.ts";
-import { describeEntry, type AuditEntry } from "../src/audit/auditLog.ts";
-import type { StockCountDetail, StockCountEntry, StockCountLine } from "../src/workshop/types.ts";
+} from "../src/warehouse/stockCounts.ts";
+import { translateBackendMessage } from "../src/shared/messages.ts";
+import { isOwnCount } from "../src/warehouse/reviewConfirmation.ts";
+import { describeEntry, type AuditEntry } from "../src/admin/auditLog.ts";
+import type { StockCountDetail, StockCountEntry, StockCountLine } from "../src/shared/types.ts";
 
 function entry(round: number, quantity: number, email: string): StockCountEntry {
   return {

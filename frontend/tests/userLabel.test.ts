@@ -8,7 +8,7 @@ import {
   creatorLabel,
   UNKNOWN_CREATOR_LABEL,
   userLabel,
-} from "../src/workshop/utils.ts";
+} from "../src/shared/utils.ts";
 
 const me = { id: "me" };
 const directory = buildUserDirectory([

@@ -8,13 +8,13 @@ import {
   openWorkOrders,
   pendingReconciliations,
   withdrawalCountByWorkOrder,
-} from "../src/workshop/overview.ts";
+} from "../src/warehouse/overview.ts";
 import type {
   Part,
   PartWithdrawal,
   Reconciliation,
   WorkOrder,
-} from "../src/workshop/types.ts";
+} from "../src/shared/types.ts";
 
 function part(article_number: string, stock_quantity: number, min_level: number | null = null): Part {
   return {

@@ -17,7 +17,7 @@ import {
   startPageForRole,
   type Permission,
   type UserRole,
-} from "../src/roles.ts";
+} from "../src/shared/roles.ts";
 
 const TENANT = "ae0e03c8-4145-4d90-af81-89f20f8dba06";
 const ALL_ROLES = Object.keys(ROLE_PERMISSIONS) as UserRole[];

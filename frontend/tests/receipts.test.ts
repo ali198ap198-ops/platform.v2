@@ -7,7 +7,7 @@ import {
   newIdempotencyKey,
   normalizeReceiptReference,
   receiptStockPreview,
-} from "../src/workshop/receipts.ts";
+} from "../src/warehouse/receipts.ts";
 
 describe("normalizeReceiptReference", () => {
   it("trims the reference", () => {

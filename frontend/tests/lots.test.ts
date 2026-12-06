@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { gs1Date, gs1Year, gtinCandidates, parseGs1, partForGs1 } from "../src/workshop/gs1.ts";
+import { gs1Date, gs1Year, gtinCandidates, parseGs1, partForGs1 } from "../src/shared/gs1.ts";
 import {
   EMPTY_LOT_DRAFT,
   addDays,
@@ -19,8 +19,8 @@ import {
   todayIso,
   trackingForm,
   trackingRequest,
-} from "../src/workshop/lots.ts";
-import type { PartBalance, StockLot } from "../src/workshop/types.ts";
+} from "../src/shared/lots.ts";
+import type { PartBalance, StockLot } from "../src/shared/types.ts";
 
 const TODAY = "2026-12-05";
 
