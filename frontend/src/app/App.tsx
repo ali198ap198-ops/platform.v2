@@ -6,8 +6,6 @@ import { API_URL, createSession } from "../api/session";
 import type { AppUser } from "../shared/types";
 import AppRoutes from "./AppRoutes";
 import LoginPage from "./LoginPage";
-import "../App.css";
-import "../shared/jobs.css";
 
 // One session and one API client for the whole app.
 const session = createSession({ apiUrl: API_URL });

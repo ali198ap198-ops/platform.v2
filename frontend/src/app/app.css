@@ -1,0 +1,294 @@
+/* The frame around every page: the menu, the top bar, the content area,
+   and the login screen. */
+
+.app {
+  display: flex;
+  min-height: 100vh;
+}
+
+.sidebar {
+  width: 260px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-5) var(--space-3);
+  background: var(--color-nav-bg);
+  color: var(--color-nav-text);
+  overflow: hidden auto;
+  transition: width 0.2s;
+  /* Stays in view on long pages, so "Logga ut" is always at the bottom. */
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  height: 100dvh;
+}
+
+.sidebar.closed {
+  width: 0;
+  padding: var(--space-5) 0;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-6);
+  padding-left: var(--space-2);
+  color: var(--color-nav-text-active);
+  font-size: var(--text-lg);
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.sidebar nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: var(--tap);
+  padding: 0 var(--space-3);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-nav-text);
+  font-size: var(--text-md);
+  font-weight: 600;
+  text-align: left;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.nav-item:hover,
+.nav-item.active {
+  background: var(--color-nav-active);
+  color: var(--color-nav-text-active);
+}
+
+.nav-item.active {
+  box-shadow: inset 4px 0 0 var(--color-nav-text-active);
+}
+
+.sidebar-bottom {
+  margin-top: auto;
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
+}
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  height: 64px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: 0 var(--space-6);
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-line);
+}
+
+.menu-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--tap);
+  height: var(--tap);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-soft);
+}
+
+.menu-button:hover {
+  background: var(--color-surface-sunken);
+}
+
+.topbar-title {
+  font-weight: 700;
+}
+
+.theme-button {
+  margin-left: auto;
+}
+
+.user-label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.user-email {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The signed-in user's role, so it is clear what the user may do. */
+.user-role-badge {
+  flex-shrink: 0;
+  padding: 2px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-sunken);
+  color: var(--color-text-soft);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.content {
+  padding: var(--space-6);
+  max-width: 1240px;
+}
+
+.sidebar-backdrop {
+  display: none;
+}
+
+/* The tab bar at the bottom: phones only. */
+.bottom-nav {
+  display: none;
+}
+
+@media (max-width: 700px) {
+  .sidebar {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 30;
+    box-shadow: var(--shadow-overlay);
+  }
+
+  .sidebar.closed {
+    box-shadow: none;
+  }
+
+  .sidebar-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    border: none;
+    padding: 0;
+    background: var(--color-overlay);
+    cursor: pointer;
+  }
+
+  .topbar {
+    height: 56px;
+    padding: 0 var(--space-3);
+    gap: var(--space-2);
+  }
+
+  .user-email {
+    display: none;
+  }
+
+  .content {
+    padding: var(--space-4) var(--space-3);
+  }
+
+  /* Room for the tab bar under the last item. */
+  .main {
+    padding-bottom: 80px;
+  }
+
+  .bottom-nav {
+    display: flex;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 15;
+    background: var(--color-surface);
+    border-top: 1px solid var(--color-line);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .bottom-nav-item {
+    flex: 1;
+    min-height: 64px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    color: var(--color-text-muted);
+    border: none;
+    background: transparent;
+    font-size: var(--text-xs);
+    font-weight: 700;
+    text-decoration: none;
+  }
+
+  .bottom-nav-item.active {
+    color: var(--color-accent-text);
+    box-shadow: inset 0 3px 0 var(--color-accent);
+  }
+}
+
+/* Login */
+
+.login-page {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-5);
+  background: var(--color-bg);
+}
+
+.login-card {
+  width: 100%;
+  max-width: 420px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-6);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-overlay);
+}
+
+.login-card > svg {
+  color: var(--color-accent-text);
+}
+
+.login-card > p {
+  margin-bottom: var(--space-2);
+  color: var(--color-text-muted);
+}
+
+.login-card label {
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--color-text-soft);
+}
+
+.login-card .button {
+  margin-top: var(--space-2);
+  min-height: var(--tap-large);
+}
+
+.login-error {
+  padding: var(--space-3);
+  border: 1.5px solid var(--color-danger-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-danger-soft);
+  color: var(--color-danger-text);
+  font-weight: 600;
+}

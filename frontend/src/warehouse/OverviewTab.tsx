@@ -287,8 +287,8 @@ function OverviewTab({
           {latest.length === 0 ? (
             <p className="part-picker-hint">Inga uttag har registrerats.</p>
           ) : (
-            <div className="users-table-wrap">
-              <table className="users-table overview-table">
+            <div className="data-table-wrap">
+              <table className="data-table overview-table">
                 <thead>
                   <tr>
                     <th>Tidpunkt</th>

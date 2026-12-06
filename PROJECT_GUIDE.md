@@ -84,8 +84,17 @@ deploy/
 docker-compose.yml       production stack; settings in .env (.env.example)
 .github/workflows/ci.yml  CI (see 5.5)
 frontend/
-  src/App.tsx            main app (login, chat, documents, users)
-  src/workshop/          Workshop views
+  src/main.tsx           loads the styles, sets the colour theme, starts the app
+  src/app/               sign-in, the frame (menu, top bar), routes and addresses
+  src/api/               the API client with its cache, the session, error texts
+  src/design/            design system: tokens, base styles, components, theme
+  src/field/             the technician's pages ("Mina jobb", the job on site)
+  src/office/            the office's pages (work orders, customers, prices,
+                         Pyramid)
+  src/warehouse/         the stock pages ("Lager")
+  src/admin/             users and the audit log
+  src/ai/                AI assistant and documents, a module of its own
+  src/shared/            types, roles, texts and helpers used by several areas
   tests/                 node --test tests
 ```
 
@@ -160,7 +169,7 @@ true, or `PDF_FONT_DIR` lacks the two DejaVu fonts.
   - `POST /auth/password` changes your own password and ends every other
     session. `POST /users/{id}/password` lets an administrator set a new
     password; it and deactivation end all of that user's sessions.
-  - The frontend (`frontend/src/session.ts`) keeps the access token in
+  - The frontend (`frontend/src/api/session.ts`) keeps the access token in
     memory and in the tab's `sessionStorage` (never `localStorage`), so a
     reload keeps the tab signed in. A new tab gets its token from the
     refresh cookie. On a 401 it refreshes once and retries the request,
@@ -202,7 +211,7 @@ true, or `PDF_FONT_DIR` lacks the two DejaVu fonts.
     `before` for older pages, and filters `action` (repeatable),
     `entity_type`, `entity_id`. A customer administrator sees their own
     tenant; a platform administrator sees all, or one with `tenant_id`.
-    The frontend page "Ändringslogg" (`src/audit/`) shows it to
+    The frontend page "Ändringslogg" (`src/admin/AuditLogPage.tsx`) shows it to
     administrators.
 - Multi-tenancy with tenant isolation for conversations and documents.
 - AI chat via Ollama with conversation history.
@@ -458,7 +467,7 @@ administrators).
   `too_long`, `invalid_email`, `duplicate_key`, `number_is_barcode`,
   `invalid_article_number`, `duplicate_element` per row; `no_customer`
   and `no_customer_number` for skipped orders. The app shows them in
-  Swedish (`frontend/src/jobs/erpLogic.ts`).
+  Swedish (`frontend/src/office/erpLogic.ts`).
 - Customers have a `customer_number` (Pyramid's), unique per company
   among those that have one; it is set in "Kunder och maskiner" or by an
   import.
@@ -796,7 +805,7 @@ a tenant (403).
 #### Roles
 
 The roles and their permissions are listed once, in `ROLE_PERMISSIONS` in
-`backend/app/security/permissions.py`. `frontend/src/roles.ts` mirrors it,
+`backend/app/security/permissions.py`. `frontend/src/shared/roles.ts` mirrors it,
 and a frontend test fails if the two differ.
 
 | Role (label) | Workshop | AI assistant (`USE_AI`) | Documents (`MANAGE_KNOWLEDGE`) | Users (`MANAGE_USERS`) |
@@ -821,14 +830,89 @@ måste tillhöra en kundmiljö.".
 Tenants are created with `POST /tenants` (`MANAGE_TENANTS`, platform admin
 only). There is no user interface for creating tenants.
 
-The menu hides pages a role lacks the permission for (`frontend/src/roles.ts`,
+The menu hides pages a role lacks the permission for (`frontend/src/shared/roles.ts`,
 `canUseAiAssistant` and `canManageDocuments`, which mirror the permissions in
 `backend/app/security/permissions.py`; a test compares them). The menu checks
 only permissions, not the tenant requirement, so a platform administrator
 still sees "AI-assistent" and "Dokumentation" (and lands on "AI-assistent"
 after login) and gets the error above.
 
-### Job flow frontend (`frontend/src/jobs/`)
+### Frontend structure
+
+- Addresses (`src/app/navigation.ts`, tested in `tests/navigation.test.ts`;
+  routes in `src/app/AppRoutes.tsx`, React Router). Every page has its
+  own address, so a link, a bookmark, a reload and the back button work:
+
+  | Address | Page | Who |
+  |---|---|---|
+  | `/jobb`, `/jobb/:id` | "Mina jobb", one job | technician, warehouse |
+  | `/arbetsordrar`, `/arbetsordrar/:id`, `/arbetsordrar/ny` | work orders, one order, a new one | office, administrator, viewer |
+  | `/kunder`, `/priser` | customers and machines, prices | as above |
+  | `/pyramid`, `/pyramid/importera`, `/pyramid/korningar`, `/pyramid/installningar` | Pyramid | `MANAGE_INTEGRATIONS` |
+  | `/lager`, `/lager/<tab>` (`uttag`, `arbetsordrar`, `artiklar`, `inleverans`, `flytt`, `platser`, `inventering`, `avstamning`) | the stock pages | every workshop role |
+  | `/ai`, `/ai/:id` | AI assistant, one conversation | `USE_AI` |
+  | `/dokumentation` | documents | `MANAGE_KNOWLEDGE` |
+  | `/anvandare`, `/andringslogg` | users, the audit log | `MANAGE_USERS` |
+
+  `/` goes to the role's start page. An address the role may not open,
+  or one that does not exist, shows "Sidan finns inte" with a link to the
+  start page; the backend still checks every request. An address opened
+  while signed out opens after the sign-in. Each area is loaded the first
+  time it is opened (`React.lazy`), and so is the camera scanner. The web
+  server answers every unknown path with `index.html` (`try_files` in
+  `deploy/Caddyfile`), so deep links work in production.
+- The API client (`src/api/client.ts`, tested in
+  `tests/apiClient.test.ts`) is the one way the app talks to the API. It
+  adds the token, refreshes it once on a 401 and turns errors into
+  `ApiError` with the server's Swedish message. GET answers are kept per
+  path: two GETs of the same path at the same time share one request, and
+  a page opened again shows its last answer at once while it fetches the
+  current one. Every successful change marks the whole cache stale and
+  makes the open pages fetch again. File answers are never kept, and
+  signing out empties the cache, so the next user never sees the last
+  one's data.
+- Loading data, the same in every page (lint enforces most of it):
+  - Simple pages read with `useApiQuery(path)` (`src/api/query.ts`), which
+    gives `data`, `error`, `loading` and `reload`, and fetches again after
+    any change. `OfficePage` (`useOfficeData`) and `MyJobsPage`
+    (`useJobData`) build on it.
+  - The stock pages and the job view get `apiRequest` (the client's
+    `request`, whose identity never changes) as a prop. A first load runs
+    inside an effect with a `cancelled` flag set in the cleanup, so a late
+    answer for a page that was left is ignored. State is set only in the
+    promise callbacks, never directly in the effect body.
+  - Loads after a user action (a save, the refresh button) run from the
+    event handler.
+  - A parent callback used inside an effect is wrapped in
+    `useEffectEvent`, so the effect does not restart when the parent
+    renders.
+- TypeScript is strict (`strict`, `noUncheckedIndexedAccess`,
+  `noImplicitOverride`), for the tests too (`tsconfig.test.json`), and
+  lint (`oxlint --deny-warnings`) fails on any warning.
+- Design system (`src/design/`):
+  - `tokens.css` holds every colour, size and spacing as a CSS variable,
+    for a light and a dark theme. No other style file names a colour.
+    `tests/designTokens.test.ts` checks that every text colour on its
+    background reaches WCAG AA contrast (4.5:1; 3:1 for borders of fields
+    and for focus rings) in both themes, and that the dark theme sets
+    every colour.
+  - Gloves: buttons, fields, menu items and tabs are at least 48 px high
+    (`--tap`), the main actions of the job 56 to 68 px, and text in fields
+    is at least 16 px. Every element has the same thick focus ring.
+  - `base.css` (reset, text, fields, a button without a class) and
+    `components.css` (page and section headings, cards, notices, buttons:
+    `button primary`, `secondary`, `ghost`, `danger`, `big`, `huge`;
+    forms, segmented tabs, status pills, tables). Each area keeps only
+    its own layouts: `app/app.css`, `shared/jobs.css`,
+    `warehouse/warehouse.css`, `ai/ai.css`.
+  - The theme follows the device, and the button in the top bar switches
+    between automatic, light and dark (`theme.ts`, kept in
+    `localStorage`; tested in `tests/theme.test.ts`). It is set before the
+    first render, so the page never flashes in the wrong theme.
+  - On phones (up to 700 px) the pages are a tab bar at the bottom. With
+    more than four pages the fourth tab, "Mer", opens the menu.
+
+### Job flow frontend (`frontend/src/field/`, `frontend/src/office/`)
 
 - Workshop roles land on the work orders after login: "Mina jobb"
   (`MyJobsPage`) for a technician, "Arbetsordrar" (`OfficePage`) for an
@@ -885,22 +969,10 @@ after login) and gets the error above.
   text) and `registryLogic.ts` (customer and machine forms), tested in
   `tests/jobs.test.ts`, `tests/billing.test.ts` and
   `tests/registry.test.ts`.
-- Loading data, the same in every page (lint enforces most of it):
-  - `apiRequest` is defined outside `App`, so its identity never changes
-    and an effect can depend on it.
-  - A page's first load runs inside its effect, with a `cancelled` flag
-    set in the cleanup, so a late answer for a page that was left is
-    ignored. State is set only in the promise callbacks, never directly
-    in the effect body.
-  - Loads after a user action (a save, the refresh button, opening the
-    documents or users page) run from the event handler.
-  - A parent callback used inside an effect is wrapped in
-    `useEffectEvent`, so the effect does not restart when the parent
-    renders.
 
-### Workshop frontend (`frontend/src/workshop/`)
+### Workshop frontend (`frontend/src/warehouse/`)
 
-- `WorkshopPage` ("Lager" in the menu) with the tabs Översikt,
+- `WarehousePage` ("Lager" in the menu, `/lager/<tab>`) with the tabs Översikt,
   Materialuttag, Arbetsordrar, Artiklar, Inleverans, Flytt, Platser,
   Inventering and Avstämning. Forms are shown only to roles that may use them; the lists
   are shown to every workshop role.
@@ -950,7 +1022,7 @@ after login) and gets the error above.
     preview what will be taken; serial numbers are ticked or typed, and
     their count is the quantity.
   - `usePartLots` loads a part's lots (`LotLoaderContext` from
-    `WorkshopPage`) and loads them again whenever the part is reloaded.
+    `WarehousePage`) and loads them again whenever the part is reloaded.
   - `PartLotsSection` on the part card lists the lots per location with
     expiry badges, corrects a date, and changes the tracking
     (`trackingRequest` checks that the lots add up per location).
@@ -1277,10 +1349,10 @@ whoever merges:
    for search.
 5. **The "changed concurrently" case** for number changes is protected by
    row locks, but it could not be triggered through the API in tests.
-6. **Layout:** the leftover Vite template styles in `frontend/src/index.css`
-   center and enlarge headings. On screens up to 700 px the sidebar starts
-   closed and covers the content while open; wide tables scroll
-   horizontally inside their own area.
+6. **Layout:** on screens up to 700 px the sidebar starts closed and
+   covers the content while open; wide tables (the stock lists, the audit
+   log) scroll horizontally inside their own area rather than turning
+   into cards.
 7. **The Ollama tests do not run in CI**, since CI has no Ollama server.
 8. **A wrong receipt or withdrawal cannot be corrected as such.** Both are
    never changed or deleted, and there is no reversal. A mistake can only

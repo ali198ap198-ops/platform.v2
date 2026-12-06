@@ -83,13 +83,13 @@ function StockCountCounting({ count, parts, locations, drafts, onDraftsChange, o
   }
 
   return (
-    <div className="user-create-card count-panel">
+    <div className="panel-card count-panel">
       <h2>Räkna</h2>
-      <div className="user-form-grid">
+      <div className="panel-form-grid">
         <label>
           Plats att räkna
           <select
-            className="user-role-select"
+            className="panel-select"
             value={placeId}
             onChange={(event) => setChosen(event.target.value)}
             disabled={busy}
@@ -136,7 +136,7 @@ function StockCountCounting({ count, parts, locations, drafts, onDraftsChange, o
       <div className="count-save-bar">
         <button
           type="button"
-          className="user-primary-button"
+          className="panel-primary-button"
           onClick={() => void save()}
           disabled={busy || toSave.length === 0 || problems.length > 0}
         >
@@ -221,7 +221,7 @@ function CountRow({ line, showExpected, draft, problem, total, hasPending, busy,
           <Minus size={18} />
         </button>
         <input
-          className="user-role-select count-amount"
+          className="panel-select count-amount"
           inputMode={line.whole_units ? "numeric" : "decimal"}
           value={draft}
           placeholder="+0"
@@ -315,7 +315,7 @@ function FoundForm({ parts, placeId, hideStock, busy, onAdd }: FoundProps) {
     <form className="count-subform" onSubmit={submit}>
       <h3>Hittat på platsen</h3>
       <p className="part-picker-hint">En artikel som inte står i listan här: sök, skanna eller skriv numret.</p>
-      <div className="user-form-grid">
+      <div className="panel-form-grid">
         <div className="workshop-field">
           <span>Artikel</span>
           <PartPicker
@@ -331,7 +331,7 @@ function FoundForm({ parts, placeId, hideStock, busy, onAdd }: FoundProps) {
           <label>
             {tracking === "serial" ? "Serienummer" : "Batchnummer"}
             <input
-              className="user-role-select"
+              className="panel-select"
               value={lotNumber}
               maxLength={100}
               onChange={(event) => setLotNumber(event.target.value)}
@@ -344,7 +344,7 @@ function FoundForm({ parts, placeId, hideStock, busy, onAdd }: FoundProps) {
           <label>
             Bäst före (för en ny batch)
             <input
-              className="user-role-select"
+              className="panel-select"
               type="date"
               value={bestBefore}
               onChange={(event) => setBestBefore(event.target.value)}
@@ -356,7 +356,7 @@ function FoundForm({ parts, placeId, hideStock, busy, onAdd }: FoundProps) {
           <label>
             Antal ({part.unit})
             <input
-              className="user-role-select"
+              className="panel-select"
               type="number"
               min={0}
               step={quantityStep(part)}
@@ -430,11 +430,11 @@ function UnknownForm({ placeId, busy, onAdd }: UnknownProps) {
       <p className="part-picker-hint">
         Något som inte finns i artikelregistret. Beskriv det; granskaren kopplar det till en artikel eller avfärdar det.
       </p>
-      <div className="user-form-grid">
+      <div className="panel-form-grid">
         <label>
           Beskrivning
           <input
-            className="user-role-select"
+            className="panel-select"
             value={description}
             maxLength={255}
             onChange={(event) => setDescription(event.target.value)}
@@ -445,7 +445,7 @@ function UnknownForm({ placeId, busy, onAdd }: UnknownProps) {
         <label>
           Kod på förpackningen (valfri)
           <input
-            className="user-role-select"
+            className="panel-select"
             value={code}
             maxLength={100}
             onChange={(event) => setCode(event.target.value)}
@@ -455,7 +455,7 @@ function UnknownForm({ placeId, busy, onAdd }: UnknownProps) {
         <label>
           Antal
           <input
-            className="user-role-select"
+            className="panel-select"
             type="number"
             min={0}
             step="0.001"

@@ -86,7 +86,7 @@ function PartPicker({
       <input
         ref={inputRef}
         type="search"
-        className="user-role-select"
+        className="panel-select"
         value={query}
         onChange={(event) => setQuery(event.target.value)}
         onKeyDown={(event) => {

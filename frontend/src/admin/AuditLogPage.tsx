@@ -76,8 +76,8 @@ function AuditLogPage() {
   }
 
   return (
-    <div className="users-page">
-      <div className="users-heading">
+    <div className="page">
+      <div className="page-heading">
         <div>
           <h1>Ändringslogg</h1>
           <p>
@@ -86,7 +86,7 @@ function AuditLogPage() {
           </p>
         </div>
         <button
-          className="refresh-documents"
+          className="button secondary"
           onClick={() => setReloads((count) => count + 1)}
           disabled={loading}
         >
@@ -111,13 +111,13 @@ function AuditLogPage() {
         </select>
       </label>
 
-      {error && <div className="document-error">{error}</div>}
+      {error && <div className="notice error">{error}</div>}
 
       {!error && !loading && entries.length === 0 && <p>Inga ändringar ännu.</p>}
 
       {entries.length > 0 && (
-        <div className="users-table-wrap">
-          <table className="users-table">
+        <div className="data-table-wrap">
+          <table className="data-table">
             <thead>
               <tr>
                 <th>När</th>
@@ -139,7 +139,7 @@ function AuditLogPage() {
       )}
 
       {current?.hasMore && (
-        <button className="refresh-documents" onClick={() => void loadOlder()} disabled={loading}>
+        <button className="button secondary" onClick={() => void loadOlder()} disabled={loading}>
           Visa äldre
         </button>
       )}

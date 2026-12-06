@@ -186,7 +186,7 @@ function PartCardPanel({
         <h2>
           Artikelkort – {part.article_number} {part.name}
         </h2>
-        <button type="button" className="refresh-documents" onClick={onClose}>
+        <button type="button" className="button secondary" onClick={onClose}>
           Stäng
         </button>
       </div>
@@ -205,7 +205,7 @@ function PartCardPanel({
             </div>
           )}
           {canManage && (
-            <div className="user-row-actions">
+            <div className="row-actions">
               <label className="part-card-button">
                 <Upload size={15} /> {part.has_image ? "Byt bild" : "Lägg till bild"}
                 <input
@@ -291,11 +291,11 @@ function PartCardPanel({
       {canManage && (
         <form className="part-card-form" onSubmit={saveDetails}>
           <h3>Uppgifter och priser</h3>
-          <div className="user-form-grid">
+          <div className="panel-form-grid">
             <label>
               Namn
               <input
-                className="user-role-select"
+                className="panel-select"
                 value={draft.name}
                 maxLength={255}
                 onChange={(event) => setDraft({ ...draft, name: event.target.value })}
@@ -304,7 +304,7 @@ function PartCardPanel({
             <label>
               Beskrivning
               <input
-                className="user-role-select"
+                className="panel-select"
                 value={draft.description}
                 onChange={(event) => setDraft({ ...draft, description: event.target.value })}
               />
@@ -312,7 +312,7 @@ function PartCardPanel({
             <label>
               Enhet
               <input
-                className="user-role-select"
+                className="panel-select"
                 value={draft.unit}
                 maxLength={10}
                 list="part-units"
@@ -340,7 +340,7 @@ function PartCardPanel({
             <label>
               Försäljningspris (kr, exkl. moms)
               <input
-                className="user-role-select"
+                className="panel-select"
                 inputMode="decimal"
                 value={draft.unitPrice}
                 onChange={(event) => setDraft({ ...draft, unitPrice: event.target.value })}
@@ -349,7 +349,7 @@ function PartCardPanel({
             <label>
               Inköpspris (kr, exkl. moms)
               <input
-                className="user-role-select"
+                className="panel-select"
                 inputMode="decimal"
                 value={draft.purchasePrice}
                 placeholder="Inte angivet"
@@ -368,7 +368,7 @@ function PartCardPanel({
             <label>
               Miniminivå ({draft.unit.trim() || "st"})
               <input
-                className="user-role-select"
+                className="panel-select"
                 inputMode="decimal"
                 value={draft.minLevel}
                 placeholder="Ingen"
@@ -384,7 +384,7 @@ function PartCardPanel({
           {problems.length > 0 && (
             <div className="workshop-warning workshop-form-message">{problems.join(" ")}</div>
           )}
-          <button className="user-primary-button" type="submit" disabled={saving || !update}>
+          <button className="panel-primary-button" type="submit" disabled={saving || !update}>
             {saving ? "Sparar..." : "Spara ändringar"}
           </button>
         </form>
@@ -396,8 +396,8 @@ function PartCardPanel({
           Inga streckkoder. Artikeln hittas på artikelnummer{part.aliases?.length ? " och alias" : ""}.
         </p>
       ) : (
-        <div className="users-table-wrap">
-          <table className="users-table">
+        <div className="data-table-wrap">
+          <table className="data-table">
             <thead>
               <tr>
                 <th>Kod</th>
@@ -418,7 +418,7 @@ function PartCardPanel({
                   <td>{formatQuantity(barcode.factor, part.unit)}</td>
                   {canManage && (
                     <td>
-                      <div className="user-row-actions">
+                      <div className="row-actions">
                         <button
                           type="button"
                           disabled={saving}
@@ -446,12 +446,12 @@ function PartCardPanel({
       {canManage && (
         <form className="part-card-form" onSubmit={addBarcode}>
           <h3>Ny streckkod</h3>
-          <div className="user-form-grid">
+          <div className="panel-form-grid">
             <label>
               Kod
               <span className="part-card-code">
                 <input
-                  className="user-role-select"
+                  className="panel-select"
                   value={code}
                   maxLength={100}
                   autoComplete="off"
@@ -468,7 +468,7 @@ function PartCardPanel({
             <label>
               Typ
               <select
-                className="user-role-select"
+                className="panel-select"
                 value={symbology}
                 onChange={(event) => setSymbology(event.target.value as BarcodeSymbology)}
               >
@@ -482,7 +482,7 @@ function PartCardPanel({
             <label>
               Förpackning (tom för en enhet)
               <input
-                className="user-role-select"
+                className="panel-select"
                 value={packageName}
                 maxLength={30}
                 placeholder="t.ex. kartong"
@@ -492,7 +492,7 @@ function PartCardPanel({
             <label>
               Antal {part.unit} per skanning
               <input
-                className="user-role-select"
+                className="panel-select"
                 inputMode="decimal"
                 value={factor}
                 onChange={(event) => setFactor(event.target.value)}
@@ -504,7 +504,7 @@ function PartCardPanel({
               {codeProblem || quantityProblem(factor, unitInfo)}
             </div>
           )}
-          <button className="user-primary-button" type="submit" disabled={saving || !barcodeReady}>
+          <button className="panel-primary-button" type="submit" disabled={saving || !barcodeReady}>
             Lägg till streckkod
           </button>
         </form>

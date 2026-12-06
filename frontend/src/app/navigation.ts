@@ -61,6 +61,15 @@ export function activeItem(items: NavItem[], pathname: string): NavItem | undefi
 
 /** Where a user lands after signing in: the work orders for the workshop
  * roles, the AI assistant for a platform administrator. */
+// The tab bar at the bottom of a phone has room for four tabs. With more
+// pages, the first three stay and the fourth tab opens the full menu.
+export const BOTTOM_TABS = 4;
+
+export function bottomNavigation(items: NavItem[]): { tabs: NavItem[]; more: boolean } {
+  if (items.length <= BOTTOM_TABS) return { tabs: items, more: false };
+  return { tabs: items.slice(0, BOTTOM_TABS - 1), more: true };
+}
+
 export function startPath(role: UserRole): string {
   return navigationFor(role)[0]?.path ?? PATHS.chat;
 }

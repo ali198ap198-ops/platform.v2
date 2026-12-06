@@ -170,14 +170,14 @@ function ReceiptsTab({
   return (
     <>
       {canManage && (
-        <form className="user-create-card" onSubmit={handleSubmit}>
+        <form className="panel-card" onSubmit={handleSubmit}>
           <h2>Registrera inleverans</h2>
           <p className="part-picker-hint">
             Registrera material som har kommit in, till en plats eller direkt till en arbetsorder.
             Lagersaldot ökar direkt och inleveransen sparas med vem som registrerade den.
           </p>
 
-          <div className="user-form-grid">
+          <div className="panel-form-grid">
             {/* Not a <label>: the picker contains buttons. */}
             <div className="workshop-field">
               <span>Artikel</span>
@@ -212,7 +212,7 @@ function ReceiptsTab({
               Antal{selectedPart ? ` (${selectedPart.unit})` : ""}
               <input
                 ref={quantityRef}
-                className="user-role-select workshop-quantity"
+                className="panel-select workshop-quantity"
                 type="number"
                 min={0}
                 step={quantityStep(selectedPart)}
@@ -244,7 +244,7 @@ function ReceiptsTab({
             <label>
               Direkt till arbetsorder (valfri)
               <select
-                className="user-role-select"
+                className="panel-select"
                 value={workOrderId}
                 onChange={(event) => {
                   idempotencyKeyRef.current = null;
@@ -265,7 +265,7 @@ function ReceiptsTab({
             <label>
               Referens (valfri)
               <input
-                className="user-role-select"
+                className="panel-select"
                 value={reference}
                 onChange={(event) => {
                   idempotencyKeyRef.current = null;
@@ -311,7 +311,7 @@ function ReceiptsTab({
           )}
 
           <button
-            className="user-primary-button"
+            className="panel-primary-button"
             type="submit"
             disabled={saving || !selectedPart || quantityValue === null || !locationId || Boolean(lotReq.problem)}
           >
@@ -320,14 +320,14 @@ function ReceiptsTab({
         </form>
       )}
 
-      <div className="users-list-section">
+      <div className="list-section">
         <h2>Registrerade inleveranser</h2>
 
         {receipts.length === 0 ? (
           <p>Inga inleveranser har registrerats ännu.</p>
         ) : (
-          <div className="users-table-wrap">
-            <table className="users-table">
+          <div className="data-table-wrap">
+            <table className="data-table">
               <thead>
                 <tr>
                   <th>Tidpunkt</th>

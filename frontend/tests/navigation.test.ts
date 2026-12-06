@@ -8,6 +8,7 @@ import {
   PYRAMID_SECTIONS,
   WAREHOUSE_TABS,
   activeItem,
+  bottomNavigation,
   jobPath,
   mayOpenOfficeView,
   navigationFor,
@@ -49,6 +50,21 @@ describe("navigationFor", () => {
     // A prefix of another word is not the same page.
     assert.equal(activeItem(office, "/lagerlista"), undefined);
     assert.equal(activeItem(office, "/okand"), undefined);
+  });
+});
+
+describe("bottomNavigation", () => {
+  it("shows every page when four or fewer fit", () => {
+    const tech = navigationFor("technician");
+    assert.deepEqual(bottomNavigation(tech), { tabs: tech, more: false });
+  });
+
+  it("keeps three pages and a Mer tab when the admin has more", () => {
+    const admin = navigationFor("customer_admin");
+    assert.ok(admin.length > 4);
+    const bottom = bottomNavigation(admin);
+    assert.equal(bottom.more, true);
+    assert.deepEqual(bottom.tabs, admin.slice(0, 3));
   });
 });
 

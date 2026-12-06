@@ -81,8 +81,8 @@ function StockHistory({ filter, load, partsById, locationsById, currentUser, ver
       {current.rows.length === 0 && !current.error ? (
         <p className="part-picker-hint">Inga lagerrörelser ännu.</p>
       ) : (
-        <div className="users-table-wrap">
-          <table className="users-table">
+        <div className="data-table-wrap">
+          <table className="data-table">
             <thead>
               <tr>
                 <th>Tidpunkt</th>
@@ -134,7 +134,7 @@ function StockHistory({ filter, load, partsById, locationsById, currentUser, ver
         </div>
       )}
       {current.more && (
-        <button type="button" className="refresh-documents" onClick={() => void loadMore()} disabled={loadingMore}>
+        <button type="button" className="button secondary" onClick={() => void loadMore()} disabled={loadingMore}>
           {loadingMore ? "Hämtar..." : "Visa äldre"}
         </button>
       )}

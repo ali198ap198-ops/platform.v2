@@ -126,7 +126,7 @@ function StockCountsTab({
   return (
     <>
       {canCount && (
-        <form className="user-create-card" onSubmit={handleCreate}>
+        <form className="panel-card" onSubmit={handleCreate}>
           <h2>Starta inventering</h2>
           <p className="part-picker-hint">
             Flera personer kan räkna samtidigt; allt som räknas läggs ihop per artikel och plats. Lagret ändras
@@ -152,11 +152,11 @@ function StockCountsTab({
             ))}
           </div>
 
-          <div className="user-form-grid">
+          <div className="panel-form-grid">
             <label>
               Namn
               <input
-                className="user-role-select"
+                className="panel-select"
                 value={name}
                 maxLength={100}
                 placeholder={placeholderName}
@@ -180,7 +180,7 @@ function StockCountsTab({
               <label>
                 Antal artiklar
                 <input
-                  className="user-role-select"
+                  className="panel-select"
                   type="number"
                   min={1}
                   max={MAX_ROLLING_PARTS}
@@ -196,7 +196,7 @@ function StockCountsTab({
             <label>
               Kommentar (valfri)
               <input
-                className="user-role-select"
+                className="panel-select"
                 value={notes}
                 maxLength={2000}
                 onChange={(event) => setNotes(event.target.value)}
@@ -222,19 +222,19 @@ function StockCountsTab({
           )}
           {error && <div className="document-error workshop-form-message">{error}</div>}
 
-          <button className="user-primary-button" type="submit" disabled={saving || !partsValid}>
+          <button className="panel-primary-button" type="submit" disabled={saving || !partsValid}>
             {saving ? "Startar..." : "Starta inventering"}
           </button>
         </form>
       )}
 
-      <div className="users-list-section workshop-detail">
+      <div className="list-section workshop-detail">
         <h2>Inventeringar ({counts.length})</h2>
         {sorted.length === 0 ? (
           <p>Inga inventeringar än.</p>
         ) : (
-          <div className="users-table-wrap">
-            <table className="users-table">
+          <div className="data-table-wrap">
+            <table className="data-table">
               <thead>
                 <tr>
                   <th>Namn</th>

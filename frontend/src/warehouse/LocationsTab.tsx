@@ -178,7 +178,7 @@ function LocationsTab({ locations, parts, partsById, technicians, currentUser, c
 
   function technicianSelect(value: string, onChange: (id: string) => void) {
     return (
-      <select className="user-role-select" value={value} onChange={(event) => onChange(event.target.value)}>
+      <select className="panel-select" value={value} onChange={(event) => onChange(event.target.value)}>
         <option value="">Välj tekniker</option>
         {technicians.map((person) => (
           <option key={person.id} value={person.id}>
@@ -191,7 +191,7 @@ function LocationsTab({ locations, parts, partsById, technicians, currentUser, c
 
   function parentSelect(kind: LocationKind, value: string, onChange: (id: string) => void, selfId?: string) {
     return (
-      <select className="user-role-select" value={value} onChange={(event) => onChange(event.target.value)}>
+      <select className="panel-select" value={value} onChange={(event) => onChange(event.target.value)}>
         <option value="">Välj plats</option>
         {parentChoices(locations, kind)
           .filter((location) => location.id !== selfId)
@@ -210,17 +210,17 @@ function LocationsTab({ locations, parts, partsById, technicians, currentUser, c
   return (
     <>
       {canManage && (
-        <form className="user-create-card" onSubmit={create}>
+        <form className="panel-card" onSubmit={create}>
           <h2>Ny plats</h2>
           <p className="part-picker-hint">
             Lager delas in i zoner, hyllor och fack. Varje servicebil är en egen plats som hör till en
             tekniker; teknikerns uttag tas från bilen utan att något behöver väljas.
           </p>
-          <div className="user-form-grid">
+          <div className="panel-form-grid">
             <label>
               Typ
               <select
-                className="user-role-select"
+                className="panel-select"
                 value={draft.kind}
                 onChange={(event) =>
                   setDraft({ ...draft, kind: event.target.value as LocationKind, parentId: "", technicianId: "" })
@@ -236,7 +236,7 @@ function LocationsTab({ locations, parts, partsById, technicians, currentUser, c
             <label>
               Kod
               <input
-                className="user-role-select"
+                className="panel-select"
                 value={draft.code}
                 maxLength={MAX_LOCATION_CODE_LENGTH}
                 placeholder={draft.kind === "vehicle" ? "T.ex. BIL-3" : "T.ex. 14B"}
@@ -247,7 +247,7 @@ function LocationsTab({ locations, parts, partsById, technicians, currentUser, c
             <label>
               Namn
               <input
-                className="user-role-select"
+                className="panel-select"
                 value={draft.name}
                 maxLength={100}
                 placeholder={draft.kind === "vehicle" ? "T.ex. Servicebil Patrik" : "T.ex. Hylla 14B"}
@@ -270,16 +270,16 @@ function LocationsTab({ locations, parts, partsById, technicians, currentUser, c
           {(draft.code || draft.name) && problem && (
             <div className="workshop-warning workshop-form-message">{problem}</div>
           )}
-          <button className="user-primary-button" type="submit" disabled={saving || problem !== ""}>
+          <button className="panel-primary-button" type="submit" disabled={saving || problem !== ""}>
             {saving ? "Sparar..." : "Skapa plats"}
           </button>
         </form>
       )}
 
-      {error && <div className="document-error">{error}</div>}
+      {error && <div className="notice error">{error}</div>}
       {success && <div className="workshop-success">{success}</div>}
 
-      <div className="users-list-section">
+      <div className="list-section">
         <div className="workshop-list-heading">
           <h2>Platser</h2>
           {archivedCount > 0 && (
@@ -294,8 +294,8 @@ function LocationsTab({ locations, parts, partsById, technicians, currentUser, c
           )}
         </div>
 
-        <div className="users-table-wrap">
-          <table className="users-table location-table">
+        <div className="data-table-wrap">
+          <table className="data-table location-table">
             <thead>
               <tr>
                 <th>Plats</th>
@@ -346,7 +346,7 @@ function LocationsTab({ locations, parts, partsById, technicians, currentUser, c
                       {canManage && (
                         <td>
                           {!archived && (
-                            <div className="user-row-actions">
+                            <div className="row-actions">
                               <button
                                 type="button"
                                 disabled={saving}
@@ -368,11 +368,11 @@ function LocationsTab({ locations, parts, partsById, technicians, currentUser, c
                       <tr className="workshop-stale-row">
                         <td colSpan={columns}>
                           <form className="part-card-form" onSubmit={(event) => void saveEdit(event, location)}>
-                            <div className="user-form-grid">
+                            <div className="panel-form-grid">
                               <label>
                                 Kod
                                 <input
-                                  className="user-role-select"
+                                  className="panel-select"
                                   value={editDraft.code}
                                   maxLength={MAX_LOCATION_CODE_LENGTH}
                                   onChange={(event) => setEditDraft({ ...editDraft, code: event.target.value })}
@@ -381,7 +381,7 @@ function LocationsTab({ locations, parts, partsById, technicians, currentUser, c
                               <label>
                                 Namn
                                 <input
-                                  className="user-role-select"
+                                  className="panel-select"
                                   value={editDraft.name}
                                   maxLength={100}
                                   onChange={(event) => setEditDraft({ ...editDraft, name: event.target.value })}
@@ -410,9 +410,9 @@ function LocationsTab({ locations, parts, partsById, technicians, currentUser, c
                             {editProblem && (
                               <div className="workshop-warning workshop-form-message">{editProblem}</div>
                             )}
-                            <div className="user-row-actions">
+                            <div className="row-actions">
                               <button
-                                className="user-primary-button"
+                                className="panel-primary-button"
                                 type="submit"
                                 disabled={saving || editProblem !== ""}
                               >
@@ -439,7 +439,7 @@ function LocationsTab({ locations, parts, partsById, technicians, currentUser, c
                               {!location.is_default && (
                                 <button
                                   type="button"
-                                  className="user-disable-button"
+                                  className="row-action-danger"
                                   disabled={saving}
                                   title="Bara en tom plats kan arkiveras. Historiken finns kvar och koden kan användas igen."
                                   onClick={() =>

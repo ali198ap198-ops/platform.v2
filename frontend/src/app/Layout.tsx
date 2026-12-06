@@ -1,8 +1,11 @@
 import { useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
-import { ClipboardList, FileText, History, LogOut, Menu, MessageSquare, Package, Users, Wrench, type LucideIcon } from "lucide-react";
+import { ClipboardList, Ellipsis, FileText, History, LogOut, Menu, MessageSquare, Monitor, Moon, Package, Sun, Users, Wrench, type LucideIcon } from "lucide-react";
+import { THEME_LABELS, applyTheme, nextTheme, readTheme, type ThemeChoice } from "../design/theme";
 import { roleLabel, type UserRole } from "../shared/roles";
-import { activeItem, navigationFor, type NavItem, type NavKey } from "./navigation";
+import { activeItem, bottomNavigation, navigationFor, type NavItem, type NavKey } from "./navigation";
+
+const THEME_ICONS: Record<ThemeChoice, LucideIcon> = { auto: Monitor, light: Sun, dark: Moon };
 
 const ICONS: Record<NavKey, LucideIcon> = {
   jobs: ClipboardList,
@@ -30,10 +33,14 @@ type Props = {
 // bottom on phones), the top bar with the page name and who is signed in.
 function Layout({ user, onLogout }: Props) {
   const [sidebarOpen, setSidebarOpen] = useState(() => !isNarrowScreen());
+  const [theme, setTheme] = useState<ThemeChoice>(readTheme);
+  const ThemeIcon = THEME_ICONS[theme];
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const navigation = navigationFor(user.role);
   const current = activeItem(navigation, pathname);
+  const bottom = bottomNavigation(navigation);
+  const currentInMore = bottom.more && !bottom.tabs.some((item) => item.key === current?.key);
 
   const link = (item: NavItem, className: string, iconSize: number, onClick?: () => void) => {
     const Icon = ICONS[item.key];
@@ -100,6 +107,19 @@ function Layout({ user, onLogout }: Props) {
             <Menu size={22} aria-hidden="true" />
           </button>
           <span className="topbar-title">{current?.label ?? "Fältkoll"}</span>
+          <button
+            type="button"
+            className="menu-button theme-button"
+            onClick={() => {
+              const next = nextTheme(theme);
+              applyTheme(next);
+              setTheme(next);
+            }}
+            aria-label={`Färgtema: ${THEME_LABELS[theme]}. Byt till ${THEME_LABELS[nextTheme(theme)].toLowerCase()}.`}
+            title={`Färgtema: ${THEME_LABELS[theme]}`}
+          >
+            <ThemeIcon size={20} aria-hidden="true" />
+          </button>
           <span className="user-label">
             <span className="user-email">{user.email}</span>
             <span className="user-role-badge">{roleLabel(user.role)}</span>
@@ -113,7 +133,18 @@ function Layout({ user, onLogout }: Props) {
 
       {/* Phones: the pages as tabs at the bottom, within thumb's reach. */}
       <nav className="bottom-nav" aria-label="Sidor">
-        {navigation.map((item) => link(item, "bottom-nav-item", 24))}
+        {bottom.tabs.map((item) => link(item, "bottom-nav-item", 24))}
+        {bottom.more && (
+          <button
+            type="button"
+            className={`bottom-nav-item${currentInMore ? " active" : ""}`}
+            onClick={() => setSidebarOpen(true)}
+            aria-expanded={sidebarOpen}
+          >
+            <Ellipsis size={24} aria-hidden="true" />
+            <span>Mer</span>
+          </button>
+        )}
       </nav>
     </div>
   );

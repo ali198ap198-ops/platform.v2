@@ -117,7 +117,7 @@ function StockCountView({
   const count = loaded.detail;
   if (!count) {
     return (
-      <div className="users-list-section workshop-detail">
+      <div className="list-section workshop-detail">
         <button type="button" onClick={onClose}>
           Alla inventeringar
         </button>
@@ -243,7 +243,7 @@ function StockCountView({
 
   return (
     <>
-      <div className="users-list-section workshop-detail count-header">
+      <div className="list-section workshop-detail count-header">
         <button type="button" onClick={onClose} disabled={busy}>
           Alla inventeringar
         </button>
@@ -288,7 +288,7 @@ function StockCountView({
         </div>
       </div>
 
-      {error && <div className="document-error">{error}</div>}
+      {error && <div className="notice error">{error}</div>}
       {success && <div className="workshop-success">{success}</div>}
 
       {counting && (
@@ -325,12 +325,12 @@ function StockCountView({
       />
 
       {open && (canCount || canApprove) && (
-        <div className="users-list-section workshop-detail count-actions">
+        <div className="list-section workshop-detail count-actions">
           {counting && (
             <>
               <button
                 type="button"
-                className="user-primary-button"
+                className="panel-primary-button"
                 onClick={() =>
                   void run(
                     async () => setDetail(await actions.submit(count.id)),
@@ -372,7 +372,7 @@ function StockCountView({
               </button>
               <button
                 type="button"
-                className="user-enable-button"
+                className="row-action-success"
                 onClick={() => setConfirming("approve")}
                 disabled={busy || block !== "" || confirming !== null}
                 title={block || undefined}
@@ -386,7 +386,7 @@ function StockCountView({
           {mayCancel && (
             <button
               type="button"
-              className="user-disable-button"
+              className="row-action-danger"
               onClick={() => setConfirming("cancel")}
               disabled={busy || confirming !== null}
             >
@@ -410,10 +410,10 @@ function StockCountView({
                   ? approvalConfirmation(count)
                   : `Avbryt ${count.name}? Inget i lagret ändras och det som räknats sparas inte som en inventering. Beslutet kan inte ångras.`}
               </p>
-              <div className="user-row-actions">
+              <div className="row-actions">
                 <button
                   type="button"
-                  className={confirming === "approve" ? "user-enable-button" : "user-disable-button"}
+                  className={confirming === "approve" ? "row-action-success" : "row-action-danger"}
                   onClick={() =>
                     confirming === "approve"
                       ? void run(

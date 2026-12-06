@@ -1,17 +1,20 @@
-import type { ReactNode } from "react";
+import { Suspense, lazy, type ReactNode } from "react";
 import { Link, Navigate, Route, Routes, useNavigate, useParams } from "react-router";
-import AuditLogPage from "../admin/AuditLogPage";
-import UsersPage from "../admin/UsersPage";
-import ChatPage from "../ai/ChatPage";
-import KnowledgePage from "../ai/KnowledgePage";
 import { useApiClient } from "../api/query";
-import MyJobsPage from "../field/MyJobsPage";
-import OfficePage from "../office/OfficePage";
 import { WORKSHOP_ROLES, canManageDocuments, canManageUsers, canUseAiAssistant, worksInTheField } from "../shared/roles";
 import type { AppUser } from "../shared/types";
-import WarehousePage from "../warehouse/WarehousePage";
 import Layout from "./Layout";
 import { PATHS, jobPath, mayOpenOfficeView, startPath, warehousePath, warehouseTab, type OfficeView } from "./navigation";
+
+// Each area is loaded when it is first opened, so a phone downloads only
+// what its user's pages need.
+const AuditLogPage = lazy(() => import("../admin/AuditLogPage"));
+const UsersPage = lazy(() => import("../admin/UsersPage"));
+const ChatPage = lazy(() => import("../ai/ChatPage"));
+const KnowledgePage = lazy(() => import("../ai/KnowledgePage"));
+const MyJobsPage = lazy(() => import("../field/MyJobsPage"));
+const OfficePage = lazy(() => import("../office/OfficePage"));
+const WarehousePage = lazy(() => import("../warehouse/WarehousePage"));
 
 type Props = { user: AppUser; onLogout: () => void };
 
@@ -63,7 +66,8 @@ function AppRoutes({ user, onLogout }: Props) {
   const workshop = WORKSHOP_ROLES.includes(user.role);
   const field = workshop && worksInTheField(user.role);
   const office = workshop && !field;
-  const only = (allowed: boolean, page: ReactNode) => (allowed ? page : <NotFound user={user} />);
+  const only = (allowed: boolean, page: ReactNode) =>
+    allowed ? <Suspense fallback={<p className="muted">Hämtar...</p>}>{page}</Suspense> : <NotFound user={user} />;
 
   return (
     <Routes>

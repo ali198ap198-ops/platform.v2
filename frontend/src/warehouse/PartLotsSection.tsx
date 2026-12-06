@@ -122,8 +122,8 @@ function PartLotsSection({ part, locationsById, canManage, actions }: Props) {
         </p>
       ) : (
         <form onSubmit={saveDate}>
-          <div className="users-table-wrap">
-            <table className="users-table">
+          <div className="data-table-wrap">
+            <table className="data-table">
               <thead>
                 <tr>
                   <th>{tracking === "serial" ? "Serienummer" : "Batch"}</th>
@@ -145,7 +145,7 @@ function PartLotsSection({ part, locationsById, canManage, actions }: Props) {
                         {isEditing ? (
                           <input
                             type="date"
-                            className="user-role-select"
+                            className="panel-select"
                             aria-label={`Bäst före för ${lot.number}`}
                             value={editing.date}
                             onChange={(event) => setEditing({ lotId: lot.id, date: event.target.value })}
@@ -173,7 +173,7 @@ function PartLotsSection({ part, locationsById, canManage, actions }: Props) {
                       </td>
                       {canManage && (
                         <td>
-                          <div className="user-row-actions">
+                          <div className="row-actions">
                             {isEditing ? (
                               <>
                                 <button type="submit" disabled={saving}>
@@ -214,7 +214,7 @@ function PartLotsSection({ part, locationsById, canManage, actions }: Props) {
       )}
 
       {canManage && !form && (
-        <div className="user-row-actions">
+        <div className="row-actions">
           {choices.map((item) => (
             <button
               key={item}
@@ -274,7 +274,7 @@ function PartLotsSection({ part, locationsById, canManage, actions }: Props) {
               {form.rows.map((row, index) => (
                 <div className="lot-row" key={index}>
                   <select
-                    className="user-role-select"
+                    className="panel-select"
                     aria-label="Plats"
                     value={row.locationId}
                     onChange={(event) => setRow(index, { locationId: event.target.value })}
@@ -287,7 +287,7 @@ function PartLotsSection({ part, locationsById, canManage, actions }: Props) {
                     ))}
                   </select>
                   <input
-                    className="user-role-select"
+                    className="panel-select"
                     aria-label="Batchnummer"
                     placeholder="Batchnummer"
                     maxLength={100}
@@ -296,7 +296,7 @@ function PartLotsSection({ part, locationsById, canManage, actions }: Props) {
                     disabled={saving}
                   />
                   <input
-                    className="user-role-select workshop-quantity"
+                    className="panel-select workshop-quantity"
                     aria-label={`Antal (${part.unit})`}
                     inputMode="decimal"
                     value={row.quantity}
@@ -305,7 +305,7 @@ function PartLotsSection({ part, locationsById, canManage, actions }: Props) {
                   />
                   <input
                     type="date"
-                    className="user-role-select"
+                    className="panel-select"
                     aria-label="Bäst före"
                     value={row.bestBefore}
                     onChange={(event) => setRow(index, { bestBefore: event.target.value })}
@@ -338,12 +338,12 @@ function PartLotsSection({ part, locationsById, canManage, actions }: Props) {
           )}
 
           {tracking === "none" && form.tracking === "serial" && stocked.length > 0 && (
-            <div className="user-form-grid">
+            <div className="panel-form-grid">
               {stocked.map((balance) => (
                 <label key={balance.location_id}>
                   {place(balance.location_id, balance.location_code)}: {formatQuantity(balance.quantity, part.unit)}
                   <textarea
-                    className="user-role-select lot-serials"
+                    className="panel-select lot-serials"
                     rows={Math.min(6, Math.max(2, balance.quantity))}
                     placeholder="Ett serienummer per rad"
                     value={form.serials[balance.location_id] ?? ""}
@@ -359,7 +359,7 @@ function PartLotsSection({ part, locationsById, canManage, actions }: Props) {
                   Bäst före
                   <input
                     type="date"
-                    className="user-role-select"
+                    className="panel-select"
                     value={form.serialBestBefore}
                     onChange={(event) => setForm({ ...form, serialBestBefore: event.target.value })}
                     disabled={saving}
@@ -370,8 +370,8 @@ function PartLotsSection({ part, locationsById, canManage, actions }: Props) {
           )}
 
           {change?.problem && <div className="workshop-warning workshop-form-message">{change.problem}</div>}
-          <div className="user-row-actions">
-            <button className="user-primary-button" type="submit" disabled={saving || !change?.request}>
+          <div className="row-actions">
+            <button className="panel-primary-button" type="submit" disabled={saving || !change?.request}>
               {saving ? "Sparar..." : "Ändra spårning"}
             </button>
             <button type="button" disabled={saving} onClick={() => setForm(null)}>

@@ -26,7 +26,7 @@ function StockCountUnknowns({ unknowns, parts, currentUser, canResolve, hideStoc
   if (unknowns.length === 0) return null;
 
   return (
-    <div className="users-list-section workshop-detail">
+    <div className="list-section workshop-detail">
       <h2>Okända varor ({unknowns.length})</h2>
       <ul className="count-unknowns">
         {unknowns.map((unknown) => (
@@ -115,7 +115,7 @@ function ResolveForm({ unknown, parts, hideStock, busy, onCancel, onResolve }: R
       <p className="part-picker-hint">
         Koppla till en artikel: {formatNumber(unknown.quantity)} räknas då på artikeln på {unknown.location_code}.
       </p>
-      <div className="user-form-grid">
+      <div className="panel-form-grid">
         <div className="workshop-field">
           <span>Artikel</span>
           <PartPicker parts={parts} selectedPart={part} onSelect={setPart} hideStock={hideStock} disabled={busy} />
@@ -124,7 +124,7 @@ function ResolveForm({ unknown, parts, hideStock, busy, onCancel, onResolve }: R
           <label>
             {tracking === "serial" ? "Serienummer" : "Batchnummer"}
             <input
-              className="user-role-select"
+              className="panel-select"
               value={lotNumber}
               maxLength={100}
               onChange={(event) => setLotNumber(event.target.value)}
@@ -137,7 +137,7 @@ function ResolveForm({ unknown, parts, hideStock, busy, onCancel, onResolve }: R
           <label>
             Bäst före (för en ny batch)
             <input
-              className="user-role-select"
+              className="panel-select"
               type="date"
               value={bestBefore}
               onChange={(event) => setBestBefore(event.target.value)}
@@ -148,7 +148,7 @@ function ResolveForm({ unknown, parts, hideStock, busy, onCancel, onResolve }: R
         <label>
           Kommentar (valfri)
           <input
-            className="user-role-select"
+            className="panel-select"
             value={comment}
             maxLength={2000}
             onChange={(event) => setComment(event.target.value)}
@@ -157,13 +157,13 @@ function ResolveForm({ unknown, parts, hideStock, busy, onCancel, onResolve }: R
         </label>
       </div>
       {error && <div className="document-error workshop-form-message">{error}</div>}
-      <div className="user-row-actions">
-        <button type="submit" className="user-enable-button" disabled={busy || !part || lotMissing}>
+      <div className="row-actions">
+        <button type="submit" className="row-action-success" disabled={busy || !part || lotMissing}>
           Koppla till artikel
         </button>
         <button
           type="button"
-          className="user-disable-button"
+          className="row-action-danger"
           onClick={() => void resolve({ resolution: "dismissed" })}
           disabled={busy}
         >

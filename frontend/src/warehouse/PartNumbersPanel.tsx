@@ -242,7 +242,7 @@ function PartNumbersPanel({
         <h2>
           Artikelnummer – {part.article_number} {part.name}
         </h2>
-        <button type="button" className="refresh-documents" onClick={onClose}>
+        <button type="button" className="button secondary" onClick={onClose}>
           Stäng
         </button>
       </div>
@@ -281,10 +281,10 @@ function PartNumbersPanel({
                   ? `Byt primärnummer från ${part.article_number} till ${pending.change.number}? ${part.article_number} behålls som aktivt alias.`
                   : `Byt primärnummer från ${part.article_number} till ${pending.change.number}? ${part.article_number} pensioneras och kan därefter användas av en annan artikel.`}
           </p>
-          <div className="user-row-actions">
+          <div className="row-actions">
             <button
               type="button"
-              className="user-enable-button"
+              className="row-action-success"
               onClick={() => void confirmPending()}
               disabled={saving}
             >
@@ -299,13 +299,13 @@ function PartNumbersPanel({
 
       {canManage && (
         <div className="part-number-forms">
-          <form className="user-create-card" onSubmit={handleAddAlias}>
+          <form className="panel-card" onSubmit={handleAddAlias}>
             <h2>Lägg till alias</h2>
-            <div className="user-form-grid">
+            <div className="panel-form-grid">
               <label>
                 Aliasnummer
                 <input
-                  className="user-role-select"
+                  className="panel-select"
                   value={aliasNumber}
                   onChange={(event) => setAliasNumber(event.target.value)}
                   maxLength={100}
@@ -316,7 +316,7 @@ function PartNumbersPanel({
               <label>
                 Kommentar (valfri)
                 <input
-                  className="user-role-select"
+                  className="panel-select"
                   value={aliasNote}
                   onChange={(event) => setAliasNote(event.target.value)}
                   disabled={saving}
@@ -324,7 +324,7 @@ function PartNumbersPanel({
               </label>
             </div>
             <button
-              className="user-primary-button"
+              className="panel-primary-button"
               type="submit"
               disabled={saving || pending !== null || !aliasNumber.trim()}
             >
@@ -332,13 +332,13 @@ function PartNumbersPanel({
             </button>
           </form>
 
-          <form className="user-create-card" onSubmit={handlePrimarySubmit}>
+          <form className="panel-card" onSubmit={handlePrimarySubmit}>
             <h2>Byt primärnummer</h2>
-            <div className="user-form-grid">
+            <div className="panel-form-grid">
               <label>
                 Nytt primärnummer
                 <input
-                  className="user-role-select"
+                  className="panel-select"
                   value={primaryNumber}
                   onChange={(event) => setPrimaryNumber(event.target.value)}
                   maxLength={100}
@@ -349,7 +349,7 @@ function PartNumbersPanel({
               <label>
                 Kommentar (valfri)
                 <input
-                  className="user-role-select"
+                  className="panel-select"
                   value={primaryNote}
                   onChange={(event) => setPrimaryNote(event.target.value)}
                   disabled={saving}
@@ -372,7 +372,7 @@ function PartNumbersPanel({
               </p>
             )}
             <button
-              className="user-primary-button"
+              className="panel-primary-button"
               type="submit"
               disabled={saving || pending !== null || !primaryNumber.trim()}
             >
@@ -386,11 +386,11 @@ function PartNumbersPanel({
         Historik{loading && history !== null ? " (uppdateras...)" : ""}
       </h3>
       {loadError && (
-        <div className="document-error">
+        <div className="notice error">
           {loadError}{" "}
           <button
             type="button"
-            className="refresh-documents"
+            className="button secondary"
             onClick={() => setRetryKey((key) => key + 1)}
           >
             Försök igen
@@ -402,8 +402,8 @@ function PartNumbersPanel({
       ) : history === null ? null : history.length === 0 ? (
         <p>Ingen nummerhistorik hittades.</p>
       ) : (
-        <div className="users-table-wrap">
-          <table className="users-table part-number-table">
+        <div className="data-table-wrap">
+          <table className="data-table part-number-table">
             <thead>
               <tr>
                 <th>Nummer</th>
@@ -443,10 +443,10 @@ function PartNumbersPanel({
                     {canManage && (
                       <td>
                         {active && row.kind === "alias" && (
-                          <div className="user-row-actions">
+                          <div className="row-actions">
                             <button
                               type="button"
-                              className="user-disable-button"
+                              className="row-action-danger"
                               onClick={() => {
                                 setError("");
                                 setSuccess("");

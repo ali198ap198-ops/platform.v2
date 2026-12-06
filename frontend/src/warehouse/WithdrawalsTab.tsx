@@ -172,7 +172,7 @@ function WithdrawalsTab({
   return (
     <>
       {canWithdraw && (
-        <form className="user-create-card" onSubmit={handleSubmit}>
+        <form className="panel-card" onSubmit={handleSubmit}>
           <h2>Registrera materialuttag</h2>
 
           {workOrders.length === 0 ? (
@@ -185,7 +185,7 @@ function WithdrawalsTab({
               <label>
                 Arbetsorder
                 <select
-                  className="user-role-select"
+                  className="panel-select"
                   value={workOrderId}
                   onChange={(event) => {
                     setWorkOrderId(event.target.value);
@@ -233,7 +233,7 @@ function WithdrawalsTab({
                   Antal{selectedPart ? ` (${selectedPart.unit})` : ""}
                   <input
                     ref={quantityRef}
-                    className="user-role-select workshop-quantity"
+                    className="panel-select workshop-quantity"
                     type="number"
                     min={0}
                     step={quantityStep(selectedPart)}
@@ -293,7 +293,7 @@ function WithdrawalsTab({
 
           {workOrders.length > 0 && (
             <button
-              className="user-primary-button"
+              className="panel-primary-button"
               type="submit"
               disabled={
                 saving || !workOrderId || !selectedPart || !quantityValid || !locationId || Boolean(lotReq.problem)
@@ -305,14 +305,14 @@ function WithdrawalsTab({
         </form>
       )}
 
-      <div className="users-list-section">
+      <div className="list-section">
         <h2>Registrerade uttag</h2>
 
         {withdrawals.length === 0 ? (
           <p>Inga uttag har registrerats ännu.</p>
         ) : (
-          <div className="users-table-wrap">
-            <table className="users-table">
+          <div className="data-table-wrap">
+            <table className="data-table">
               <thead>
                 <tr>
                   <th>Tidpunkt</th>

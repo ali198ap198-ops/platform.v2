@@ -67,14 +67,14 @@ function WorkOrdersTab({
   return (
     <>
       {canManage && (
-        <form className="user-create-card" onSubmit={handleSubmit}>
+        <form className="panel-card" onSubmit={handleSubmit}>
           <h2>Ny arbetsorder</h2>
 
-          <div className="user-form-grid">
+          <div className="panel-form-grid">
             <label>
               Arbetsordernummer
               <input
-                className="user-role-select"
+                className="panel-select"
                 value={orderNumber}
                 onChange={(event) => setOrderNumber(event.target.value)}
                 maxLength={100}
@@ -85,7 +85,7 @@ function WorkOrdersTab({
             <label>
               Beskrivning (valfri)
               <input
-                className="user-role-select"
+                className="panel-select"
                 value={description}
                 onChange={(event) => setDescription(event.target.value)}
               />
@@ -96,7 +96,7 @@ function WorkOrdersTab({
           {success && <div className="workshop-success workshop-form-message">{success}</div>}
 
           <button
-            className="user-primary-button"
+            className="panel-primary-button"
             type="submit"
             disabled={saving || !orderNumber.trim()}
           >
@@ -105,14 +105,14 @@ function WorkOrdersTab({
         </form>
       )}
 
-      <div className="users-list-section">
+      <div className="list-section">
         <h2>Arbetsordrar</h2>
 
         {workOrders.length === 0 ? (
           <p>Inga arbetsordrar har registrerats ännu.</p>
         ) : (
-          <div className="users-table-wrap">
-            <table className="users-table">
+          <div className="data-table-wrap">
+            <table className="data-table">
               <thead>
                 <tr>
                   <th>Nummer</th>
@@ -140,7 +140,7 @@ function WorkOrdersTab({
                       <td>{order.status === "open" ? "Öppen" : order.status}</td>
                       <td>{formatDateTime(order.created_at)}</td>
                       <td>
-                        <div className="user-row-actions">
+                        <div className="row-actions">
                           <button
                             type="button"
                             onClick={() =>
@@ -161,14 +161,14 @@ function WorkOrdersTab({
       </div>
 
       {selectedOrder && (
-        <div className="users-list-section workshop-detail">
+        <div className="list-section workshop-detail">
           <h2>Materialuttag för {selectedOrder.order_number}</h2>
 
           {orderWithdrawals.length === 0 ? (
             <p>Inga uttag har registrerats på arbetsordern.</p>
           ) : (
-            <div className="users-table-wrap">
-              <table className="users-table">
+            <div className="data-table-wrap">
+              <table className="data-table">
                 <thead>
                   <tr>
                     <th>Tidpunkt</th>

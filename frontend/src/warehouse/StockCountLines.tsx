@@ -52,7 +52,7 @@ function StockCountLines({ count, canEdit, selectable, selected, onSelect, onUpd
   }
 
   return (
-    <div className="users-list-section workshop-detail">
+    <div className="list-section workshop-detail">
       <h2>Rader ({count.lines.length})</h2>
       <div className="count-filters">
         {shows && (
@@ -80,8 +80,8 @@ function StockCountLines({ count, canEdit, selectable, selected, onSelect, onUpd
       {lines.length === 0 ? (
         <p>Inga rader att visa.</p>
       ) : (
-        <div className="users-table-wrap">
-          <table className="users-table count-table">
+        <div className="data-table-wrap">
+          <table className="data-table count-table">
             <thead>
               <tr>
                 {selectable && <th aria-label="Räkna om" />}
@@ -160,7 +160,7 @@ function StockCountLines({ count, canEdit, selectable, selected, onSelect, onUpd
                     <td>
                       {canEdit ? (
                         <select
-                          className="user-role-select"
+                          className="panel-select"
                           aria-label={`Orsak för ${line.article_number}`}
                           value={line.reason ?? ""}
                           onChange={(event) =>
@@ -228,7 +228,7 @@ function NoteField({ line, busy, onSave }: NoteProps) {
 
   return (
     <input
-      className="user-role-select"
+      className="panel-select"
       aria-label={`Notering för ${line.article_number}`}
       value={text}
       maxLength={2000}

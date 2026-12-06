@@ -512,8 +512,8 @@ function WarehousePage({ apiRequest, currentUser, tab, onTab: setTab }: Warehous
   ];
 
   return (
-    <div className="users-page workshop-page">
-      <div className="users-heading">
+    <div className="page workshop-page">
+      <div className="page-heading">
         <div>
           <h1>Verkstad</h1>
           <p>
@@ -526,7 +526,7 @@ function WarehousePage({ apiRequest, currentUser, tab, onTab: setTab }: Warehous
         </div>
 
         <button
-          className="refresh-documents"
+          className="button secondary"
           onClick={() => void reload()}
           disabled={loading || refreshing}
         >
@@ -553,7 +553,7 @@ function WarehousePage({ apiRequest, currentUser, tab, onTab: setTab }: Warehous
         })}
       </div>
 
-      {loadError && <div className="document-error">{loadError}</div>}
+      {loadError && <div className="notice error">{loadError}</div>}
 
       {loading ? (
         <p>Hämtar verkstadsdata...</p>

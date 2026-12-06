@@ -114,14 +114,14 @@ function PartsTab({
   return (
     <>
       {canManage && (
-        <form className="user-create-card" onSubmit={handleSubmit}>
+        <form className="panel-card" onSubmit={handleSubmit}>
           <h2>Ny artikel</h2>
 
-          <div className="user-form-grid">
+          <div className="panel-form-grid">
             <label>
               Artikelnummer
               <input
-                className="user-role-select"
+                className="panel-select"
                 value={articleNumber}
                 onChange={(event) => setArticleNumber(event.target.value)}
                 maxLength={100}
@@ -132,7 +132,7 @@ function PartsTab({
             <label>
               Namn
               <input
-                className="user-role-select"
+                className="panel-select"
                 value={draft.name}
                 onChange={(event) => setDraft({ ...draft, name: event.target.value })}
                 maxLength={255}
@@ -143,7 +143,7 @@ function PartsTab({
             <label>
               Beskrivning (valfri)
               <input
-                className="user-role-select"
+                className="panel-select"
                 value={draft.description}
                 onChange={(event) => setDraft({ ...draft, description: event.target.value })}
               />
@@ -152,7 +152,7 @@ function PartsTab({
             <label>
               Enhet
               <input
-                className="user-role-select"
+                className="panel-select"
                 value={draft.unit}
                 maxLength={10}
                 list="new-part-units"
@@ -182,7 +182,7 @@ function PartsTab({
             <label>
               Spårning
               <select
-                className="user-role-select"
+                className="panel-select"
                 value={draft.tracking}
                 onChange={(event) => {
                   const tracking = event.target.value as Tracking;
@@ -217,7 +217,7 @@ function PartsTab({
               <label>
                 Startsaldo ({unitInfo.unit})
                 <input
-                  className="user-role-select"
+                  className="panel-select"
                   inputMode="decimal"
                   value={initialStock}
                   onChange={(event) => setInitialStock(event.target.value)}
@@ -228,7 +228,7 @@ function PartsTab({
             <label>
               Försäljningspris (kr, exkl. moms)
               <input
-                className="user-role-select"
+                className="panel-select"
                 inputMode="decimal"
                 value={draft.unitPrice}
                 onChange={(event) => setDraft({ ...draft, unitPrice: event.target.value })}
@@ -238,7 +238,7 @@ function PartsTab({
             <label>
               Inköpspris (valfritt)
               <input
-                className="user-role-select"
+                className="panel-select"
                 inputMode="decimal"
                 value={draft.purchasePrice}
                 onChange={(event) => setDraft({ ...draft, purchasePrice: event.target.value })}
@@ -248,7 +248,7 @@ function PartsTab({
             <label>
               Miniminivå (valfri)
               <input
-                className="user-role-select"
+                className="panel-select"
                 inputMode="decimal"
                 value={draft.minLevel}
                 onChange={(event) => setDraft({ ...draft, minLevel: event.target.value })}
@@ -268,7 +268,7 @@ function PartsTab({
           {success && <div className="workshop-success workshop-form-message">{success}</div>}
 
           <button
-            className="user-primary-button"
+            className="panel-primary-button"
             type="submit"
             disabled={saving || !request}
           >
@@ -277,12 +277,12 @@ function PartsTab({
         </form>
       )}
 
-      <div className="users-list-section">
+      <div className="list-section">
         <div className="workshop-list-heading">
           <h2>Artiklar och lagersaldo</h2>
           <input
             type="search"
-            className="user-role-select workshop-search"
+            className="panel-select workshop-search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Sök artikelnummer, alias eller namn"
@@ -335,7 +335,7 @@ function PartsTab({
                   {formatDateTime(match.retiredAt)}. Nuvarande nummer:{" "}
                   <strong>{match.part.article_number}</strong> {match.part.name}
                 </span>
-                <span className="user-row-actions">
+                <span className="row-actions">
                   <button
                     type="button"
                     onClick={() => setOpen({ partId: match.part.id, kind: "numbers" })}
@@ -358,8 +358,8 @@ function PartsTab({
         ) : matches.length === 0 ? (
           historical.length === 0 && <p>Ingen artikel matchar sökningen.</p>
         ) : (
-          <div className="users-table-wrap">
-            <table className="users-table">
+          <div className="data-table-wrap">
+            <table className="data-table">
               <thead>
                 <tr>
                   <th>Artikelnummer</th>
@@ -449,7 +449,7 @@ function PartsTab({
                       {formatMoney(part.unit_price)}/{part.unit}
                     </td>
                     <td>
-                      <div className="user-row-actions">
+                      <div className="row-actions">
                         <button
                           type="button"
                           onClick={() => toggle(part.id, "card")}

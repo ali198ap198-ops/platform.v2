@@ -143,13 +143,13 @@ function TransfersTab({ locations, parts, partsById, transfers, currentUser, can
   return (
     <>
       {canMove && (
-        <form className="user-create-card" onSubmit={handleSubmit}>
+        <form className="panel-card" onSubmit={handleSubmit}>
           <h2>Flytta material</h2>
           <p className="part-picker-hint">
             Flytta mellan lagret och en servicebil, mellan hyllor, eller tillbaka till lagret. Saldot ändras på
             båda platserna och flytten sparas med vem som gjorde den.
           </p>
-          <div className="user-form-grid">
+          <div className="panel-form-grid">
             <div className="workshop-field">
               <span>Artikel</span>
               <PartPicker
@@ -193,7 +193,7 @@ function TransfersTab({ locations, parts, partsById, transfers, currentUser, can
                 Antal{selectedPart ? ` (${selectedPart.unit})` : ""}
                 <input
                   ref={quantityRef}
-                  className="user-role-select workshop-quantity"
+                  className="panel-select workshop-quantity"
                   type="number"
                   min={0}
                   step={quantityStep(selectedPart)}
@@ -254,19 +254,19 @@ function TransfersTab({ locations, parts, partsById, transfers, currentUser, can
               {name(confirmation.fromId)} till {name(confirmation.toId)}.
             </div>
           )}
-          <button className="user-primary-button" type="submit" disabled={saving || !ready}>
+          <button className="panel-primary-button" type="submit" disabled={saving || !ready}>
             {saving ? "Flyttar..." : "Registrera flytt"}
           </button>
         </form>
       )}
 
-      <div className="users-list-section">
+      <div className="list-section">
         <h2>Senaste flyttar</h2>
         {transfers.length === 0 ? (
           <p>Inga flyttar har registrerats ännu.</p>
         ) : (
-          <div className="users-table-wrap">
-            <table className="users-table">
+          <div className="data-table-wrap">
+            <table className="data-table">
               <thead>
                 <tr>
                   <th>Tidpunkt</th>

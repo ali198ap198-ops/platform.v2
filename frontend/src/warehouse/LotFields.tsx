@@ -60,7 +60,7 @@ function LotFields({ part, mode, lots, locationId, draft, onChange, quantity, to
         <label>
           Serienummer (ett per rad)
           <textarea
-            className="user-role-select lot-serials"
+            className="panel-select lot-serials"
             rows={3}
             value={draft.serialText}
             onChange={(event) => set({ serialText: event.target.value })}
@@ -73,7 +73,7 @@ function LotFields({ part, mode, lots, locationId, draft, onChange, quantity, to
             Bäst före
             <input
               type="date"
-              className="user-role-select"
+              className="panel-select"
               value={draft.bestBefore}
               onChange={(event) => set({ bestBefore: event.target.value })}
               disabled={disabled}
@@ -94,7 +94,7 @@ function LotFields({ part, mode, lots, locationId, draft, onChange, quantity, to
         <label>
           Batchnummer
           <input
-            className="user-role-select"
+            className="panel-select"
             value={draft.number}
             list={listId}
             maxLength={100}
@@ -113,7 +113,7 @@ function LotFields({ part, mode, lots, locationId, draft, onChange, quantity, to
               Bäst före{part.tracks_best_before ? "" : " (valfritt)"}
               <input
                 type="date"
-                className="user-role-select"
+                className="panel-select"
                 value={draft.bestBefore}
                 onChange={(event) => set({ bestBefore: event.target.value })}
                 disabled={disabled}
@@ -156,7 +156,7 @@ function LotFields({ part, mode, lots, locationId, draft, onChange, quantity, to
         <label>
           Annat serienummer (valfritt, ett per rad)
           <textarea
-            className="user-role-select lot-serials"
+            className="panel-select lot-serials"
             rows={2}
             value={draft.serialText}
             onChange={(event) => set({ serialText: event.target.value })}
@@ -177,7 +177,7 @@ function LotFields({ part, mode, lots, locationId, draft, onChange, quantity, to
         <label>
           Batch
           <select
-            className="user-role-select"
+            className="panel-select"
             value={draft.choice}
             onChange={(event) => set({ choice: event.target.value })}
             disabled={disabled}
@@ -197,7 +197,7 @@ function LotFields({ part, mode, lots, locationId, draft, onChange, quantity, to
           <label>
             Batchnummer
             <input
-              className="user-role-select"
+              className="panel-select"
               value={draft.number}
               list={listId}
               maxLength={100}
@@ -231,7 +231,7 @@ function LotFields({ part, mode, lots, locationId, draft, onChange, quantity, to
       <label>
         {label}
         <select
-          className="user-role-select"
+          className="panel-select"
           value={draft.choice}
           onChange={(event) => set({ choice: event.target.value })}
           disabled={disabled}
@@ -249,7 +249,7 @@ function LotFields({ part, mode, lots, locationId, draft, onChange, quantity, to
         <label>
           {tracking === "serial" ? "Serienummer" : "Batchnummer"}
           <input
-            className="user-role-select"
+            className="panel-select"
             value={draft.number}
             list={listId}
             maxLength={100}
@@ -263,7 +263,7 @@ function LotFields({ part, mode, lots, locationId, draft, onChange, quantity, to
           Bäst före
           <input
             type="date"
-            className="user-role-select"
+            className="panel-select"
             value={draft.bestBefore}
             onChange={(event) => set({ bestBefore: event.target.value })}
             disabled={disabled}

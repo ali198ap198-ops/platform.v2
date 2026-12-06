@@ -24,7 +24,7 @@ function LocationSelect({ locations, value, onChange, part, emptyLabel, excludeI
   return (
     <select
       id={id}
-      className="user-role-select"
+      className="panel-select"
       value={value}
       onChange={(event) => onChange(event.target.value)}
       disabled={disabled}

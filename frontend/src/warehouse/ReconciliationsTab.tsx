@@ -220,14 +220,14 @@ function ReconciliationsTab({
   return (
     <>
       {canCount && (
-        <form className="user-create-card" onSubmit={handleSubmit}>
+        <form className="panel-card" onSubmit={handleSubmit}>
           <h2>Registrera lageravstämning</h2>
           <p className="part-picker-hint">
             Ange det antal som faktiskt finns på platsen, t.ex. en hylla eller en servicebil. Lagret
             ändras inte förrän avstämningen har godkänts.
           </p>
 
-          <div className="user-form-grid">
+          <div className="panel-form-grid">
             <div className="workshop-field">
               <span>Artikel</span>
               <PartPicker
@@ -270,7 +270,7 @@ function ReconciliationsTab({
               Faktiskt antal{selectedPart ? ` (${selectedPart.unit})` : ""}
               <input
                 ref={actualRef}
-                className="user-role-select"
+                className="panel-select"
                 type="number"
                 min={0}
                 step={quantityStep(selectedPart)}
@@ -284,7 +284,7 @@ function ReconciliationsTab({
             <label>
               Kommentar (valfri)
               <input
-                className="user-role-select"
+                className="panel-select"
                 value={notes}
                 onChange={(event) => setNotes(event.target.value)}
                 disabled={saving || !selectedPart}
@@ -317,7 +317,7 @@ function ReconciliationsTab({
           )}
 
           <button
-            className="user-primary-button"
+            className="panel-primary-button"
             type="submit"
             disabled={
               saving || !selectedPart || !actualValid || !locationId || Boolean(lotReq.problem) || serialTooMany
@@ -328,7 +328,7 @@ function ReconciliationsTab({
         </form>
       )}
 
-      {error && <div className="document-error">{error}</div>}
+      {error && <div className="notice error">{error}</div>}
       {success && <div className="workshop-success">{success}</div>}
 
       {SECTIONS.map((section) => {
@@ -341,7 +341,7 @@ function ReconciliationsTab({
         const fullWidth = mayReview ? 10 : 9;
 
         return (
-          <div className="users-list-section workshop-detail" key={section.status}>
+          <div className="list-section workshop-detail" key={section.status}>
             <h2>
               {section.title} ({items.length})
             </h2>
@@ -349,8 +349,8 @@ function ReconciliationsTab({
             {items.length === 0 ? (
               <p>{section.empty}</p>
             ) : (
-              <div className="users-table-wrap">
-                <table className="users-table reconciliation-table">
+              <div className="data-table-wrap">
+                <table className="data-table reconciliation-table">
                   <thead>
                     <tr>
                       <th>Registrerad</th>
@@ -428,10 +428,10 @@ function ReconciliationsTab({
                             )}
                             {!reviewed && mayReview && (
                               <td>
-                                <div className="user-row-actions reconciliation-actions">
+                                <div className="row-actions reconciliation-actions">
                                   <button
                                     type="button"
-                                    className="user-enable-button"
+                                    className="row-action-success"
                                     onClick={() => requestReview(item, "approved")}
                                     disabled={reviewBusy || !canApprove}
                                     title={own ? OWN_COUNT_HINT : canApprove ? undefined : STALE_APPROVAL_HINT}
@@ -440,7 +440,7 @@ function ReconciliationsTab({
                                   </button>
                                   <button
                                     type="button"
-                                    className="user-disable-button"
+                                    className="row-action-danger"
                                     onClick={() => requestReview(item, "rejected")}
                                     disabled={reviewBusy}
                                   >
@@ -489,13 +489,13 @@ function ReconciliationsTab({
                                       placeName(item.location_id),
                                     )}
                                   </p>
-                                  <div className="user-row-actions">
+                                  <div className="row-actions">
                                     <button
                                       type="button"
                                       className={
                                         confirming.decision === "approved"
-                                          ? "user-enable-button"
-                                          : "user-disable-button"
+                                          ? "row-action-success"
+                                          : "row-action-danger"
                                       }
                                       onClick={() =>
                                         void handleReview(item, confirming.decision)
