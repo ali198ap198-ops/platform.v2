@@ -1,10 +1,10 @@
 import { Suspense, lazy, type ReactNode } from "react";
 import { Link, Navigate, Route, Routes, useNavigate, useParams } from "react-router";
 import { useApiClient } from "../api/query";
-import { WORKSHOP_ROLES, canManageDocuments, canManageUsers, canUseAiAssistant, worksInTheField } from "../shared/roles";
+import { WORKSHOP_ROLES, canManageDocuments, canManageUsers, canUseAiAssistant, hasOwnJobs, worksInTheField } from "../shared/roles";
 import type { AppUser } from "../shared/types";
 import Layout from "./Layout";
-import { PATHS, jobPath, mayOpenOfficeView, startPath, warehousePath, warehouseTab, type OfficeView } from "./navigation";
+import { PATHS, mayOpenOfficeView, myJobPath, startPath, warehousePath, warehouseTab, type OfficeView } from "./navigation";
 
 // Each area is loaded when it is first opened, so a phone downloads only
 // what its user's pages need.
@@ -41,7 +41,7 @@ function MyJobsRoute({ user }: { user: AppUser }) {
       apiRequest={request}
       currentUser={user}
       openJobId={jobId ?? null}
-      onOpenJob={(id) => navigate(id ? jobPath(user.role, id) : PATHS.myJobs)}
+      onOpenJob={(id) => navigate(id ? myJobPath(id) : PATHS.myJobs)}
     />
   );
 }
@@ -66,6 +66,7 @@ function AppRoutes({ user, onLogout }: Props) {
   const workshop = WORKSHOP_ROLES.includes(user.role);
   const field = workshop && worksInTheField(user.role);
   const office = workshop && !field;
+  const ownJobs = workshop && hasOwnJobs(user.role);
   const only = (allowed: boolean, page: ReactNode) =>
     allowed ? <Suspense fallback={<p className="muted">Hämtar...</p>}>{page}</Suspense> : <NotFound user={user} />;
 
@@ -74,7 +75,7 @@ function AppRoutes({ user, onLogout }: Props) {
       <Route element={<Layout user={user} onLogout={onLogout} />}>
         <Route index element={<Navigate to={startPath(user.role)} replace />} />
 
-        <Route path="jobb/:jobId?" element={only(field, <MyJobsRoute user={user} />)} />
+        <Route path="jobb/:jobId?" element={only(ownJobs, <MyJobsRoute user={user} />)} />
 
         <Route path="arbetsordrar" element={only(office, <OfficeRoute user={user} view="orders" />)} />
         <Route path="arbetsordrar/ny" element={only(office, <OfficeRoute user={user} view="new" />)} />

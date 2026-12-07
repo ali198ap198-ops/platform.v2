@@ -1,7 +1,7 @@
 // Where everything is: the app's addresses, the menu for each role and the
 // page a role starts on. Pure, so tests/navigation.test.ts can check it.
 
-import { WORKSHOP_ROLES, can, canManageDocuments, canManageUsers, canUseAiAssistant, worksInTheField, type UserRole } from "../shared/roles.ts";
+import { WORKSHOP_ROLES, can, canManageDocuments, canManageUsers, canUseAiAssistant, hasOwnJobs, worksInTheField, type UserRole } from "../shared/roles.ts";
 
 export const PATHS = {
   myJobs: "/jobb",
@@ -17,7 +17,7 @@ export const PATHS = {
   audit: "/andringslogg",
 } as const;
 
-export type NavKey = "jobs" | "warehouse" | "chat" | "documents" | "users" | "audit";
+export type NavKey = "jobs" | "myJobs" | "warehouse" | "chat" | "documents" | "users" | "audit";
 
 export type NavItem = {
   key: NavKey;
@@ -32,6 +32,11 @@ export function jobPath(role: UserRole, jobId: string): string {
   return `${worksInTheField(role) ? PATHS.myJobs : PATHS.workOrders}/${encodeURIComponent(jobId)}`;
 }
 
+/** The address of one job on "Mina jobb", for every role that has the page. */
+export function myJobPath(jobId: string): string {
+  return `${PATHS.myJobs}/${encodeURIComponent(jobId)}`;
+}
+
 /** The menu: only pages the role may use, since the others answer 403.
  * Workshop data is tenant data, so a platform administrator gets none of
  * it. */
@@ -42,8 +47,11 @@ export function navigationFor(role: UserRole): NavItem[] {
       worksInTheField(role)
         ? { key: "jobs", label: "Mina jobb", path: PATHS.myJobs }
         : { key: "jobs", label: "Arbetsordrar", path: PATHS.workOrders, also: [PATHS.registry, PATHS.prices, PATHS.pyramid] },
-      { key: "warehouse", label: "Lager", path: PATHS.warehouse },
     );
+    // An office role that also works on jobs (the administrator) has both
+    // lists, so one account can see and do everything.
+    if (!worksInTheField(role) && hasOwnJobs(role)) items.push({ key: "myJobs", label: "Mina jobb", path: PATHS.myJobs });
+    items.push({ key: "warehouse", label: "Lager", path: PATHS.warehouse });
   }
   // The demo build answers the workshop API in the browser; the AI and the
   // documentation need the real server.

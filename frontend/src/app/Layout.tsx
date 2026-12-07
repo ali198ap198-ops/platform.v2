@@ -12,6 +12,7 @@ const THEME_ICONS: Record<ThemeChoice, LucideIcon> = { auto: Monitor, light: Sun
 
 const ICONS: Record<NavKey, LucideIcon> = {
   jobs: ClipboardList,
+  myJobs: Wrench,
   warehouse: Package,
   chat: MessageSquare,
   documents: FileText,

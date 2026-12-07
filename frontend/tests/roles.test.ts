@@ -12,6 +12,7 @@ import {
   canManageDocuments,
   canManageUsers,
   canUseAiAssistant,
+  hasOwnJobs,
   roleLabel,
   type Permission,
   type UserRole,
@@ -73,6 +74,16 @@ describe("canChangeRole", () => {
         }
       }
     }
+  });
+});
+
+describe("hasOwnJobs", () => {
+  it("gives Mina jobb to every role that works on jobs, the administrator too", () => {
+    assert.equal(hasOwnJobs("technician"), true);
+    assert.equal(hasOwnJobs("warehouse"), true);
+    assert.equal(hasOwnJobs("customer_admin"), true);
+    assert.equal(hasOwnJobs("office"), false);
+    assert.equal(hasOwnJobs("viewer"), false);
   });
 });
 
