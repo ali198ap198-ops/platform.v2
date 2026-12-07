@@ -235,7 +235,7 @@ def test_production_needs_the_pdf_fonts(monkeypatch, tmp_path):
     for name, value in {
         "ENVIRONMENT": "production", "JWT_SECRET_KEY": "x" * 48,
         "DATABASE_URL": "postgresql+psycopg://faltkoll:pw@db/faltkoll", "COOKIE_SECURE": "true",
-        "CORS_ORIGINS": "https://app.faltkoll.se", "API_DOCS": "false", "PDF_FONT_DIR": str(tmp_path),
+        "CORS_ORIGINS": "https://app.havra.se", "API_DOCS": "false", "PDF_FONT_DIR": str(tmp_path),
     }.items():
         monkeypatch.setenv(name, value)
     with pytest.raises(ValidationError, match="PDF_FONT_DIR"):

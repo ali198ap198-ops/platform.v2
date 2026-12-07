@@ -2,8 +2,8 @@
 
 Fältkoll körs på en egen server med Docker Compose. Allt som skiljer en
 installation från en annan står i `.env`, så samma filer fungerar hos vilken
-svensk eller EU-baserad leverantör som helst. Domänen i exemplen,
-`app.faltkoll.se`, är en platsmarkör.
+svensk eller EU-baserad leverantör som helst. Domänen är `havra.se`,
+registrerad hos Strato, och appen ligger på `app.havra.se`.
 
 ## 1. Vad som körs
 
@@ -35,7 +35,11 @@ hamnar i mappen `BACKUP_PATH` på servern.
   från era egna adresser. Docker öppnar själv de portar som `web` publicerar;
   inga andra portar publiceras.
 - Domänens A-post (och AAAA-post om servern har IPv6) pekar på servern
-  **innan** första starten. Annars får Caddy inget certifikat.
+  **innan** första starten. Annars får Caddy inget certifikat. Hos Strato:
+  skapa subdomänen `app` under domänen `havra.se`, öppna dess
+  DNS-inställningar och ange serverns IP-adress som A-post (och
+  IPv6-adressen som AAAA-post). Kontrollera med `dig +short app.havra.se`
+  att adressen syns innan du startar.
 
 ## 3. Första installationen
 
@@ -50,7 +54,7 @@ Fyll i `.env`. Minst:
 
 | Inställning | Värde |
 |---|---|
-| `SITE_DOMAIN` | Domänen, till exempel `app.faltkoll.se` |
+| `SITE_DOMAIN` | Appens adress, `app.havra.se` |
 | `ACME_EMAIL` | E-post för meddelanden om certifikatet |
 | `POSTGRES_PASSWORD` | `openssl rand -hex 32` |
 | `JWT_SECRET_KEY` | `openssl rand -base64 48` |
