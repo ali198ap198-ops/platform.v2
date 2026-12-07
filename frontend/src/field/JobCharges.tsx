@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { userLabel, type UserDirectory } from "../shared/utils";
 import type { WorkshopUser } from "../shared/types";
 import {
@@ -33,6 +33,8 @@ function JobCharges({ charges, pendingIds, mayAdd, mayRemoveAny, busy, currentUs
   const [kind, setKind] = useState<ChargeKind>("travel_time");
   const [quantity, setQuantity] = useState("");
   const [note, setNote] = useState("");
+  // The form is folded away until it is needed: most jobs have no travel.
+  const [open, setOpen] = useState(false);
   const parsed = parseChargeQuantity(kind, quantity);
   const problem = quantity.trim() && "problem" in parsed ? parsed.problem : "";
 
@@ -42,6 +44,7 @@ function JobCharges({ charges, pendingIds, mayAdd, mayRemoveAny, busy, currentUs
     if (await onAdd(kind, parsed.quantity, note.trim() || null)) {
       setQuantity("");
       setNote("");
+      setOpen(false);
     }
   }
 
@@ -82,7 +85,12 @@ function JobCharges({ charges, pendingIds, mayAdd, mayRemoveAny, busy, currentUs
           ))}
         </ul>
       )}
-      {mayAdd && (
+      {mayAdd && !open && (
+        <button type="button" className="button secondary" onClick={() => setOpen(true)}>
+          <Plus size={18} aria-hidden="true" /> Lägg till restid eller resa
+        </button>
+      )}
+      {mayAdd && open && (
         <form className="charge-form" onSubmit={(event) => void submit(event)}>
           <div className="segmented" role="radiogroup" aria-label="Typ">
             {CHARGE_KINDS.map((option) => (
@@ -115,9 +123,14 @@ function JobCharges({ charges, pendingIds, mayAdd, mayRemoveAny, busy, currentUs
             </label>
           </div>
           {problem && <p className="job-note warn">{problem}</p>}
-          <button type="submit" className="button secondary" disabled={busy || !("quantity" in parsed)}>
-            Lägg till {CHARGE_LABELS[kind].toLowerCase()}
-          </button>
+          <div className="job-row">
+            <button type="submit" className="button secondary" disabled={busy || !("quantity" in parsed)}>
+              Lägg till {CHARGE_LABELS[kind].toLowerCase()}
+            </button>
+            <button type="button" className="button ghost" onClick={() => setOpen(false)}>
+              Avbryt
+            </button>
+          </div>
         </form>
       )}
     </section>

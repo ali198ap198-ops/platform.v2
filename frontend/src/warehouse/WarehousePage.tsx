@@ -157,6 +157,7 @@ type WarehousePageProps = {
 };
 
 function WarehousePage({ apiRequest, currentUser, tab, onTab: setTab }: WarehousePageProps) {
+  const [showMore, setShowMore] = useState(false);
   // Mirrors backend permissions; the backend remains the authority.
   const canPlanJobs = can(currentUser.role, "manage_work_orders");
   const canManageParts = can(currentUser.role, "manage_parts");
@@ -498,37 +499,42 @@ function WarehousePage({ apiRequest, currentUser, tab, onTab: setTab }: Warehous
     (item) => item.status === "pending"
   ).length;
 
-  const tabs: { id: Tab; label: string; icon: typeof Wrench }[] = [
+  // Four tabs cover the everyday work; the rest sit under "Mer" so that the
+  // page does not open with nine choices.
+  const tabs: { id: Tab; label: string; icon: typeof Wrench; more?: boolean }[] = [
     { id: "overview", label: "Översikt", icon: LayoutDashboard },
-    { id: "withdrawals", label: "Materialuttag", icon: Wrench },
-    { id: "work-orders", label: "Arbetsordrar", icon: ClipboardList },
     { id: "parts", label: "Artiklar", icon: Package },
-    { id: "receipts", label: "Inleverans", icon: PackagePlus },
-    { id: "transfers", label: "Flytt", icon: ArrowLeftRight },
-    { id: "locations", label: "Platser", icon: MapPin },
+    { id: "receipts", label: "Ta emot varor", icon: PackagePlus },
     {
       id: "stock-counts",
       label: openCounts > 0 ? `Inventering (${openCounts})` : "Inventering",
       icon: ListChecks,
     },
+    { id: "withdrawals", label: "Uttag till jobb", icon: Wrench, more: true },
+    { id: "transfers", label: "Flytta varor", icon: ArrowLeftRight, more: true },
+    { id: "work-orders", label: "Arbetsordrar", icon: ClipboardList, more: true },
+    { id: "locations", label: "Platser", icon: MapPin, more: true },
     {
       id: "reconciliations",
       label: pendingCount > 0 ? `Avstämning (${pendingCount})` : "Avstämning",
       icon: ClipboardCheck,
+      more: true,
     },
   ];
+  const activeIsMore = tabs.some((item) => item.more && item.id === tab);
+  const visibleTabs = tabs.filter((item) => !item.more || showMore || activeIsMore);
 
   return (
     <div className="page workshop-page">
       <div className="page-heading">
         <div>
-          <h1>Verkstad</h1>
+          <h1>Lager</h1>
           <p>
             {managesStock
-              ? "Hantera artiklar, platser, materialuttag, inleveranser, flyttar, inventeringar och avstämningar."
+              ? "Varor, saldo och inventering. Det som behöver göras står på översikten."
               : canWithdraw
-                ? "Registrera materialuttag, fyll på bilen och se lagersaldo per plats."
-                : "Se arbetsordrar, lagersaldo per plats, uttag, inleveranser, inventeringar och avstämningar."}
+                ? "Ta material till ett jobb, fyll på bilen och se saldot."
+                : "Se varor, saldo och inventeringar."}
           </p>
         </div>
 
@@ -542,7 +548,7 @@ function WarehousePage({ apiRequest, currentUser, tab, onTab: setTab }: Warehous
       </div>
 
       <div className="workshop-tabs" role="tablist">
-        {tabs.map((item) => {
+        {visibleTabs.map((item) => {
           const Icon = item.icon;
           return (
             <button
@@ -558,6 +564,16 @@ function WarehousePage({ apiRequest, currentUser, tab, onTab: setTab }: Warehous
             </button>
           );
         })}
+        {!activeIsMore && (
+          <button
+            type="button"
+            className="workshop-tab more"
+            aria-expanded={showMore}
+            onClick={() => setShowMore((value) => !value)}
+          >
+            <span>{showMore ? "Färre" : "Mer"}</span>
+          </button>
+        )}
       </div>
 
       {loadError && <div className="notice error">{loadError}</div>}

@@ -25,6 +25,7 @@ test('teknikern gör jobbet i telefonen och skickar det till fakturering', async
   await expect(page.locator('section.job-card', { hasText: 'Bromsbelägg sats fram' }).first()).toBeVisible()
 
   const travel = page.locator('section.job-card', { has: page.getByRole('heading', { name: 'Restid och resor' }) })
+  await travel.getByRole('button', { name: 'Lägg till restid eller resa' }).click()
   await travel.getByLabel('Antal (h)').fill('0,5')
   await travel.getByLabel('Notering (valfri)').fill('Enköping t/r')
   await travel.getByRole('button', { name: 'Lägg till restid' }).click()

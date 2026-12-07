@@ -27,7 +27,7 @@ const labels = (role: UserRole) => navigationFor(role).map((item) => item.label)
 describe("navigationFor", () => {
   it("gives each role only the pages it may use", () => {
     assert.deepEqual(labels("technician"), ["Mina jobb", "Lager", "AI-assistent"]);
-    assert.deepEqual(labels("warehouse"), ["Mina jobb", "Lager", "AI-assistent"]);
+    assert.deepEqual(labels("warehouse"), ["Lager", "Mina jobb", "AI-assistent"]);
     assert.deepEqual(labels("office"), ["Arbetsordrar", "Lager", "AI-assistent"]);
     assert.deepEqual(labels("viewer"), ["Arbetsordrar", "Lager"]);
     // The administrator has everything: the office's list and "Mina jobb".
@@ -38,7 +38,7 @@ describe("navigationFor", () => {
 
   it("starts every workshop role on its work orders and a platform administrator on the AI", () => {
     for (const role of ALL_ROLES) {
-      const expected = role === "platform_admin" ? PATHS.chat : ["technician", "warehouse"].includes(role) ? PATHS.myJobs : PATHS.workOrders;
+      const expected = role === "platform_admin" ? PATHS.chat : role === "technician" ? PATHS.myJobs : role === "warehouse" ? PATHS.warehouse : PATHS.workOrders;
       assert.equal(startPath(role), expected, role);
     }
   });

@@ -82,7 +82,7 @@ Företaget heter **Demoverkstad**. Alla loggar in med `Demo1234!`.
 | `patrik@demo.se` | Tekniker, Servicebil Patrik | Mina jobb |
 | `sara@demo.se` | Tekniker, Servicebil Sara | Mina jobb |
 | `kontor@demo.se` | Kontor | Arbetsordrar |
-| `lager@demo.se` | Lager | Mina jobb (lagret tar också uttag till order); Lager i menyn |
+| `lager@demo.se` | Lager | Lager (Mina jobb finns i menyn, lagret tar också uttag till order) |
 | `admin@demo.se` | Administratör: ser och får göra allt, även teknikerns Mina jobb | Arbetsordrar |
 
 Det finns:
@@ -130,9 +130,10 @@ Den korta demon, till exempel för en verkstad som använder Pyramid.
 2. Tryck **Påbörja**. Klockan går.
 3. **Artikel:** skanna eller skriv `7350012440152` i sökfältet och tryck
    Enter. Bromsbelägg sats fram läggs på ordern och dras från Patriks bil.
-4. **Restid:** under "Restid och resor" skriv 0,5 h och "Enköping t/r",
-   tryck "Lägg till restid".
-5. **Foto:** under Foton, välj Skada och ta ett foto. Det syns på ordern
+4. **Restid:** under "Restid och resor" tryck "Lägg till restid eller resa",
+   skriv 0,5 h och "Enköping t/r", och tryck "Lägg till restid".
+5. **Foto:** under Foton, tryck "Ta foto" (typen är Skada; tryck på
+   "Typ" för att byta eller skriva en bildtext). Det syns på ordern
    och på maskinkortet.
 6. **Text:** skriv eller diktera vad som är gjort under "Utfört arbete".
    Texten sparas av sig själv.
@@ -192,13 +193,15 @@ Utloggning med väntande ändringar frågar först ("Logga ut ändå").
 
 Som `lager@demo.se` (Lager):
 
-- **Översikt:** under miniminivå, flaggade platser, utgångna och snart
-  utgångna batcher, och lagervärdet som CSV eller Excel.
+- **Översikt:** bara det som behöver göras: under miniminivå, flaggade
+  platser, inventeringar att godkänna, utgångna och snart utgångna
+  batcher, och lagervärdet som CSV eller Excel. Flikarna är Översikt,
+  Artiklar, Ta emot varor och Inventering; resten finns under "Mer".
 - **Artiklar:** artikelkortet med streckkoder, priser, saldo per plats och
   batch, och lagerhistoriken rad för rad.
-- **Inleverans:** registrera inkommande gods till en hylla eller direkt till
+- **Ta emot varor:** registrera inkommande gods till en hylla eller direkt till
   en arbetsorder, med batch och bäst före där artikeln kräver det.
-- **Flytt:** fyll på en servicebil från en hylla. Batcher tas i ordningen
+- **Flytta varor** (under Mer): fyll på en servicebil från en hylla. Batcher tas i ordningen
   först utgående och hoppar över utgångna.
 - **Inventering:**
   1. Starta en "Hel inventering" av Zon A (gärna blind, så att den som

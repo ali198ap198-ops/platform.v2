@@ -159,6 +159,13 @@ function JobPhotos({ apiRequest, photos, pending = [], mayAdd, mayRemoveAny, bus
       )}
       {mayAdd && (
         <div className="photo-form">
+          {/* Most photos need no more than a tap; the kind and a caption are
+              there for those who want them. */}
+          <details className="fold">
+            <summary>
+              Typ: {PHOTO_KIND_LABELS[kind]}
+              {caption.trim() ? ` · ${caption.trim()}` : " · lägg till bildtext"}
+            </summary>
           <div className="segmented" role="radiogroup" aria-label="Vad bilden visar">
             {PHOTO_KINDS.map((option) => (
               <label key={option} className={kind === option ? "selected" : ""}>
@@ -177,6 +184,7 @@ function JobPhotos({ apiRequest, photos, pending = [], mayAdd, mayRemoveAny, bus
             <span>Bildtext (valfri)</span>
             <input value={caption} maxLength={500} onChange={(event) => setCaption(event.target.value)} />
           </label>
+          </details>
           <label className={`button primary photo-take ${busy ? "disabled" : ""}`}>
             <Camera size={20} /> Ta foto
             <input
@@ -195,7 +203,7 @@ function JobPhotos({ apiRequest, photos, pending = [], mayAdd, mayRemoveAny, bus
               }}
             />
           </label>
-          <p className="job-note">Bilderna sparas utan platsuppgifter och syns även på maskinkortet.</p>
+          <p className="job-note">Bilden syns även på maskinkortet.</p>
         </div>
       )}
     </section>

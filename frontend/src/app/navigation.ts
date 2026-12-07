@@ -51,7 +51,9 @@ export function navigationFor(role: UserRole): NavItem[] {
     // An office role that also works on jobs (the administrator) has both
     // lists, so one account can see and do everything.
     if (!worksInTheField(role) && hasOwnJobs(role)) items.push({ key: "myJobs", label: "Mina jobb", path: PATHS.myJobs });
-    items.push({ key: "warehouse", label: "Lager", path: PATHS.warehouse });
+    // The warehouse starts in the warehouse; its job list comes second.
+    if (role === "warehouse") items.unshift({ key: "warehouse", label: "Lager", path: PATHS.warehouse });
+    else items.push({ key: "warehouse", label: "Lager", path: PATHS.warehouse });
   }
   if (canUseAiAssistant(role)) items.push({ key: "chat", label: "AI-assistent", path: PATHS.chat });
   if (canManageDocuments(role)) items.push({ key: "documents", label: "Dokumentation", path: PATHS.documents });
