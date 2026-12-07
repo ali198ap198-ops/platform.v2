@@ -9,6 +9,7 @@ import { PATHS, mayOpenOfficeView, myJobPath, startPath, warehousePath, warehous
 // Each area is loaded when it is first opened, so a phone downloads only
 // what its user's pages need.
 const AuditLogPage = lazy(() => import("../admin/AuditLogPage"));
+const FeedbackPage = lazy(() => import("../admin/FeedbackPage"));
 const UsersPage = lazy(() => import("../admin/UsersPage"));
 const ChatPage = lazy(() => import("../ai/ChatPage"));
 const KnowledgePage = lazy(() => import("../ai/KnowledgePage"));
@@ -90,6 +91,7 @@ function AppRoutes({ user, onLogout }: Props) {
         <Route path="dokumentation" element={only(canManageDocuments(user.role), <KnowledgePage />)} />
         <Route path="anvandare" element={only(canManageUsers(user.role), <UsersPage currentUser={user} />)} />
         <Route path="andringslogg" element={only(canManageUsers(user.role), <AuditLogPage />)} />
+        <Route path="feedback" element={only(canManageUsers(user.role), <FeedbackPage role={user.role} />)} />
 
         <Route path="*" element={<NotFound user={user} />} />
       </Route>

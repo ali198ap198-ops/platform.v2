@@ -66,6 +66,7 @@ downgrade som är provad i CI; vad en downgrade raderar står i
 | `f2b8d4c6a1e3` | Priser, kundvillkor, arkivering, låsta underlag |
 | `a6d1f3b8c2e9` | Pyramid: kundnummer, inställningar, körningar |
 | `c7e2a9f4b1d8` | Offline: idempotensnycklar, textversioner |
+| `d3f8b1a6e4c2` | Feedback till utvecklaren |
 
 ## Beslut som Ali har tagit
 

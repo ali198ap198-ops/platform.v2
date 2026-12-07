@@ -508,3 +508,130 @@
   margin: 2px 0 0;
   color: var(--color-text-muted);
 }
+
+.help-feedback {
+  margin: 0;
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+/* Feedback: the dialog (src/feedback/FeedbackDialog.tsx) and the
+   administrators' list (src/admin/FeedbackPage.tsx). */
+.nav-badge {
+  margin-left: auto;
+  min-width: 22px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  text-align: center;
+}
+
+.feedback-intro,
+.feedback-context {
+  margin: 0;
+}
+
+.feedback-context {
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.feedback-panel textarea {
+  width: 100%;
+  resize: vertical;
+}
+
+.feedback-image {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.feedback-preview,
+.feedback-thumb {
+  display: block;
+  max-width: 160px;
+  max-height: 120px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  object-fit: contain;
+  background: var(--color-surface-sunken);
+}
+
+.feedback-thumb {
+  width: 160px;
+  height: 120px;
+}
+
+.feedback-thumb-button {
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: zoom-in;
+  align-self: flex-start;
+}
+
+.feedback-mine ul,
+.feedback-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.feedback-list {
+  margin-top: var(--space-4);
+}
+
+.feedback-mine li p,
+.feedback-message {
+  margin: var(--space-1) 0 0;
+  white-space: pre-wrap;
+}
+
+.feedback-mine-head,
+.feedback-item-head,
+.feedback-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.feedback-note {
+  color: var(--color-accent-soft-text);
+}
+
+.feedback-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.feedback-message {
+  font-size: var(--text-md);
+}
+
+.feedback-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+  background: var(--color-overlay);
+  cursor: zoom-out;
+}
+
+.feedback-viewer img {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: var(--radius-sm);
+}

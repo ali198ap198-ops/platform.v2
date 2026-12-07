@@ -6,11 +6,12 @@ import { GLOSSARY, helpFor } from "./help";
 type Props = {
   role: UserRole;
   onClose: () => void;
+  onFeedback: () => void;
 };
 
 // "Så funkar det": the steps of the role's everyday work and the words of
 // the trade. Opened from the ? in the top bar or the welcome card.
-function HelpPanel({ role, onClose }: Props) {
+function HelpPanel({ role, onClose, onFeedback }: Props) {
   const guide = helpFor(role);
   const closeRef = useRef<HTMLButtonElement>(null);
 
@@ -55,6 +56,12 @@ function HelpPanel({ role, onClose }: Props) {
         <button type="button" className="button primary" onClick={onClose}>
           Jag förstår
         </button>
+        <p className="help-feedback">
+          Något som inte funkar, eller en idé?{" "}
+          <button type="button" className="link-button" onClick={onFeedback}>
+            Skicka feedback
+          </button>
+        </p>
       </div>
     </div>
   );

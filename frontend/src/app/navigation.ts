@@ -15,9 +15,10 @@ export const PATHS = {
   documents: "/dokumentation",
   users: "/anvandare",
   audit: "/andringslogg",
+  feedback: "/feedback",
 } as const;
 
-export type NavKey = "jobs" | "myJobs" | "warehouse" | "chat" | "documents" | "users" | "audit";
+export type NavKey = "jobs" | "myJobs" | "warehouse" | "chat" | "documents" | "users" | "audit" | "feedback";
 
 export type NavItem = {
   key: NavKey;
@@ -58,7 +59,12 @@ export function navigationFor(role: UserRole): NavItem[] {
   if (canUseAiAssistant(role)) items.push({ key: "chat", label: "AI-assistent", path: PATHS.chat });
   if (canManageDocuments(role)) items.push({ key: "documents", label: "Dokumentation", path: PATHS.documents });
   if (canManageUsers(role)) {
-    items.push({ key: "users", label: "Användare", path: PATHS.users }, { key: "audit", label: "Ändringslogg", path: PATHS.audit });
+    items.push(
+      { key: "users", label: "Användare", path: PATHS.users },
+      { key: "audit", label: "Ändringslogg", path: PATHS.audit },
+      // What users sent with "Skicka feedback".
+      { key: "feedback", label: "Feedback", path: PATHS.feedback },
+    );
   }
   return items;
 }

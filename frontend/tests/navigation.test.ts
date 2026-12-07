@@ -31,9 +31,9 @@ describe("navigationFor", () => {
     assert.deepEqual(labels("office"), ["Arbetsordrar", "Lager", "AI-assistent"]);
     assert.deepEqual(labels("viewer"), ["Arbetsordrar", "Lager"]);
     // The administrator has everything: the office's list and "Mina jobb".
-    assert.deepEqual(labels("customer_admin"), ["Arbetsordrar", "Mina jobb", "Lager", "AI-assistent", "Dokumentation", "Användare", "Ändringslogg"]);
+    assert.deepEqual(labels("customer_admin"), ["Arbetsordrar", "Mina jobb", "Lager", "AI-assistent", "Dokumentation", "Användare", "Ändringslogg", "Feedback"]);
     // No workshop data for a platform administrator.
-    assert.deepEqual(labels("platform_admin"), ["AI-assistent", "Dokumentation", "Användare", "Ändringslogg"]);
+    assert.deepEqual(labels("platform_admin"), ["AI-assistent", "Dokumentation", "Användare", "Ändringslogg", "Feedback"]);
   });
 
   it("starts every workshop role on its work orders and a platform administrator on the AI", () => {

@@ -1,13 +1,15 @@
 import { useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
-import { CircleHelp, ClipboardList, Ellipsis, FileText, History, LogOut, Menu, MessageSquare, Monitor, Moon, Package, Sun, Users, Wrench, type LucideIcon } from "lucide-react";
+import { CircleHelp, ClipboardList, Ellipsis, FileText, History, Inbox, LogOut, Menu, MessageSquare, MessageSquarePlus, Monitor, Moon, Package, Sun, Users, Wrench, type LucideIcon } from "lucide-react";
 import { THEME_LABELS, applyTheme, nextTheme, readTheme, type ThemeChoice } from "../design/theme";
 import { useOffline } from "../offline/OfflineContext";
 import SyncStatus from "../offline/SyncStatus";
 import UpdateBanner from "./UpdateBanner";
 import HelpPanel from "./HelpPanel";
+import FeedbackDialog from "../feedback/FeedbackDialog";
+import { useApiQuery } from "../api/query";
 import { helpSeen, markHelpSeen } from "./help";
-import { roleLabel, type UserRole } from "../shared/roles";
+import { canManageUsers, roleLabel, type UserRole } from "../shared/roles";
 import { activeItem, bottomNavigation, navigationFor, type NavItem, type NavKey } from "./navigation";
 import { personName } from "../shared/utils";
 
@@ -21,6 +23,7 @@ const ICONS: Record<NavKey, LucideIcon> = {
   documents: FileText,
   users: Users,
   audit: History,
+  feedback: Inbox,
 };
 
 // Same breakpoint as the narrow-screen rules in app.css. On such screens the
@@ -49,6 +52,9 @@ type Props = {
 function Layout({ user, onLogout }: Props) {
   const [sidebarOpen, setSidebarOpen] = useState(() => !isNarrowScreen());
   const [helpOpen, setHelpOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  // Administrators see in the menu how much feedback waits.
+  const waitingFeedback = useApiQuery<{ new: number }>(canManageUsers(user.role) ? "/feedback/count" : null).data?.new ?? 0;
   // A welcome card until the user has opened the help or put the card away.
   const [welcome, setWelcome] = useState(() => !helpSeen(browserStorage(), user.email));
   const putAwayWelcome = () => {
@@ -80,6 +86,11 @@ function Layout({ user, onLogout }: Props) {
       >
         <Icon size={iconSize} aria-hidden="true" />
         <span>{item.label}</span>
+        {item.key === "feedback" && waitingFeedback > 0 && (
+          <span className="nav-badge" aria-label={`${waitingFeedback} nya`}>
+            {waitingFeedback}
+          </span>
+        )}
       </NavLink>
     );
   };
@@ -99,6 +110,17 @@ function Layout({ user, onLogout }: Props) {
           )}
         </nav>
         <div className="sidebar-bottom">
+          <button
+            type="button"
+            className="nav-item"
+            onClick={() => {
+              if (isNarrowScreen()) setSidebarOpen(false);
+              setFeedbackOpen(true);
+            }}
+          >
+            <MessageSquarePlus size={20} aria-hidden="true" />
+            <span>Skicka feedback</span>
+          </button>
           {confirmLogout && (
             <div className="logout-warning" role="alert">
               <p>
@@ -209,7 +231,17 @@ function Layout({ user, onLogout }: Props) {
         </section>
       </main>
 
-      {helpOpen && <HelpPanel role={user.role} onClose={() => setHelpOpen(false)} />}
+      {helpOpen && (
+        <HelpPanel
+          role={user.role}
+          onClose={() => setHelpOpen(false)}
+          onFeedback={() => {
+            setHelpOpen(false);
+            setFeedbackOpen(true);
+          }}
+        />
+      )}
+      {feedbackOpen && <FeedbackDialog role={user.role} onClose={() => setFeedbackOpen(false)} />}
 
       {/* Phones: the pages as tabs at the bottom, within thumb's reach. */}
       <nav className="bottom-nav" aria-label="Sidor">
