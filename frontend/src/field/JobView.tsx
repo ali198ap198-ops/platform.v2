@@ -12,7 +12,7 @@ import type { Gs1 } from "../shared/gs1";
 import LotPrompt, { type LotQuestion } from "./LotPrompt";
 import { KIND_LABELS, balanceAt, locationForTaking, locationLabel, vehicleOf } from "../shared/locations";
 import { can } from "../shared/roles";
-import { buildUserDirectory, EMPTY_USER_DIRECTORY, formatDateTime, userLabel, type UserDirectory } from "../shared/utils";
+import { buildUserDirectory, EMPTY_USER_DIRECTORY, formatDateTime, personName, userLabel, type UserDirectory } from "../shared/utils";
 import JobClock from "./JobClock";
 import JobCharges from "./JobCharges";
 import JobPhotos from "./JobPhotos";
@@ -549,7 +549,7 @@ function JobView({
               <option value="">Ej tilldelad (ledigt jobb)</option>
               {technicians.map((person) => (
                 <option key={person.id} value={person.id}>
-                  {person.email}
+                  {personName(person.email)}
                 </option>
               ))}
             </select>

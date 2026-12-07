@@ -7,87 +7,113 @@
  *
  * Contrast: body text is at least 7:1 against its background (WCAG AAA),
  * muted text at least 4.5:1 (AA), and control borders at least 3:1, in
- * both themes, so the app can be read outdoors and in a dim workshop.
- * Touch targets are at least 48 px, 56 px for the main actions, so they
- * work with work gloves. */
+ * both themes, so the app can be read outdoors and in a dim workshop
+ * (tests/designTokens.test.ts).
+ * Sizes are compact on a computer and finger-sized on phones and touch
+ * screens: see the media rule after :root. */
 
 :root {
   color-scheme: light;
 
-  /* Surfaces */
-  --color-bg: #eef2f6;
+  /* Surfaces: a cool, icy background with clean white cards on it */
+  --color-bg: #f4f8fc;
   --color-surface: #ffffff;
-  --color-surface-muted: #f6f8fa;
-  --color-surface-sunken: #e2e8f0;
+  --color-surface-muted: #f8fbfe;
+  --color-surface-sunken: #eaf1f8;
 
-  /* Text */
-  --color-text: #0b1220;
-  --color-text-soft: #263244;
-  --color-text-muted: #475569;
+  /* Text: soft slate, and a muted blue-grey for secondary text */
+  --color-text: #1e293b;
+  --color-text-soft: #2c3e55;
+  --color-text-muted: #52657a;
 
-  /* Lines: dividers, and the borders of controls (inputs, buttons) */
-  --color-line: #d5dde7;
-  --color-border: #64748b;
+  /* Lines: thin light blue-grey dividers and card edges, and the borders of
+     controls (inputs, buttons), which need 3:1 to be seen */
+  --color-line: #dce6f0;
+  --color-border: #71879f;
 
-  /* The action colour */
-  --color-accent: #1d4ed8;
-  --color-accent-strong: #1e3a8a;
-  --color-accent-text: #1d4ed8;
-  --color-accent-soft: #e0eaff;
-  --color-accent-soft-text: #1e3a8a;
-  --color-accent-border: #93b4f5;
+  /* The action colour: a calm steel blue */
+  --color-accent: #2f6299;
+  --color-accent-strong: #244e7c;
+  --color-accent-text: #2f6299;
+  --color-accent-soft: #e3eefa;
+  --color-accent-soft-text: #1d3d63;
+  --color-accent-border: #a9c4e3;
   --color-on-accent: #ffffff;
 
-  /* States: text, a soft background, a border, and a solid colour */
+  /* States: clear text on light pastel backgrounds, a border, and a solid
+     colour for the few filled buttons */
   --color-success: #15803d;
   --color-success-text: #14532d;
-  --color-success-soft: #dcfce7;
-  --color-success-border: #4ade80;
+  --color-success-soft: #e6f6ec;
+  --color-success-border: #9fdcb4;
   --color-warning: #b45309;
   --color-warning-text: #78350f;
-  --color-warning-soft: #fef3c7;
-  --color-warning-border: #f59e0b;
+  --color-warning-soft: #fff6e0;
+  --color-warning-border: #f3cf86;
   --color-danger: #b91c1c;
   --color-danger-text: #7f1d1d;
-  --color-danger-soft: #fee2e2;
-  --color-danger-border: #f87171;
+  --color-danger-soft: #fdecec;
+  --color-danger-border: #f2b1b1;
 
-  /* The menu */
-  --color-nav-bg: #0f172a;
-  --color-nav-active: #1e3a8a;
-  --color-nav-text: #e2e8f0;
-  --color-nav-text-active: #ffffff;
+  /* The menu: white, like the cards */
+  --color-nav-bg: #ffffff;
+  --color-nav-active: #e3eefa;
+  --color-nav-text: #2c3e55;
+  --color-nav-text-active: #1d3d63;
 
-  --color-overlay: rgb(2 6 23 / 0.7);
+  --color-overlay: rgb(30 41 59 / 0.4);
   --color-focus: #c2410c;
-  --shadow-raised: 0 1px 2px rgb(15 23 42 / 0.08), 0 4px 12px rgb(15 23 42 / 0.06);
-  --shadow-overlay: 0 12px 32px rgb(2 6 23 / 0.35);
+  --shadow-raised: 0 1px 2px rgb(30 41 59 / 0.04), 0 4px 14px rgb(47 98 153 / 0.05);
+  --shadow-overlay: 0 16px 40px rgb(30 41 59 / 0.16);
 
-  /* Type */
+  /* Type. Compact on a computer, so more fits and the page is easy to take
+     in; larger on phones (below). */
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
-  --text-xs: 0.8125rem;
-  --text-sm: 0.9375rem;
-  --text-md: 1.0625rem;
-  --text-lg: 1.25rem;
-  --text-xl: 1.625rem;
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-md: 0.875rem;
+  --text-lg: 1.0625rem;
+  --text-xl: 1.375rem;
 
-  /* Size */
-  --tap: 48px;
-  --tap-large: 56px;
-  --tap-huge: 68px;
+  /* Size. Controls are compact for a mouse; phones get finger-sized ones. */
+  --tap: 36px;
+  --tap-large: 40px;
+  --tap-huge: 48px;
   --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
   --radius-pill: 999px;
   --space-1: 4px;
-  --space-2: 8px;
-  --space-3: 12px;
-  --space-4: 16px;
-  --space-5: 24px;
-  --space-6: 32px;
-  --content-width: 1100px;
+  --space-2: 6px;
+  --space-3: 10px;
+  --space-4: 14px;
+  --space-5: 20px;
+  --space-6: 28px;
+  --content-width: 1180px;
   --reading-width: 680px;
+}
+
+/* Phones and touch screens: the technician's view. Text at least 16 px
+   (which also keeps phones from zooming in on a field) and touch targets
+   of at least 48 px, 56 px for the main actions, so they work with work
+   gloves. */
+@media (max-width: 700px), (pointer: coarse) {
+  :root {
+    --text-xs: 0.8125rem;
+    --text-sm: 0.9375rem;
+    --text-md: 1rem;
+    --text-lg: 1.1875rem;
+    --text-xl: 1.5rem;
+    --tap: 48px;
+    --tap-large: 56px;
+    --tap-huge: 64px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-5: 22px;
+    --space-6: 30px;
+  }
 }
 
 /* Dark: chosen in the app, or the device's choice when none was made. */
@@ -102,12 +128,12 @@
   --color-text-muted: #aab7c8;
   --color-line: #2b3749;
   --color-border: #8b9ab0;
-  --color-accent: #2563eb;
-  --color-accent-strong: #93c5fd;
-  --color-accent-text: #93c5fd;
-  --color-accent-soft: #172554;
+  --color-accent: #3a6fa8;
+  --color-accent-strong: #9cc3ec;
+  --color-accent-text: #9cc3ec;
+  --color-accent-soft: #15283f;
   --color-accent-soft-text: #dbeafe;
-  --color-accent-border: #3b82f6;
+  --color-accent-border: #4f86c2;
   --color-on-accent: #ffffff;
   --color-success: #15803d;
   --color-success-text: #bbf7d0;
@@ -122,7 +148,7 @@
   --color-danger-soft: #450a0a;
   --color-danger-border: #f87171;
   --color-nav-bg: #020617;
-  --color-nav-active: #1e3a8a;
+  --color-nav-active: #15283f;
   --color-nav-text: #cbd5e1;
   --color-nav-text-active: #ffffff;
   --color-overlay: rgb(0 0 0 / 0.75);
@@ -143,12 +169,12 @@
     --color-text-muted: #aab7c8;
     --color-line: #2b3749;
     --color-border: #8b9ab0;
-    --color-accent: #2563eb;
-    --color-accent-strong: #93c5fd;
-    --color-accent-text: #93c5fd;
-    --color-accent-soft: #172554;
+    --color-accent: #3a6fa8;
+    --color-accent-strong: #9cc3ec;
+    --color-accent-text: #9cc3ec;
+    --color-accent-soft: #15283f;
     --color-accent-soft-text: #dbeafe;
-    --color-accent-border: #3b82f6;
+    --color-accent-border: #4f86c2;
     --color-on-accent: #ffffff;
     --color-success: #15803d;
     --color-success-text: #bbf7d0;
@@ -163,7 +189,7 @@
     --color-danger-soft: #450a0a;
     --color-danger-border: #f87171;
     --color-nav-bg: #020617;
-    --color-nav-active: #1e3a8a;
+    --color-nav-active: #15283f;
     --color-nav-text: #cbd5e1;
     --color-nav-text-active: #ffffff;
     --color-overlay: rgb(0 0 0 / 0.75);

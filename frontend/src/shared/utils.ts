@@ -16,7 +16,18 @@ export type UserDirectory = ReadonlyMap<string, string>;
 export const EMPTY_USER_DIRECTORY: UserDirectory = new Map();
 
 export function buildUserDirectory(users: { id: string; email: string }[]): UserDirectory {
-  return new Map(users.map((user) => [user.id, user.email]));
+  return new Map(users.map((user) => [user.id, personName(user.email)]));
+}
+
+// A person as people say it: "patrik@demo.se" is "Patrik" and
+// "anna.berg@firma.se" is "Anna Berg". Users have only an email, so the name
+// is the part before @. Anything that does not look like a name (digits)
+// stays the email.
+export function personName(email: string): string {
+  const local = email.split("@")[0] ?? "";
+  const words = local.split(/[._-]+/).filter(Boolean);
+  if (!words.length || !words.every((word) => /^\p{L}+$/u.test(word))) return email;
+  return words.map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()).join(" ");
 }
 
 // "Du" for the signed-in user, the email for known users, and

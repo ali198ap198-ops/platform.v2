@@ -6,6 +6,7 @@ import {
   buildUserDirectory,
   byUserLabel,
   creatorLabel,
+  personName,
   UNKNOWN_CREATOR_LABEL,
   userLabel,
 } from "../src/shared/utils.ts";
@@ -21,8 +22,8 @@ describe("userLabel", () => {
     assert.equal(userLabel("me", me, directory), "Du");
   });
 
-  it("shows the email of a user in the directory", () => {
-    assert.equal(userLabel("tech", me, directory), "demo-technician@example.com");
+  it("shows the name of a user in the directory", () => {
+    assert.equal(userLabel("tech", me, directory), "Demo Technician");
   });
 
   it("shows a user missing from the directory as unknown, never a raw id", () => {
@@ -50,8 +51,8 @@ describe("creatorLabel", () => {
     assert.equal(creatorLabel("me", me, directory), "Du");
   });
 
-  it("shows the email of a creator in the directory", () => {
-    assert.equal(creatorLabel("admin", me, directory), "admin@example.com");
+  it("shows the name of a creator in the directory", () => {
+    assert.equal(creatorLabel("admin", me, directory), "Admin");
   });
 
   it("shows a creator missing from the directory as unknown, never a raw id", () => {
@@ -62,9 +63,22 @@ describe("creatorLabel", () => {
 });
 
 describe("byUserLabel", () => {
-  it("reads after \"av\": dig, the email, or an unknown user", () => {
+  it("reads after \"av\": dig, the name, or an unknown user", () => {
     assert.equal(byUserLabel("me", me, directory), "dig");
-    assert.equal(byUserLabel("tech", me, directory), "demo-technician@example.com");
+    assert.equal(byUserLabel("tech", me, directory), "Demo Technician");
     assert.equal(byUserLabel("gone", me, directory), "okänd användare");
+  });
+});
+
+describe("personName", () => {
+  it("makes a name from the part before @", () => {
+    assert.equal(personName("patrik@demo.se"), "Patrik");
+    assert.equal(personName("anna.berg@firma.se"), "Anna Berg");
+    assert.equal(personName("ÅSA_ÖBERG@firma.se"), "Åsa Öberg");
+  });
+
+  it("keeps the email when the part before @ is not a name", () => {
+    assert.equal(personName("tekniker2@firma.se"), "tekniker2@firma.se");
+    assert.equal(personName("@firma.se"), "@firma.se");
   });
 });

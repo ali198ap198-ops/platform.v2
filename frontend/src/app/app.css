@@ -14,6 +14,7 @@
   padding: var(--space-5) var(--space-3);
   background: var(--color-nav-bg);
   color: var(--color-nav-text);
+  border-right: 1px solid var(--color-line);
   overflow: hidden auto;
   transition: width 0.2s;
   /* Stays in view on long pages, so "Logga ut" is always at the bottom. */
@@ -72,7 +73,7 @@
 }
 
 .nav-item.active {
-  box-shadow: inset 4px 0 0 var(--color-nav-text-active);
+  box-shadow: none;
 }
 
 .sidebar-bottom {
@@ -88,7 +89,7 @@
   position: sticky;
   top: 0;
   z-index: 10;
-  height: 64px;
+  height: calc(var(--tap) + 20px);
   display: flex;
   align-items: center;
   gap: var(--space-4);
@@ -287,7 +288,7 @@
 
 .login-error {
   padding: var(--space-3);
-  border: 1.5px solid var(--color-danger-border);
+  border: 1px solid var(--color-danger-border);
   border-radius: var(--radius-sm);
   background: var(--color-danger-soft);
   color: var(--color-danger-text);
@@ -305,7 +306,7 @@
   gap: var(--space-2);
   min-height: var(--tap);
   padding: 0 var(--space-3);
-  border: 1.5px solid var(--color-accent-border);
+  border: 1px solid var(--color-accent-border);
   border-radius: var(--radius-pill);
   background: var(--color-accent-soft);
   color: var(--color-accent-text);
