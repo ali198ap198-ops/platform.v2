@@ -9,6 +9,7 @@ from app.audit.models import AuditLogDB
 from app.conversations.models import ConversationDB, MessageDB
 from app.core.idempotency import IdempotencyRecordDB
 from app.database import Base
+from app.feedback.models import FeedbackDB
 from app.security.models import LoginAttemptDB, RefreshTokenDB, UserDB
 from app.services.knowledge.models import KnowledgeChunkDB, KnowledgeDocumentDB
 from app.tenants.db_models import TenantDB
@@ -55,6 +56,7 @@ MODELS = (
     StockTransferDB,
     StockMovementDB,
     IdempotencyRecordDB,
+    FeedbackDB,
 )
 
 metadata = Base.metadata

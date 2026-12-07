@@ -858,6 +858,26 @@ checks that exactly the roles with the permission get past the check.
 All workshop endpoints also deny platform administrators and users without
 a tenant (403).
 
+#### Feedback for the developer (`app/feedback/`, `frontend/src/feedback/`)
+
+Every signed-in user, every role, can send a problem, an idea or a
+question with "Skicka feedback" (bottom of the menu, and in the ? help
+panel), with an optional screenshot or photo. The app adds the page,
+role, version (`__APP_VERSION__`, set in `vite.config.ts`: commit and
+build day, or `VITE_APP_VERSION`) and screen size; the browser comes from
+the User-Agent header. At most 30 per user and hour (429).
+
+| Method | Path | Who |
+|---|---|---|
+| POST | `/feedback` (multipart) | everyone signed in |
+| GET | `/feedback/mine` | everyone: their own 20 latest, with status and note |
+| GET | `/feedback`, `/feedback/count` | `MANAGE_USERS`: a customer administrator their own tenant, a platform administrator every tenant (or `tenant_id`) |
+| PATCH | `/feedback/{id}` (status, note) | `MANAGE_USERS`, same scope |
+| GET | `/feedback/{id}/image` | the sender, and whoever may read it |
+
+Administrators get the page "Feedback" (`/feedback`) with a count of new
+ones in the menu. No e-mail is sent yet (no mail server).
+
 #### Roles
 
 The roles and their permissions are listed once, in `ROLE_PERMISSIONS` in
@@ -1176,7 +1196,7 @@ and is sent when there is one, once.
 ## 4. Database and migrations
 
 The schema is built by migrations only. The chain has a single head,
-`c7e2a9f4b1d8`:
+`d3f8b1a6e4c2`:
 
 ```text
 <base> -> 0f1501a3b94c  create tenants and users
@@ -1201,7 +1221,8 @@ The schema is built by migrations only. The chain has a single head,
        -> e5c3a9d7b1f4  add field service: work sessions, travel, photos, priority, planned date
        -> f2b8d4c6a1e3  add office billing: prices, customer terms, archiving, frozen invoice bases
        -> a6d1f3b8c2e9  add ERP integration: customer numbers, settings, runs
-       -> c7e2a9f4b1d8  add offline sync: idempotency keys, concurrent work texts (head)
+       -> c7e2a9f4b1d8  add offline sync: idempotency keys, concurrent work texts
+       -> d3f8b1a6e4c2  add feedback for the developer (head)
 ```
 
 - `0f1501a3b94c` creates `tenants` and `users`, which the removed
@@ -1330,6 +1351,13 @@ The schema is built by migrations only. The chain has a single head,
   **permanently deletes the recorded keys (a change sent again after the
   downgrade is made again), every kept text version and who wrote each
   work text when**; the texts themselves stay.
+- `d3f8b1a6e4c2` adds `feedback` (what users send with "Skicka
+  feedback": kind, text, page, role, app version, browser, screen size,
+  an optional WebP picture under `STORAGE_DIR/feedback/<tenant>/`, and
+  status new/done with who handled it and a note to the sender).
+  Existing tables are not changed. Its preflight aborts if the table
+  exists. Its downgrade **permanently deletes all feedback** (picture
+  files stay on disk).
 - After `alembic upgrade head`, `alembic check` reports no differences
   between the migrations and the models.
 
