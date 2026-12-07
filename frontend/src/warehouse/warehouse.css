@@ -182,6 +182,19 @@
   cursor: pointer;
 }
 
+.workshop-tab.more {
+  color: var(--color-accent-text);
+}
+
+.overview-calm {
+  margin: 0 0 var(--space-5);
+  padding: var(--space-5);
+  border-radius: var(--radius-lg);
+  background: var(--color-success-soft);
+  color: var(--color-success-text);
+  font-weight: 600;
+}
+
 .workshop-tab.active {
   border-color: var(--color-line);
   border-bottom-color: var(--color-surface-muted);

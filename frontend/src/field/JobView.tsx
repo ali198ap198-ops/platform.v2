@@ -128,6 +128,7 @@ function JobView({
   // Where material is taken from; "" leaves it to the backend (the van,
   // else the part's shelf).
   const [takeFrom, setTakeFrom] = useState("");
+  const [changingSource, setChangingSource] = useState(false);
   const [directory, setDirectory] = useState<UserDirectory>(EMPTY_USER_DIRECTORY);
   const recognition = useRef<SpeechRecognitionLike | null>(null);
   const saveTimer = useRef<number | undefined>(undefined);
@@ -602,19 +603,30 @@ function JobView({
         <h2>Artiklar</h2>
         {mayWork && (
           <>
-            <label className="job-field">
-              <span>Ta material från</span>
-              <select value={takeFrom} disabled={busy} onChange={(event) => setTakeFrom(event.target.value)}>
-                <option value="">{van ? `${van.name} (din bil)` : "Artikelns hylla i lagret"}</option>
-                {activeLocations
-                  .filter((location) => location.id !== van?.id && location.kind !== "warehouse" && location.kind !== "zone")
-                  .map((location) => (
-                    <option key={location.id} value={location.id}>
-                      {location.kind === "vehicle" ? location.name : locationLabel(location)}
-                    </option>
-                  ))}
-              </select>
-            </label>
+            {/* The van is right for nearly every part, so the choice is
+                folded away until someone wants another place. */}
+            {changingSource || takeFrom ? (
+              <label className="job-field">
+                <span>Ta material från</span>
+                <select value={takeFrom} disabled={busy} onChange={(event) => setTakeFrom(event.target.value)}>
+                  <option value="">{van ? `${van.name} (din bil)` : "Artikelns hylla i lagret"}</option>
+                  {activeLocations
+                    .filter((location) => location.id !== van?.id && location.kind !== "warehouse" && location.kind !== "zone")
+                    .map((location) => (
+                      <option key={location.id} value={location.id}>
+                        {location.kind === "vehicle" ? location.name : locationLabel(location)}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            ) : (
+              <p className="job-note">
+                Tas från {van ? `${van.name} (din bil)` : "artikelns hylla i lagret"} ·{" "}
+                <button type="button" className="link-button" onClick={() => setChangingSource(true)}>
+                  Byt
+                </button>
+              </p>
+            )}
             <PartAdder parts={parts} onPick={withdraw} busy={busy} where={takenFrom} />
             {lotQuestion && (
               <LotPrompt

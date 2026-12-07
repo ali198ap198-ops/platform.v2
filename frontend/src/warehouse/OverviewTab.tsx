@@ -91,8 +91,6 @@ function OverviewTab({
   const inReview = stockCounts.filter((count) => count.status === "review").length;
 
   const cards: { label: string; value: number; hint: string; target: OverviewTarget; warn?: boolean }[] = [
-    { label: "Öppna arbetsordrar", value: open.length, hint: "Visa arbetsordrar", target: "work-orders" },
-    { label: "Artiklar", value: parts.length, hint: "Visa artiklar och saldo", target: "parts" },
     {
       label: "Under miniminivå",
       value: lowStock.length,
@@ -122,11 +120,14 @@ function OverviewTab({
       warn: toCount.length > 0,
     },
   ];
+  // Only what needs doing: a card with nothing to do is noise.
+  const todo = cards.filter((card) => card.value > 0);
 
   return (
     <div className="workshop-overview">
+      {todo.length === 0 && <p className="overview-calm">Allt ser bra ut. Inget behöver göras i lagret just nu.</p>}
       <div className="overview-cards">
-        {cards.map((card) => (
+        {todo.map((card) => (
           <button
             key={card.label}
             type="button"
@@ -212,6 +213,7 @@ function OverviewTab({
           </section>
         )}
 
+        {lowStock.length > 0 && (
         <section className="overview-section">
           <div className="overview-section-heading">
             <h3>Under miniminivå eller slut</h3>
@@ -244,7 +246,9 @@ function OverviewTab({
             </p>
           )}
         </section>
+        )}
 
+        {pending.length > 0 && (
         <section className="overview-section">
           <div className="overview-section-heading">
             <h3>Väntande avstämningar</h3>
@@ -272,6 +276,7 @@ function OverviewTab({
             </ul>
           )}
         </section>
+        )}
 
         <section className="overview-section overview-section-wide">
           <div className="overview-section-heading">

@@ -39,11 +39,13 @@ test('teknikern arbetar utan täckning och allt kommer fram en gång', async ({ 
   await page.getByLabel('Sök artikel').press('Enter')
 
   const travel = page.locator('section.job-card', { has: page.getByRole('heading', { name: 'Restid och resor' }) })
+  await travel.getByRole('button', { name: 'Lägg till restid eller resa' }).click()
   await travel.getByLabel('Antal (h)').fill('0,75')
   await travel.getByLabel('Notering (valfri)').fill('Grillby t/r')
   await travel.getByRole('button', { name: 'Lägg till restid' }).click()
 
   const photos = page.locator('section.job-card', { has: page.getByRole('heading', { name: /Foton/ }) })
+  await photos.getByText('lägg till bildtext').click()
   await photos.getByLabel('Bildtext (valfri)').fill('Glödlampa bytt')
   await photos.locator('input[type=file]').setInputFiles(await photoFile(page))
   await expect(photos.locator('img')).toHaveCount(1)
@@ -85,6 +87,7 @@ test('ett svar som går förlorat på vägen ger ingen dubblett', async ({ brows
     await route.abort('connectionreset')
   })
   const travel = page.locator('section.job-card', { has: page.getByRole('heading', { name: 'Restid och resor' }) })
+  await travel.getByRole('button', { name: 'Lägg till restid eller resa' }).click()
   await travel.getByLabel('Antal (h)').fill('1')
   await travel.getByLabel('Notering (valfri)').fill('Grillby t/r')
   await travel.getByRole('button', { name: 'Lägg till restid' }).click()
