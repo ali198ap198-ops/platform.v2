@@ -6,7 +6,7 @@ import { ChevronRight, RefreshCw } from "lucide-react";
 import { workshopErrorMessage } from "../shared/messages";
 import type { ApiRequest, StockLocation, WorkshopUser } from "../shared/types";
 import JobView from "./JobView";
-import { PRIORITY_LABELS, STATUS_LABELS, isClosed, jobDay, myJobs, plannedDayText } from "../shared/jobLogic";
+import { PRIORITY_LABELS, flagsPriority, STATUS_LABELS, isClosed, jobDay, myJobs, plannedDayText } from "../shared/jobLogic";
 import { todayIso } from "../shared/lots";
 import type { Customer, Job, Machine, StockPart } from "../shared/jobTypes";
 
@@ -110,12 +110,12 @@ function MyJobsPage({ apiRequest, currentUser, openJobId: selected, onOpenJob: o
               <strong>{customer?.name ?? `Arbetsorder ${job.order_number}`}</strong>
               <span className="job-row">
                 {waiting.has(job.id) && <span className="pending-tag">Väntar på täckning</span>}
-                <span className={`status-pill ${job.status}`}>{STATUS_LABELS[job.status]}</span>
+                {job.status !== "open" && <span className={`status-pill ${job.status}`}>{STATUS_LABELS[job.status]}</span>}
               </span>
             </span>
-            {(job.priority !== "normal" || job.planned_date) && (
+            {(flagsPriority(job.priority) || job.planned_date) && (
               <span className="job-row">
-                {job.priority !== "normal" && (
+                {flagsPriority(job.priority) && (
                   <span className={`priority-pill ${job.priority}`}>{PRIORITY_LABELS[job.priority]}</span>
                 )}
                 {job.planned_date && !isClosed(job.status) && (

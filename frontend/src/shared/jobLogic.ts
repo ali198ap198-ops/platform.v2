@@ -10,6 +10,12 @@ export const PRIORITY_LABELS: Record<Priority, string> = {
   low: "Låg",
 };
 export const PRIORITIES: Priority[] = ["urgent", "high", "normal", "low"];
+
+/** Lists flag only what needs attention: urgent and high. Low and normal
+ * are shown on the job itself. */
+export function flagsPriority(priority: Priority): boolean {
+  return priority === "urgent" || priority === "high";
+}
 const PRIORITY_RANK: Record<Priority, number> = { urgent: 0, high: 1, normal: 2, low: 3 };
 
 export const CHARGE_LABELS: Record<ChargeKind, string> = {

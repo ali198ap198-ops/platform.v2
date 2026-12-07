@@ -7,6 +7,7 @@ import SyncStatus from "../offline/SyncStatus";
 import UpdateBanner from "./UpdateBanner";
 import { roleLabel, type UserRole } from "../shared/roles";
 import { activeItem, bottomNavigation, navigationFor, type NavItem, type NavKey } from "./navigation";
+import { personName } from "../shared/utils";
 
 const THEME_ICONS: Record<ThemeChoice, LucideIcon> = { auto: Monitor, light: Sun, dark: Moon };
 
@@ -145,7 +146,7 @@ function Layout({ user, onLogout }: Props) {
             <ThemeIcon size={20} aria-hidden="true" />
           </button>
           <span className="user-label">
-            <span className="user-email">{user.email}</span>
+            <span className="user-email" title={user.email}>{personName(user.email)}</span>
             <span className="user-role-badge">{roleLabel(user.role)}</span>
           </span>
         </header>

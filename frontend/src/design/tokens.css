@@ -14,54 +14,54 @@
 :root {
   color-scheme: light;
 
-  /* Surfaces */
-  --color-bg: #eef2f6;
+  /* Surfaces: a light, calm background with white cards on it */
+  --color-bg: #f5f8f7;
   --color-surface: #ffffff;
-  --color-surface-muted: #f6f8fa;
-  --color-surface-sunken: #e2e8f0;
+  --color-surface-muted: #f8fbfa;
+  --color-surface-sunken: #eef4f2;
 
   /* Text */
-  --color-text: #0b1220;
-  --color-text-soft: #263244;
-  --color-text-muted: #475569;
+  --color-text: #16242a;
+  --color-text-soft: #2b3a40;
+  --color-text-muted: #55666d;
 
   /* Lines: dividers, and the borders of controls (inputs, buttons) */
-  --color-line: #d5dde7;
-  --color-border: #64748b;
+  --color-line: #e3ebe8;
+  --color-border: #7a8a90;
 
-  /* The action colour */
-  --color-accent: #1d4ed8;
-  --color-accent-strong: #1e3a8a;
-  --color-accent-text: #1d4ed8;
-  --color-accent-soft: #e0eaff;
-  --color-accent-soft-text: #1e3a8a;
-  --color-accent-border: #93b4f5;
+  /* The action colour: a fresh teal */
+  --color-accent: #0f766e;
+  --color-accent-strong: #115e59;
+  --color-accent-text: #0f766e;
+  --color-accent-soft: #dcf3ee;
+  --color-accent-soft-text: #134e4a;
+  --color-accent-border: #8fd5c7;
   --color-on-accent: #ffffff;
 
   /* States: text, a soft background, a border, and a solid colour */
   --color-success: #15803d;
   --color-success-text: #14532d;
-  --color-success-soft: #dcfce7;
-  --color-success-border: #4ade80;
+  --color-success-soft: #e4f7ea;
+  --color-success-border: #86dca3;
   --color-warning: #b45309;
   --color-warning-text: #78350f;
-  --color-warning-soft: #fef3c7;
-  --color-warning-border: #f59e0b;
+  --color-warning-soft: #fff5d9;
+  --color-warning-border: #f5c26b;
   --color-danger: #b91c1c;
   --color-danger-text: #7f1d1d;
-  --color-danger-soft: #fee2e2;
-  --color-danger-border: #f87171;
+  --color-danger-soft: #fde9e9;
+  --color-danger-border: #f3a3a3;
 
-  /* The menu */
-  --color-nav-bg: #0f172a;
-  --color-nav-active: #1e3a8a;
-  --color-nav-text: #e2e8f0;
-  --color-nav-text-active: #ffffff;
+  /* The menu: light, like the pages */
+  --color-nav-bg: #ffffff;
+  --color-nav-active: #dcf3ee;
+  --color-nav-text: #2b3a40;
+  --color-nav-text-active: #134e4a;
 
-  --color-overlay: rgb(2 6 23 / 0.7);
+  --color-overlay: rgb(22 36 42 / 0.45);
   --color-focus: #c2410c;
-  --shadow-raised: 0 1px 2px rgb(15 23 42 / 0.08), 0 4px 12px rgb(15 23 42 / 0.06);
-  --shadow-overlay: 0 12px 32px rgb(2 6 23 / 0.35);
+  --shadow-raised: 0 1px 2px rgb(22 36 42 / 0.04), 0 6px 20px rgb(22 36 42 / 0.05);
+  --shadow-overlay: 0 16px 40px rgb(22 36 42 / 0.18);
 
   /* Type */
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -72,21 +72,21 @@
   --text-lg: 1.25rem;
   --text-xl: 1.625rem;
 
-  /* Size */
+  /* Size. The larger steps leave room to breathe between sections. */
   --tap: 48px;
   --tap-large: 56px;
   --tap-huge: 68px;
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
   --radius-pill: 999px;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
-  --space-5: 24px;
-  --space-6: 32px;
-  --content-width: 1100px;
+  --space-5: 28px;
+  --space-6: 40px;
+  --content-width: 1040px;
   --reading-width: 680px;
 }
 
@@ -102,12 +102,12 @@
   --color-text-muted: #aab7c8;
   --color-line: #2b3749;
   --color-border: #8b9ab0;
-  --color-accent: #2563eb;
-  --color-accent-strong: #93c5fd;
-  --color-accent-text: #93c5fd;
-  --color-accent-soft: #172554;
-  --color-accent-soft-text: #dbeafe;
-  --color-accent-border: #3b82f6;
+  --color-accent: #0f766e;
+  --color-accent-strong: #5eead4;
+  --color-accent-text: #5eead4;
+  --color-accent-soft: #0b3b37;
+  --color-accent-soft-text: #ccfbf1;
+  --color-accent-border: #14b8a6;
   --color-on-accent: #ffffff;
   --color-success: #15803d;
   --color-success-text: #bbf7d0;
@@ -122,7 +122,7 @@
   --color-danger-soft: #450a0a;
   --color-danger-border: #f87171;
   --color-nav-bg: #020617;
-  --color-nav-active: #1e3a8a;
+  --color-nav-active: #0b3b37;
   --color-nav-text: #cbd5e1;
   --color-nav-text-active: #ffffff;
   --color-overlay: rgb(0 0 0 / 0.75);
@@ -143,12 +143,12 @@
     --color-text-muted: #aab7c8;
     --color-line: #2b3749;
     --color-border: #8b9ab0;
-    --color-accent: #2563eb;
-    --color-accent-strong: #93c5fd;
-    --color-accent-text: #93c5fd;
-    --color-accent-soft: #172554;
-    --color-accent-soft-text: #dbeafe;
-    --color-accent-border: #3b82f6;
+    --color-accent: #0f766e;
+    --color-accent-strong: #5eead4;
+    --color-accent-text: #5eead4;
+    --color-accent-soft: #0b3b37;
+    --color-accent-soft-text: #ccfbf1;
+    --color-accent-border: #14b8a6;
     --color-on-accent: #ffffff;
     --color-success: #15803d;
     --color-success-text: #bbf7d0;
@@ -163,7 +163,7 @@
     --color-danger-soft: #450a0a;
     --color-danger-border: #f87171;
     --color-nav-bg: #020617;
-    --color-nav-active: #1e3a8a;
+    --color-nav-active: #0b3b37;
     --color-nav-text: #cbd5e1;
     --color-nav-text-active: #ffffff;
     --color-overlay: rgb(0 0 0 / 0.75);
