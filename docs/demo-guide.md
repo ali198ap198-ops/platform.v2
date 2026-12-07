@@ -83,7 +83,7 @@ Företaget heter **Demoverkstad**. Alla loggar in med `Demo1234!`.
 | `sara@demo.se` | Tekniker, Servicebil Sara | Mina jobb |
 | `kontor@demo.se` | Kontor | Arbetsordrar |
 | `lager@demo.se` | Lager | Mina jobb (lagret tar också uttag till order); Lager i menyn |
-| `admin@demo.se` | Administratör | Arbetsordrar |
+| `admin@demo.se` | Administratör: ser och får göra allt, även teknikerns Mina jobb | Arbetsordrar |
 
 Det finns:
 

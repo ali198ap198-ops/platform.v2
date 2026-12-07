@@ -11,6 +11,7 @@ import {
   bottomNavigation,
   jobPath,
   mayOpenOfficeView,
+  myJobPath,
   navigationFor,
   pyramidPath,
   pyramidSection,
@@ -29,7 +30,8 @@ describe("navigationFor", () => {
     assert.deepEqual(labels("warehouse"), ["Mina jobb", "Lager", "AI-assistent"]);
     assert.deepEqual(labels("office"), ["Arbetsordrar", "Lager", "AI-assistent"]);
     assert.deepEqual(labels("viewer"), ["Arbetsordrar", "Lager"]);
-    assert.deepEqual(labels("customer_admin"), ["Arbetsordrar", "Lager", "AI-assistent", "Dokumentation", "Användare", "Ändringslogg"]);
+    // The administrator has everything: the office's list and "Mina jobb".
+    assert.deepEqual(labels("customer_admin"), ["Arbetsordrar", "Mina jobb", "Lager", "AI-assistent", "Dokumentation", "Användare", "Ändringslogg"]);
     // No workshop data for a platform administrator.
     assert.deepEqual(labels("platform_admin"), ["AI-assistent", "Dokumentation", "Användare", "Ändringslogg"]);
   });
@@ -47,6 +49,9 @@ describe("navigationFor", () => {
     assert.equal(activeItem(office, "/pyramid/korningar")?.key, "jobs");
     assert.equal(activeItem(office, "/kunder")?.key, "jobs");
     assert.equal(activeItem(office, "/lager/artiklar")?.key, "warehouse");
+    const admin = navigationFor("customer_admin");
+    assert.equal(activeItem(admin, "/arbetsordrar/abc")?.key, "jobs");
+    assert.equal(activeItem(admin, "/jobb/abc")?.key, "myJobs");
     // A prefix of another word is not the same page.
     assert.equal(activeItem(office, "/lagerlista"), undefined);
     assert.equal(activeItem(office, "/okand"), undefined);
@@ -72,6 +77,8 @@ describe("addresses", () => {
   it("opens a job where the role works on it", () => {
     assert.equal(jobPath("technician", "j 1"), "/jobb/j%201");
     assert.equal(jobPath("office", "j1"), "/arbetsordrar/j1");
+    assert.equal(jobPath("customer_admin", "j1"), "/arbetsordrar/j1");
+    assert.equal(myJobPath("j 1"), "/jobb/j%201");
   });
 
   it("lets only the office roles open the office's tabs", () => {

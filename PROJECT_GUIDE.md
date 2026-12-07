@@ -901,7 +901,7 @@ after login) and gets the error above.
 
   | Address | Page | Who |
   |---|---|---|
-  | `/jobb`, `/jobb/:id` | "Mina jobb", one job | technician, warehouse |
+  | `/jobb`, `/jobb/:id` | "Mina jobb", one job | technician, warehouse, customer_admin (WORK_ON_JOBS) |
   | `/arbetsordrar`, `/arbetsordrar/:id`, `/arbetsordrar/ny` | work orders, one order, a new one | office, administrator, viewer |
   | `/kunder`, `/priser` | customers and machines, prices | as above |
   | `/pyramid`, `/pyramid/importera`, `/pyramid/korningar`, `/pyramid/installningar` | Pyramid | `MANAGE_INTEGRATIONS` |
@@ -1034,7 +1034,8 @@ and is sent when there is one, once.
 
 - Workshop roles land on the work orders after login: "Mina jobb"
   (`MyJobsPage`) for a technician, "Arbetsordrar" (`OfficePage`) for an
-  admin or viewer. The stock pages are under "Lager". On phones the pages
+  admin or viewer. The admin also has "Mina jobb" in the menu, so one
+  account can do everything. The stock pages are under "Lager". On phones the pages
   are a tab bar at the bottom.
 - "Mina jobb" groups the technician's jobs: running now, today, upcoming
   (by planned day), without a planned day, free jobs and recently done.
