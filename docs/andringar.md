@@ -76,6 +76,9 @@ downgrade som är provad i CI; vad en downgrade raderar står i
   XML) nu, fältmappning när formatet är känt.
 - Drift med Docker Compose och Caddy hos valfri svensk eller EU-baserad
   leverantör, all konfiguration i `.env`.
+- Administratören ser och får göra allt i företaget: kontorets
+  arbetsordrar, lagret, Pyramid, användarna och även teknikerns "Mina
+  jobb".
 - Domänen är `havra.se`, registrerad hos Strato; appen ligger på
   `app.havra.se`.
 

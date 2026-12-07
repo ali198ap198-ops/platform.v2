@@ -134,6 +134,12 @@ export function worksInTheField(role: UserRole): boolean {
   return can(role, "work_on_jobs") && !can(role, "manage_work_orders");
 }
 
+/** WORK_ON_JOBS: has a "Mina jobb" page. The administrator gets it beside
+ * the office's list, so one account can do everything. */
+export function hasOwnJobs(role: UserRole): boolean {
+  return can(role, "work_on_jobs");
+}
+
 
 /**
  * Roles the current user may give a listed user in the user list.
