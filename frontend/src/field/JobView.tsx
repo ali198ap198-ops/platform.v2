@@ -436,7 +436,7 @@ function JobView({
       <section className="job-card slip">
         <div className="job-row spread">
           <span className="job-muted">Arbetsorder {job.order_number}</span>
-          <span className={`status-pill ${job.status}`}>{STATUS_LABELS[job.status]}</span>
+          {job.status !== "open" && <span className={`status-pill ${job.status}`}>{STATUS_LABELS[job.status]}</span>}
         </div>
         <h1 className="job-customer">{customer?.name ?? "Ingen kund angiven"}</h1>
         {customer?.phone && (
