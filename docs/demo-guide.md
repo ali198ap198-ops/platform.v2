@@ -118,6 +118,11 @@ Det finns:
   differenser och en okänd vara (en blå hydraulslang), som väntar på
   administratörens granskning.
 
+Första gången någon loggar in på en enhet visar appen kortet "Ny här?".
+"Visa" öppnar "Så funkar det": rollens vanliga arbete i några steg och en
+ordlista med branschorden. Frågetecknet i toppraden öppnar den när som
+helst.
+
 ## 3. Tio minuter: från jobb till faktura
 
 Den korta demon, till exempel för en verkstad som använder Pyramid.
