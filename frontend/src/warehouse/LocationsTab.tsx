@@ -20,7 +20,7 @@ import {
   treeRows,
 } from "../shared/locations";
 import { formatQuantity } from "../shared/quantities";
-import { formatDateTime } from "../shared/utils";
+import { formatDateTime, personName } from "../shared/utils";
 import StockHistory, { type LoadMovements } from "./StockHistory";
 
 export type LocationActions = {
@@ -95,7 +95,7 @@ function LocationsTab({ locations, parts, partsById, technicians, currentUser, c
 
   const locationsById = useMemo(() => new Map(locations.map((location) => [location.id, location])), [locations]);
   const technicianEmails = useMemo(
-    () => new Map(technicians.map((person) => [person.id, person.email])),
+    () => new Map(technicians.map((person) => [person.id, personName(person.email)])),
     [technicians],
   );
   // Parts with stock or a flag, per location.
@@ -182,7 +182,7 @@ function LocationsTab({ locations, parts, partsById, technicians, currentUser, c
         <option value="">Välj tekniker</option>
         {technicians.map((person) => (
           <option key={person.id} value={person.id}>
-            {person.id === currentUser.id ? `${person.email} (du)` : person.email}
+            {person.id === currentUser.id ? `${personName(person.email)} (du)` : personName(person.email)}
           </option>
         ))}
       </select>

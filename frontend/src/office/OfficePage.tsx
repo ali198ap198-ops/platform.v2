@@ -11,9 +11,10 @@ import ErpPanel from "./ErpPanel";
 import PricesPanel from "./PricesPanel";
 import RegistryPanel from "./RegistryPanel";
 import { activeMachines } from "./registryLogic";
-import { PRIORITIES, PRIORITY_LABELS, STATUS_LABELS, formatHours, officeGroups, plannedText } from "../shared/jobLogic";
+import { PRIORITIES, PRIORITY_LABELS, flagsPriority, formatHours, officeGroups, plannedText } from "../shared/jobLogic";
 import { todayIso } from "../shared/lots";
 import type { Customer, Job, Machine, Person, Priority, StockPart } from "../shared/jobTypes";
+import { personName } from "../shared/utils";
 
 type Props = {
   apiRequest: ApiRequest;
@@ -122,17 +123,16 @@ function OfficePage({ apiRequest, currentUser, view }: Props) {
               <strong>
                 {job.order_number} · {customer?.name ?? "Ingen kund"}
               </strong>
-              <span className={`status-pill ${job.status}`}>{STATUS_LABELS[job.status]}</span>
             </span>
             <span>
               {machine ? `${machine.machine_number} · ${machine.model}` : "Ingen maskin"}
               {job.description ? ` – ${job.description}` : ""}
             </span>
             <span className="job-muted">
-              {job.priority !== "normal" && (
+              {flagsPriority(job.priority) && (
                 <span className={`priority-pill ${job.priority}`}>{PRIORITY_LABELS[job.priority]}</span>
               )}{" "}
-              {person ? person.email : job.assigned_to ? "Tilldelad" : "Ej tilldelad"}
+              {person ? personName(person.email) : job.assigned_to ? "Tilldelad" : "Ej tilldelad"}
               {planned && <span className={planned.late ? "job-late" : undefined}> · {planned.text.toLowerCase()}</span>}
               {job.billed_hours ? ` · ${formatHours(job.billed_hours)}` : ""}
             </span>
@@ -322,7 +322,7 @@ function NewJobForm({
           <option value="">Ej tilldelad (ledigt jobb)</option>
           {technicians.map((person) => (
             <option key={person.id} value={person.id}>
-              {person.email}
+              {personName(person.email)}
             </option>
           ))}
         </select>
