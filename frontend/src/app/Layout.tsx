@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
-import { ClipboardList, Ellipsis, FileText, History, LogOut, Menu, MessageSquare, Monitor, Moon, Package, Sun, Users, Wrench, type LucideIcon } from "lucide-react";
+import { CircleHelp, ClipboardList, Ellipsis, FileText, History, LogOut, Menu, MessageSquare, Monitor, Moon, Package, Sun, Users, Wrench, type LucideIcon } from "lucide-react";
 import { THEME_LABELS, applyTheme, nextTheme, readTheme, type ThemeChoice } from "../design/theme";
 import { useOffline } from "../offline/OfflineContext";
 import SyncStatus from "../offline/SyncStatus";
 import UpdateBanner from "./UpdateBanner";
+import HelpPanel from "./HelpPanel";
+import { helpSeen, markHelpSeen } from "./help";
 import { roleLabel, type UserRole } from "../shared/roles";
 import { activeItem, bottomNavigation, navigationFor, type NavItem, type NavKey } from "./navigation";
 import { personName } from "../shared/utils";
@@ -25,6 +27,14 @@ const ICONS: Record<NavKey, LucideIcon> = {
 // sidebar starts closed and covers the content while it is open.
 const NARROW_SCREEN = "(max-width: 700px)";
 
+function browserStorage(): Storage | undefined {
+  try {
+    return window.localStorage;
+  } catch {
+    return undefined;
+  }
+}
+
 function isNarrowScreen(): boolean {
   return typeof window.matchMedia === "function" && window.matchMedia(NARROW_SCREEN).matches;
 }
@@ -38,6 +48,13 @@ type Props = {
 // bottom on phones), the top bar with the page name and who is signed in.
 function Layout({ user, onLogout }: Props) {
   const [sidebarOpen, setSidebarOpen] = useState(() => !isNarrowScreen());
+  const [helpOpen, setHelpOpen] = useState(false);
+  // A welcome card until the user has opened the help or put the card away.
+  const [welcome, setWelcome] = useState(() => !helpSeen(browserStorage(), user.email));
+  const putAwayWelcome = () => {
+    markHelpSeen(browserStorage(), user.email);
+    setWelcome(false);
+  };
   const [theme, setTheme] = useState<ThemeChoice>(readTheme);
   // Signing out with changes that wait asks first.
   const [confirmLogout, setConfirmLogout] = useState(false);
@@ -134,6 +151,18 @@ function Layout({ user, onLogout }: Props) {
           <SyncStatus />
           <button
             type="button"
+            className="menu-button"
+            onClick={() => {
+              putAwayWelcome();
+              setHelpOpen(true);
+            }}
+            aria-label="Hjälp: så funkar det"
+            title="Hjälp"
+          >
+            <CircleHelp size={20} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
             className="menu-button theme-button"
             onClick={() => {
               const next = nextTheme(theme);
@@ -154,9 +183,33 @@ function Layout({ user, onLogout }: Props) {
 
         <UpdateBanner />
         <section className="content">
+          {welcome && (
+            <div className="welcome-card" role="note">
+              <div>
+                <strong>Ny här?</strong> Se hur appen funkar i några korta steg.
+              </div>
+              <div className="welcome-actions">
+                <button
+                  type="button"
+                  className="button primary small"
+                  onClick={() => {
+                    putAwayWelcome();
+                    setHelpOpen(true);
+                  }}
+                >
+                  Visa
+                </button>
+                <button type="button" className="button ghost small" onClick={putAwayWelcome}>
+                  Inte nu
+                </button>
+              </div>
+            </div>
+          )}
           <Outlet />
         </section>
       </main>
+
+      {helpOpen && <HelpPanel role={user.role} onClose={() => setHelpOpen(false)} />}
 
       {/* Phones: the pages as tabs at the bottom, within thumb's reach. */}
       <nav className="bottom-nav" aria-label="Sidor">
