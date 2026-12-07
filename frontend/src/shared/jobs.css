@@ -2,7 +2,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 44px;
+  min-height: var(--tap);
   color: var(--color-accent-text);
   font-weight: 600;
   text-decoration: none;
@@ -33,7 +33,7 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  font-size: 14px;
+  font-size: var(--text-sm);
 }
 
 .history > li {
@@ -44,7 +44,7 @@
 .history-parts {
   margin: 4px 0 0;
   padding-left: 18px;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .job-task {
@@ -82,7 +82,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  font-size: 14px;
+  font-size: var(--text-sm);
 }
 
 .sessions li {
@@ -106,10 +106,10 @@
 }
 
 .job-page .button.big-round {
-  min-height: 64px;
+  min-height: var(--tap-huge);
   min-width: 120px;
   border-radius: 999px;
-  font-size: 17px;
+  font-size: var(--text-md);
 }
 
 /* Parts */
@@ -132,12 +132,12 @@
 .job-field textarea,
 .work-text {
   width: 100%;
-  min-height: 48px;
+  min-height: var(--tap);
   padding: 10px 12px;
   border: 1px solid var(--color-border);
   border-radius: 10px;
   font: inherit;
-  font-size: 16px; /* 16px keeps iOS from zooming in on focus */
+  font-size: var(--text-md); /* 16px keeps iOS from zooming in on focus */
   background: var(--color-surface);
   color: inherit;
 }
@@ -162,7 +162,7 @@
 
 .part-hits button {
   width: 100%;
-  min-height: 56px;
+  min-height: var(--tap-large);
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -267,7 +267,7 @@
   padding-top: 8px;
   border-top: 1px solid var(--color-line);
   font-weight: 700;
-  font-size: 18px;
+  font-size: var(--text-lg);
 }
 
 .job-field textarea {
@@ -348,7 +348,7 @@
 }
 
 .scanner .button {
-  min-height: 48px;
+  min-height: var(--tap);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -393,19 +393,19 @@
   padding: 8px 10px;
   border: 1px solid var(--color-border);
   border-radius: 8px;
-  font-size: 18px;
+  font-size: var(--text-lg);
 }
 
 /* Which serial numbers or batch the technician takes */
 .lot-prompt > strong {
-  font-size: 17px;
+  font-size: var(--text-md);
 }
 
 .lot-prompt input {
   padding: 8px 10px;
   border: 1px solid var(--color-border);
   border-radius: 8px;
-  font-size: 18px;
+  font-size: var(--text-lg);
 }
 
 .lot-choices {
@@ -418,7 +418,7 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  min-height: 48px;
+  min-height: var(--tap);
   padding: 8px 12px;
   border: 1px solid var(--color-border);
   border-radius: 10px;
@@ -455,7 +455,7 @@
 .job-late {
   color: var(--color-danger-text);
   font-weight: 600;
-  font-size: 14px;
+  font-size: var(--text-sm);
 }
 
 /* Travel */
@@ -520,13 +520,13 @@
 }
 
 .photo-thumb span {
-  font-size: 12px;
+  font-size: var(--text-xs);
   padding: 2px 4px;
   text-align: center;
 }
 
 .photo-missing {
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--color-text-muted);
   display: flex;
   align-items: center;
@@ -568,7 +568,7 @@
 }
 
 .job-page .photo-take {
-  min-height: 56px;
+  min-height: var(--tap-large);
   cursor: pointer;
 }
 
@@ -625,7 +625,7 @@
   margin-left: 8px;
   padding: 1px 8px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
   vertical-align: middle;
 }
@@ -712,7 +712,7 @@
   gap: 4px 12px;
   padding: 8px 0;
   border-top: 1px solid var(--color-line);
-  font-size: 14px;
+  font-size: var(--text-sm);
 }
 
 .erp-list li.warn {
@@ -755,7 +755,7 @@
 .erp-problems li,
 .erp-changes li {
   padding: 4px 0;
-  font-size: 14px;
+  font-size: var(--text-sm);
   border-top: 1px solid var(--color-line);
 }
 
@@ -765,7 +765,7 @@
 
 .erp-problem {
   color: var(--color-danger-text);
-  font-size: 14px;
+  font-size: var(--text-sm);
 }
 
 .erp-mapping {
