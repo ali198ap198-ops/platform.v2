@@ -506,3 +506,20 @@
 .spinner {
   animation: spin 1s linear infinite;
 }
+
+/* Folded extras: options most people never need, one tap away. */
+
+details.fold > summary {
+  display: flex;
+  align-items: center;
+  min-height: var(--tap);
+  color: var(--color-accent-text);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+details.fold[open] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
