@@ -147,7 +147,8 @@ function Layout({ user, onLogout }: Props) {
           </button>
           <span className="user-label">
             <span className="user-email" title={user.email}>{personName(user.email)}</span>
-            <span className="user-role-badge">{roleLabel(user.role)}</span>
+            {/* A shared account such as kontor@ is already named after its role. */}
+            {personName(user.email) !== roleLabel(user.role) && <span className="user-role-badge">{roleLabel(user.role)}</span>}
           </span>
         </header>
 
