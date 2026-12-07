@@ -10,6 +10,7 @@ from app.core.config import settings
 from app.core.idempotency import IdempotencyMiddleware, Replay, idempotency_guard, replay_response
 from app.core.logging import configure_logging
 from app.core.system_router import router as system_router
+from app.feedback.router import router as feedback_router
 from app.security.auth_router import router as auth_router
 from app.security.users_router import router as users_router
 from app.services.knowledge.router import router as knowledge_router
@@ -57,6 +58,7 @@ def create_app() -> FastAPI:
         workshop_router,
         conversations_router,
         knowledge_router,
+        feedback_router,
     ):
         app.include_router(router)
 
