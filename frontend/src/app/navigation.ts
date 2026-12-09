@@ -56,10 +56,11 @@ export function navigationFor(role: UserRole): NavItem[] {
     if (role === "warehouse") items.unshift({ key: "warehouse", label: "Lager", path: PATHS.warehouse });
     else items.push({ key: "warehouse", label: "Lager", path: PATHS.warehouse });
   }
-  // The demo build answers the workshop API in the browser; the AI and the
-  // documentation need the real server.
+  // The demo build answers the workshop API in the browser, the business
+  // assistant included (rule-based, src/demo/assistant.ts); the document
+  // chat and the documentation need the real server.
   const demo = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env?.VITE_DEMO === "1";
-  if (!demo && canUseAiAssistant(role)) items.push({ key: "chat", label: "AI-assistent", path: PATHS.chat });
+  if ((!demo || WORKSHOP_ROLES.includes(role)) && canUseAiAssistant(role)) items.push({ key: "chat", label: "AI-assistent", path: PATHS.chat });
   if (!demo && canManageDocuments(role)) items.push({ key: "documents", label: "Dokumentation", path: PATHS.documents });
   if (canManageUsers(role)) {
     items.push(

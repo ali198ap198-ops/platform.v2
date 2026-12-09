@@ -7,6 +7,7 @@
 // with an Idempotency-Key are made at most once per user and key
 // (backend/app/core/idempotency.py).
 
+import { ask, briefing, briefingSummary, cancel, execute, status as assistantStatus } from "./assistant.ts";
 import { countFeedback, feedbackImage, listFeedback, myFeedback, sendFeedback, updateFeedback } from "./feedback.ts";
 import { can, type Permission } from "../shared/roles.ts";
 import {
@@ -283,6 +284,15 @@ route("DELETE", `${W}/{work_order_id}/photos/{photo_id}`, jobEditor, (c) => {
   removePhoto(c.state, c.actor, param(c, 0), param(c, 1));
   return noContent;
 });
+
+// --- The business assistant (backend/app/services/assistant) ---
+const assistantUser: Permission[] = ["use_ai"];
+route("GET", "/assistant/status", assistantUser, () => assistantStatus());
+route("GET", "/assistant/briefing", assistantUser, (c) => briefing(c.state, c.actor));
+route("GET", "/assistant/briefing/summary", assistantUser, () => briefingSummary());
+route("POST", "/assistant/ask", assistantUser, (c) => ask(c.state, c.actor, c.body));
+route("POST", "/assistant/proposals/{proposal_id}/execute", assistantUser, (c) => execute(c.state, c.actor, param(c, 0)));
+route("POST", "/assistant/proposals/{proposal_id}/cancel", assistantUser, (c) => cancel(c.state, c.actor, param(c, 0)));
 
 // --- Feedback for the developer (backend/app/feedback) ---
 route("POST", "/feedback", anyone, (c) => {

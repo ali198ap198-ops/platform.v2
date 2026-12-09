@@ -81,4 +81,35 @@ describe("demo API", () => {
     assert.equal(second.headers?.["Idempotent-Replayed"], "true");
     assert.equal(patrik.state().withdrawals.length, 4);
   });
+
+  it("answers the business assistant by rules, per role", async () => {
+    const office = await signedIn("kontor@demo.se");
+    const briefing = (await office.send({ url: "/assistant/briefing", token: office.token })).json as { items: { key: string; source: { route: string } | null }[] };
+    assert.ok(briefing.items.some((item) => item.key === "billing"));
+    assert.ok(briefing.items.every((item) => !item.source || item.source.route));
+    const answer = (await office.send({ method: "POST", url: "/assistant/ask", token: office.token, text: JSON.stringify({ question: "Vilka jobb väntar på fakturering?" }) })).json as { mode: string; answer: string };
+    assert.equal(answer.mode, "rules");
+    assert.match(answer.answer, /1006/);
+
+    const patrik = await signedIn("patrik@demo.se");
+    const refused = (await patrik.send({ method: "POST", url: "/assistant/ask", token: patrik.token, text: JSON.stringify({ question: "Hur mycket är ofakturerat?" }) })).json as { refused: string[]; facts: { tool: string }[] };
+    assert.equal(refused.refused.length, 1);
+    assert.ok(!refused.facts.some((fact) => fact.tool === "billing"));
+  });
+
+  it("changes nothing until a proposal is approved, and does it once", async () => {
+    const office = await signedIn("kontor@demo.se");
+    const before = office.state().workOrders.length;
+    const answer = (await office.send({ method: "POST", url: "/assistant/ask", token: office.token, text: JSON.stringify({ question: "Skapa en arbetsorder: byt hydraulslang" }) })).json as { proposals: { id: string }[] };
+    assert.equal(answer.proposals.length, 1);
+    assert.equal(office.state().workOrders.length, before);
+    const id = answer.proposals[0]!.id;
+    const done = (await office.send({ method: "POST", url: `/assistant/proposals/${id}/execute`, token: office.token })).json as { status: string };
+    assert.equal(done.status, "executed");
+    assert.equal(office.state().workOrders.length, before + 1);
+    const again = (await office.send({ method: "POST", url: `/assistant/proposals/${id}/execute`, token: office.token })).json as { status: string };
+    assert.equal(again.status, "already_executed");
+    assert.equal(office.state().workOrders.length, before + 1);
+    assert.ok(office.state().audit.some((entry) => entry.action === "assistant.proposal_executed"));
+  });
 });

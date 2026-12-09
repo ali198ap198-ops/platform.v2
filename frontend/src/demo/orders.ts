@@ -58,7 +58,7 @@ export function getOrder(state: State, id: string): WorkOrder {
 
 const isOffice = (actor: Actor) => can(actor.role, "manage_work_orders");
 
-function checkMayWorkOn(order: WorkOrder, actor: Actor) {
+export function checkMayWorkOn(order: WorkOrder, actor: Actor) {
   if (isOffice(actor)) return;
   if (order.assigned_to && order.assigned_to !== actor.id) throw forbidden("The work order is assigned to another technician");
 }
@@ -77,7 +77,7 @@ function workedSeconds(state: State, orderId: string): number {
   return sessionsOf(state, orderId).filter((session) => !running(session)).reduce((sum, session) => sum + session.seconds, 0);
 }
 
-function elapsedSeconds(state: State, orderId: string): number {
+export function elapsedSeconds(state: State, orderId: string): number {
   const current = runningSession(state, orderId);
   const extra = current ? Math.max(0, Math.floor((Date.now() - Date.parse(current.started_at as string)) / 1000)) : 0;
   return workedSeconds(state, orderId) + extra;
@@ -671,7 +671,7 @@ function photosOf(state: State, orderId: string) {
     .map(photoResponse);
 }
 
-function machineHistory(state: State, machineId: string, exclude: string | null) {
+export function machineHistory(state: State, machineId: string, exclude: string | null) {
   return state.workOrders
     .filter((order) => order.machine_id === machineId && CLOSED.includes(order.status) && order.id !== exclude)
     .sort((a, b) => (b.completed_at ?? "").localeCompare(a.completed_at ?? ""))

@@ -376,6 +376,9 @@ export function createCount(state: State, userId: string, body: Body): StockCoun
   const locationId = text(body, "location_id");
   const parts = number(body, "parts", { min: 1, max: 500 });
   if (parts !== null && kind !== "rolling") throw invalid("parts", "Value error, Only a rolling count takes a number of parts");
+  // StockCountCreate.part_ids: only these parts (the assistant's targeted count).
+  const partIds = Array.isArray(body.part_ids) ? new Set(body.part_ids.map(String)) : null;
+  if (partIds && (partIds.size < 1 || partIds.size > 500)) throw invalid("part_ids", "List should have between 1 and 500 items");
   if (locationId) activeLocation(state, locationId);
   const within = scope(state, locationId);
   const busy = new Set(
@@ -386,6 +389,7 @@ export function createCount(state: State, userId: string, body: Body): StockCoun
   let balances: [string, string][] = state.balances
     .filter((balance) => (kind === "flagged" ? balance.needs_count : balance.quantity !== 0 || balance.needs_count))
     .filter((balance) => !within || within.has(balance.location_id))
+    .filter((balance) => !partIds || partIds.has(balance.part_id))
     .filter((balance) => !busy.has(`${balance.part_id}|${balance.location_id}`))
     .map((balance) => [balance.part_id, balance.location_id]);
   if (kind === "rolling") {
