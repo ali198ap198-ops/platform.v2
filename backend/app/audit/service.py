@@ -54,6 +54,8 @@ class AuditAction(str, Enum):
     INTEGRATION_SETTINGS_CHANGED = "integration.settings_changed"
     INTEGRATION_IMPORTED = "integration.imported"
     INTEGRATION_EXPORTED = "integration.exported"
+    # An assistant proposal the user approved; entity_id is the proposal.
+    ASSISTANT_PROPOSAL_EXECUTED = "assistant.proposal_executed"
 
 
 def record(

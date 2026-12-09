@@ -308,7 +308,7 @@ def stock(db: Session, actor: WorkshopActor) -> ToolResult:
     ))
     result.add(f"Öppna inventeringar: {len(counts)} "
                f"(varav {sum(1 for c in counts if c.status == 'review')} väntar på granskning)",
-               *(Source("stock_count", c.id, f"Inventering {c.name}") for c in counts[:LIST_LIMIT]))
+               *(Source("stock_count", c.id, c.name) for c in counts[:LIST_LIMIT]))
     pending = pending_reconciliations(db, tenant_id)
     result.add(f"Avstämningar som väntar på granskning: {len(pending)}",
                *(Source("reconciliation", r.id, "Avstämning") for r in pending[:LIST_LIMIT]))

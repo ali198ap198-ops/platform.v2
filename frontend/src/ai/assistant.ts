@@ -23,6 +23,22 @@ export type Briefing = { generated_at: string; items: BriefingItem[] };
 
 export type ToolFacts = { tool: string; title: string; facts: string[]; sources: Source[] };
 
+export type Proposal = {
+  id: string;
+  kind: "stock_count" | "work_order" | "work_text";
+  status: "pending" | "executed" | "cancelled";
+  title: string;
+  summary: string;
+  // Exactly what will be created or changed.
+  preview: { label: string; value: string }[];
+  sources: Source[];
+  expires_at: string;
+  // What was created or changed, once executed.
+  result: Source | null;
+};
+
+export type ExecuteResult = { status: "executed" | "already_executed"; message: string; proposal: Proposal };
+
 export type AssistantAnswer = {
   answer: string;
   // ai: the model worded the facts; rules: no model configured;
@@ -32,6 +48,7 @@ export type AssistantAnswer = {
   refused: string[];
   facts: ToolFacts[];
   sources: Source[];
+  proposals: Proposal[];
   model: string | null;
 };
 
@@ -52,6 +69,7 @@ export function quickQuestions(role: UserRole): string[] {
     questions.push("Vad behöver inventeras eller beställas?");
   }
   if (worksInTheField(role)) questions.push("Vad saknas i min servicebil?");
+  if (can(role, "count_stock")) questions.push("Skapa kontrollinventering för negativa saldon");
     return questions;
 }
 
@@ -112,4 +130,35 @@ export function answerBlocks(text: string): AnswerBlock[] {
     } else blocks.push({ kind: "text", text: line });
   }
   return blocks;
+}
+
+/** Examples of actions the role can ask the assistant to prepare. */
+export function proposalHints(role: UserRole): string[] {
+  const hints: string[] = [];
+  if (can(role, "manage_work_orders")) hints.push("Skapa arbetsorder för MK-1042: läckande hydraulslang");
+  if (can(role, "work_on_jobs") || can(role, "manage_work_orders")) {
+    hints.push("Skriv servicerapport för order 1005: bytt slang, provkört ok");
+  }
+  return hints;
+}
+
+/** Whether "Godkänn och utför" and "Avbryt" can be pressed. */
+export function canDecide(proposal: Proposal, online: boolean, now: Date = new Date()): boolean {
+  return online && proposal.status === "pending" && new Date(proposal.expires_at) > now;
+}
+
+/** What the card says once the proposal is decided. */
+export function proposalOutcome(proposal: Proposal): string | null {
+  if (proposal.status === "cancelled") return "Förslaget avbröts. Inget ändrades.";
+  if (proposal.status === "executed") return proposal.result ? `Klart: ${proposal.result.label}` : "Klart.";
+  return null;
+}
+
+// The assistant beside the page is for computers; on a phone the button
+// opens the assistant page instead, so the panel never covers the
+// technician's job.
+export const PANEL_MIN_WIDTH = 900;
+
+export function opensAsPanel(viewportWidth: number): boolean {
+  return viewportWidth >= PANEL_MIN_WIDTH;
 }

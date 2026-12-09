@@ -68,7 +68,7 @@ def _office(db: Session, actor: WorkshopActor) -> list[dict]:
         counts = tools.counts_to_review(db, actor.tenant_id)
         singles = tools.pending_reconciliations(db, actor.tenant_id)
         if counts or singles:
-            source = (Source("stock_count", counts[0].id, f"Inventering {counts[0].name}") if counts
+            source = (Source("stock_count", counts[0].id, counts[0].name) if counts
                       else Source("reconciliation", singles[0].id, "Avstämning"))
             items.append(_item(
                 "review", "normal", "Inventering väntar på granskning",

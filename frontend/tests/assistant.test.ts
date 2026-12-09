@@ -4,6 +4,10 @@ import { describe, it } from "node:test";
 
 import {
   OFFLINE_TEXT,
+  canDecide,
+  opensAsPanel,
+  proposalHints,
+  proposalOutcome,
   answerBlocks,
   askPath,
   briefingNotice,
@@ -16,6 +20,7 @@ import {
   type AssistantAnswer,
   type Briefing,
   type ChatEntry,
+  type Proposal,
 } from "../src/ai/assistant.ts";
 
 const answer = (mode: AssistantAnswer["mode"], notice: string | null = null): AssistantAnswer => ({
@@ -25,7 +30,21 @@ const answer = (mode: AssistantAnswer["mode"], notice: string | null = null): As
   refused: [],
   facts: [],
   sources: [],
+  proposals: [],
   model: null,
+});
+
+const proposal = (status: Proposal["status"], extra: Partial<Proposal> = {}): Proposal => ({
+  id: "p1",
+  kind: "stock_count",
+  status,
+  title: "Skapa riktad kontrollinventering",
+  summary: "En inventering av 1 artikel.",
+  preview: [{ label: "ART-1 Slang", value: "-2 st på Huvudlager" }],
+  sources: [],
+  expires_at: "2026-12-10T10:00:00Z",
+  result: null,
+  ...extra,
 });
 
 describe("who has the assistant", () => {
@@ -54,8 +73,10 @@ describe("quick questions per role", () => {
     assert.ok(!questions.some((question) => /faktur|försenade|beställas/i.test(question)));
   });
 
-  it("asks the warehouse what to count or order", () => {
+  it("asks the warehouse what to count or order, and offers a targeted count", () => {
     assert.ok(quickQuestions("warehouse").includes("Vad behöver inventeras eller beställas?"));
+    assert.ok(quickQuestions("warehouse").includes("Skapa kontrollinventering för negativa saldon"));
+    assert.ok(!quickQuestions("technician").includes("Skapa kontrollinventering för negativa saldon"));
   });
 });
 
@@ -119,5 +140,37 @@ describe("answers and offline", () => {
       { kind: "list", items: ["Klara jobb: 1", "Totalt: 1 868,75 kr"] },
       { kind: "text", text: "Fakturera <b>först</b>." },
     ]);
+  });
+});
+
+describe("proposal cards", () => {
+  const before = new Date("2026-12-09T12:00:00Z");
+
+  it("can be approved or cancelled only while pending, online and not expired", () => {
+    assert.equal(canDecide(proposal("pending"), true, before), true);
+    assert.equal(canDecide(proposal("pending"), false, before), false);
+    assert.equal(canDecide(proposal("executed"), true, before), false);
+    assert.equal(canDecide(proposal("cancelled"), true, before), false);
+    assert.equal(canDecide(proposal("pending"), true, new Date("2026-12-11T00:00:00Z")), false);
+  });
+
+  it("confirms what was done, with a link to it", () => {
+    const result = { kind: "stock_count", id: "c1", label: "Inventering Kontroll", route: "/lager/inventering?inventering=c1" } as const;
+    assert.equal(proposalOutcome(proposal("executed", { result })), "Klart: Inventering Kontroll");
+    assert.equal(proposalOutcome(proposal("cancelled")), "Förslaget avbröts. Inget ändrades.");
+    assert.equal(proposalOutcome(proposal("pending")), null);
+  });
+
+  it("suggests only the actions the role may approve", () => {
+    assert.deepEqual(proposalHints("technician"), ["Skriv servicerapport för order 1005: bytt slang, provkört ok"]);
+    assert.equal(proposalHints("office").length, 2);
+    assert.ok(!proposalHints("warehouse").some((hint) => hint.startsWith("Skapa arbetsorder")));
+  });
+});
+
+describe("the assistant beside the page", () => {
+  it("opens as a panel on a computer and as a page on a phone", () => {
+    assert.equal(opensAsPanel(1280), true);
+    assert.equal(opensAsPanel(390), false);
   });
 });

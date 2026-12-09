@@ -192,6 +192,13 @@ describe("describeEntry", () => {
     );
   });
 
+  it("describes an approved assistant proposal", () => {
+    assert.equal(
+      describeEntry(entry("assistant.proposal_executed", { kind: "work_order", title: "Skapa arbetsorder" })),
+      "Godkände assistentens förslag: Skapa arbetsorder",
+    );
+  });
+
   it("describes every action the filters offer", () => {
     for (const group of AUDIT_FILTERS) {
       for (const action of group.actions) {

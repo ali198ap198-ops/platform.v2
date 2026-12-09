@@ -1,9 +1,12 @@
-"""The business assistant: Dagens läge and questions on live data.
+"""The business assistant: Dagens läge, questions on live data, and
+action proposals the user approves.
 
 Every endpoint takes the tenant and role from the signed-in user
 (require_workshop_permission), so a tool can never read another tenant's
 data, and each tool checks the role before it reads.
 """
+
+import uuid
 
 from typing import Literal
 
@@ -16,6 +19,7 @@ from app.security.permissions import Permission
 from app.services.ai_router.router import ai_router
 from app.services.assistant import answer as answer_service
 from app.services.assistant import briefing as briefing_service
+from app.services.assistant import proposals
 from app.workshop.dependencies import WorkshopActor, require_workshop_permission
 
 
@@ -56,6 +60,22 @@ async def get_briefing_summary(db: Session = Depends(get_db), actor: WorkshopAct
 
 @router.post("/ask")
 async def ask(data: Question, db: Session = Depends(get_db), actor: WorkshopActor = Depends(assistant_user)):
-    """An answer from live data and its sources. Reads only."""
+    """An answer from live data, its sources, and proposals (saved as
+    pending). Workshop data is only read."""
     history = [message.model_dump() for message in data.history]
     return await answer_service.answer(db, actor, data.question.strip(), history=history)
+
+
+@router.post("/proposals/{proposal_id}/execute")
+def execute_proposal(proposal_id: uuid.UUID, db: Session = Depends(get_db),
+                     actor: WorkshopActor = Depends(assistant_user)):
+    """"Godkänn och utför": runs the proposal once, for the user it was made
+    for, if their role still allows it; audited."""
+    return proposals.execute(db, actor, proposal_id)
+
+
+@router.post("/proposals/{proposal_id}/cancel")
+def cancel_proposal(proposal_id: uuid.UUID, db: Session = Depends(get_db),
+                    actor: WorkshopActor = Depends(assistant_user)):
+    """"Avbryt": the proposal can no longer be executed."""
+    return proposals.cancel(db, actor, proposal_id)
