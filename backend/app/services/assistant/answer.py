@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.services.ai_router.router import AIUnavailable, ai_router
 from app.services.assistant import briefing as briefing_service
-from app.services.assistant import tools
+from app.services.assistant import proposals, tools
 from app.services.assistant.facts import ToolResult
 from app.workshop.dependencies import WorkshopActor
 
@@ -43,6 +43,11 @@ TOPICS = {
 }
 
 
+WANTS_COUNT = r"(skapa|gör|lägg upp|förbered|utkast).*(inventer)|kontrollinventer"
+WANTS_ORDER = r"(skapa|ny|lägg upp|utkast|förbered).*(arbetsorder|order)"
+WANTS_TEXT = r"servicerapport|arbetsbeskrivning|kundvänlig|snygga till|strukturera|skriv om"
+
+
 def topics_of(question: str) -> list[str]:
     found = [topic for topic, pattern in TOPICS.items() if re.search(pattern, question, re.I)]
     return found or ["work_orders"]
@@ -57,6 +62,38 @@ async def ask_model(prompt: str, system_prompt: str, history: list[dict[str, str
     except (Exception, asyncio.CancelledError) as error:  # noqa: BLE001 - any model failure means "no answer"
         logger.warning("Language model did not answer: %s", type(error).__name__)
         return None
+
+
+async def polish(notes: str) -> tuple[str, bool]:
+    """A technician's notes as a customer-friendly work description: by the
+    model if it answers, else tidied by rules. Returns (text, by_model)."""
+    answer = await ask_model(
+        notes,
+        "Skriv om teknikerns anteckning till en kort, saklig och kundvänlig arbetsbeskrivning på "
+        "svenska för en servicerapport. Använd bara det som står i anteckningen; lägg inte till "
+        "åtgärder, delar, mått eller siffror. Svara med enbart texten.",
+    )
+    if answer and answer.strip():
+        return answer.strip(), True
+    return proposals.tidy(notes), False
+
+
+async def build_proposals(db: Session, actor: WorkshopActor, question: str) -> list[dict]:
+    """Proposals the question asks for, saved as pending. Nothing else
+    changes until the user approves one."""
+    found = []
+    if re.search(WANTS_COUNT, question, re.I):
+        found.append(proposals.stock_count_for_negative(db, actor))
+    if re.search(WANTS_TEXT, question, re.I):
+        order = proposals.find_order(db, actor, question)
+        if order is not None and proposals.may_write_text(actor, order):
+            notes = proposals.after_colon(question) or order.work_text or ""
+            if notes.strip():
+                text, by_model = await polish(notes)
+                found.append(proposals.work_text_draft(db, actor, order, text, by_model))
+    elif re.search(WANTS_ORDER, question, re.I):
+        found.append(proposals.work_order_draft(db, actor, question))
+    return [proposal for proposal in found if proposal]
 
 
 async def run_tools(db: Session, actor: WorkshopActor, question: str) -> tuple[list[ToolResult], list[str]]:
@@ -99,6 +136,7 @@ def _sources(results: list[ToolResult], role: str) -> list[dict]:
 async def answer(db: Session, actor: WorkshopActor, question: str,
                  history: list[dict[str, str]] | None = None) -> dict:
     results, refused = await run_tools(db, actor, question)
+    found_proposals = await build_proposals(db, actor, question)
     facts_text = "\n\n".join(result.as_text() for result in results) or "Inga fakta hittades."
     prompt_facts = facts_text
     if refused:
@@ -126,6 +164,7 @@ async def answer(db: Session, actor: WorkshopActor, question: str,
         "refused": sorted(set(refused)),
         "facts": [result.as_dict(actor.role) for result in results],
         "sources": _sources(results, actor.role),
+        "proposals": found_proposals,
         "model": ai_router.model if mode == "ai" else None,
     }
 

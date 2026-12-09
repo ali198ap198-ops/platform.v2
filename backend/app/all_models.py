@@ -11,6 +11,7 @@ from app.core.idempotency import IdempotencyRecordDB
 from app.database import Base
 from app.feedback.models import FeedbackDB
 from app.security.models import LoginAttemptDB, RefreshTokenDB, UserDB
+from app.services.assistant.models import AssistantProposalDB
 from app.services.knowledge.models import KnowledgeChunkDB, KnowledgeDocumentDB
 from app.tenants.db_models import TenantDB
 from app.workshop.models import (
@@ -57,6 +58,7 @@ MODELS = (
     StockMovementDB,
     IdempotencyRecordDB,
     FeedbackDB,
+    AssistantProposalDB,
 )
 
 metadata = Base.metadata

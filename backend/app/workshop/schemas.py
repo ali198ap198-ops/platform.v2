@@ -1174,6 +1174,8 @@ class StockCountCreate(BaseModel):
     location_id: uuid.UUID | None = None
     # A rolling count: how many parts, those counted longest ago first.
     parts: int | None = Field(default=None, ge=1, le=MAX_ROLLING_PARTS)
+    # Only these parts: a targeted count, e.g. of parts with negative stock.
+    part_ids: list[uuid.UUID] | None = Field(default=None, min_length=1, max_length=500)
     notes: CountText | None = None
 
     @model_validator(mode="after")

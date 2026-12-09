@@ -554,6 +554,8 @@ class StockCountService:
                 query = query.where((StockBalanceDB.quantity != 0) | StockBalanceDB.needs_count)
             if scope is not None:
                 query = query.where(StockBalanceDB.location_id.in_(scope))
+            if data.part_ids:
+                query = query.where(StockBalanceDB.part_id.in_(data.part_ids))
 
             busy = set(db.execute(
                 select(StockCountLineDB.part_id, StockCountLineDB.location_id)

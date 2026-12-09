@@ -5,7 +5,8 @@ import { useApiClient } from "../api/query";
 import { useOffline } from "../offline/OfflineContext";
 import type { UserRole } from "../shared/roles";
 import BriefingPanel, { SourceLinks } from "./BriefingPanel";
-import { ASK_PARAM, OFFLINE_TEXT, answerBlocks, answerNotice, historyFor, quickQuestions, type AssistantAnswer, type ChatEntry } from "./assistant";
+import ProposalCard from "./ProposalCard";
+import { ASK_PARAM, OFFLINE_TEXT, answerBlocks, answerNotice, historyFor, proposalHints, quickQuestions, type AssistantAnswer, type ChatEntry } from "./assistant";
 
 function errorText(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
@@ -99,6 +100,12 @@ function AssistantView({ role, showBriefing = true }: Props) {
         ))}
       </div>
 
+      {proposalHints(role).length > 0 && (
+        <p className="assistant-hint">
+          Assistenten kan också förbereda åtgärder som du godkänner, t.ex. "{proposalHints(role).join('" eller "')}".
+        </p>
+      )}
+
       <div className="assistant-messages" aria-live="polite">
         {entries.map((entry, index) =>
           entry.role === "user" ? (
@@ -115,6 +122,9 @@ function AssistantView({ role, showBriefing = true }: Props) {
               ))}
               <AnswerText text={entry.content} />
               <SourceLinks sources={entry.answer.sources} />
+              {entry.answer.proposals.map((proposal) => (
+                <ProposalCard key={proposal.id} proposal={proposal} />
+              ))}
             </div>
           ),
         )}
@@ -152,7 +162,7 @@ function AssistantView({ role, showBriefing = true }: Props) {
           <Send size={16} aria-hidden="true" />
         </button>
       </form>
-      <p className="assistant-disclaimer">Siffror och länkar kommer direkt ur systemet. Assistenten ändrar ingenting.</p>
+      <p className="assistant-disclaimer">Siffror och länkar kommer direkt ur systemet. Assistenten ändrar inget utan ditt godkännande.</p>
     </div>
   );
 }
