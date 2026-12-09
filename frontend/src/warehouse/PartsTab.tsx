@@ -1,4 +1,5 @@
 import { useMemo, useState, type FormEvent } from "react";
+import { useSearchParams } from "react-router";
 import type { Part, PartCreate, StockLocation, WorkshopUser } from "../shared/types";
 import { workshopErrorMessage } from "../shared/messages";
 import { buildPartSearchIndex, searchParts } from "./partSearch";
@@ -50,7 +51,9 @@ function PartsTab({
   const [query, setQuery] = useState("");
   // The open panel's part is looked up in `parts`, so it always shows the
   // latest numbers, barcodes and prices.
-  const [open, setOpen] = useState<OpenPanel>(null);
+  // /lager/artiklar?artikel=<id> (a link from the assistant) opens the card.
+  const linkedPart = useSearchParams()[0].get("artikel");
+  const [open, setOpen] = useState<OpenPanel>(linkedPart ? { partId: linkedPart, kind: "card" } : null);
   const [articleNumber, setArticleNumber] = useState("");
   const [draft, setDraft] = useState<PartDraft>(EMPTY_DRAFT);
   const [initialStock, setInitialStock] = useState("0");

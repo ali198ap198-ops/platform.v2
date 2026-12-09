@@ -675,3 +675,9 @@ def _priced_order(db: Session, tenant_id: uuid.UUID, work_order: WorkOrderDB) ->
 
 
 work_order_service = WorkOrderService()
+
+
+def priced_basis(db: Session, tenant_id: uuid.UUID, work_order: WorkOrderDB) -> dict:
+    """The order's invoice basis as the office sees it: frozen once
+    invoiced, else at today's prices. Read-only."""
+    return _priced_order(db, tenant_id, work_order)["basis"]
