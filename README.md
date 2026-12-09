@@ -87,7 +87,9 @@ En guide för att demonstrera och testa Fältkoll finns i [`docs/demo-guide.md`]
 - Ändringslogg: vem som skapat och ändrat användare, roller och lösenord, ändrat priser och timmar, fakturerat och godkänt räkningar, och när. Loggen sparas i samma transaktion som ändringen och kan inte ändras i efterhand. Administratörer ser den under "Ändringslogg".
 - Hälsokontroller (`/health` och `/health/ready`), strukturerad loggning med request-id och säkerhetshuvuden på alla svar. I produktion vägrar servern starta om hemligheter, cookie-inställningar eller CORS inte är satta.
 - Strikt separering av data mellan företag (multi-tenancy).
-- AI-assistent och dokumentsökning (RAG) över uppladdade PDF-dokument, med lokal AI-bearbetning via Ollama.
+- Verksamhetsassistent (menyn "AI-assistent", `backend/app/services/assistant/`): "Dagens prioriteringar" per roll (kontor, lager, tekniker) och svar på frågor om arbetsordrar, fakturering, lager, servicebilar, maskinhistorik och manualer. Alla siffror räknas fram i Python av skrivskyddade verktyg som ärver användarens företag och roll. Språkmodellen formulerar bara svaret, och varje svar har klickbara källor. En tekniker får aldrig fakturabelopp eller priser. Prioriteringarna fungerar utan AI.
+- Val av språkmodell i `.env`: `AI_PROVIDER=ollama` (lokal), `openai` (valfritt OpenAI-kompatibelt API, t.ex. EU-hostat, med `OPENAI_BASE_URL`, `OPENAI_API_KEY` och `OPENAI_MODEL`) eller `none` (regelbaserat, utan modell). Om modellen inte svarar inom `AI_TIMEOUT_SECONDS` visas nyckeltalen och länkarna med ett lugnt meddelande.
+- Dokumentsökning (RAG) över uppladdade PDF-dokument.
 - Kunskapsbas: PDF-dokument kan laddas upp, listas och indexeras om, inom den egna tenanten. Det kräver behörigheten att hantera kunskapsbasen.
 
 AI är ett stöd för att tolka data som redan är tillförlitligt registrerad. AI kan inte veta att en artikel har tagits om uttaget aldrig registrerats.

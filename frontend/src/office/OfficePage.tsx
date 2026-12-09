@@ -15,6 +15,8 @@ import { PRIORITIES, PRIORITY_LABELS, flagsPriority, formatHours, officeGroups, 
 import { todayIso } from "../shared/lots";
 import type { Customer, Job, Machine, Person, Priority, StockPart } from "../shared/jobTypes";
 import { personName } from "../shared/utils";
+import BriefingPanel from "../ai/BriefingPanel";
+import { hasAssistant } from "../ai/assistant";
 
 type Props = {
   apiRequest: ApiRequest;
@@ -188,6 +190,7 @@ function OfficePage({ apiRequest, currentUser, view }: Props) {
         <p className="job-note">Hämtar...</p>
       ) : view === "orders" ? (
         <>
+          {hasAssistant(currentUser.role) && <BriefingPanel />}
           <input
             className="job-search"
             type="search"

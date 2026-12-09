@@ -67,8 +67,21 @@ class Settings(BaseSettings):
     # The interactive API documentation (/docs). Off in production.
     API_DOCS: bool = True
 
+    # Which language model answers the assistant: "ollama" (local),
+    # "openai" (any OpenAI-compatible chat API, e.g. an EU-hosted model) or
+    # "none" (rule-based: facts and links only, no model).
+    AI_PROVIDER: Literal["ollama", "openai", "none"] = "ollama"
+    # Seconds to wait for the model before answering with the facts alone.
+    AI_TIMEOUT_SECONDS: float = Field(default=120.0, gt=0, le=600)
+
     OLLAMA_BASE_URL: str = "http://localhost:11434"
     OLLAMA_MODEL: str = "llama3.1:8b"
+
+    # For AI_PROVIDER=openai: the API's base URL (ending in /v1), its key
+    # and the model name.
+    OPENAI_BASE_URL: str = "https://api.openai.com/v1"
+    OPENAI_API_KEY: str = ""
+    OPENAI_MODEL: str = ""
 
     # Uploaded files (part images, work order photos, knowledge documents).
     # A volume that the backup includes in the Docker setup.
