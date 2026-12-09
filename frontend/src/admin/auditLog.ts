@@ -78,6 +78,7 @@ export const AUDIT_FILTERS: ReadonlyArray<{ label: string; actions: readonly str
     label: "Pyramid",
     actions: ["integration.settings_changed", "integration.imported", "integration.exported"],
   },
+  { label: "Assistenten", actions: ["assistant.proposal_executed"] },
 ];
 
 const INTEGRATION_ENTITY_TEXT: Record<string, string> = {
@@ -305,6 +306,8 @@ export function describeEntry(entry: AuditEntry): string {
       return d.entity === "invoices"
         ? `Exporterade ${swedishNumber(d.orders)} fakturaunderlag till Pyramid (${text(d.file_name)})`
         : `Exporterade ${swedishNumber(d.records)} ${integrationEntity(d.entity)} till Pyramid (${text(d.file_name)})`;
+    case "assistant.proposal_executed":
+      return `Godkände assistentens förslag: ${text(d.title)}`;
     default:
       return entry.action;
   }

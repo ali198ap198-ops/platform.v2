@@ -54,6 +54,8 @@ import WithdrawalsTab from "./WithdrawalsTab";
 import ReconciliationsTab from "./ReconciliationsTab";
 import ReceiptsTab from "./ReceiptsTab";
 import OverviewTab from "./OverviewTab";
+import BriefingPanel from "../ai/BriefingPanel";
+import { hasAssistant } from "../ai/assistant";
 import type { WarehouseTab } from "../app/navigation";
 import LocationsTab, { type LocationActions } from "./LocationsTab";
 import TransfersTab from "./TransfersTab";
@@ -584,6 +586,7 @@ function WarehousePage({ apiRequest, currentUser, tab, onTab: setTab }: Warehous
         <LotLoaderContext.Provider value={loadLots}>
         <UserDirectoryContext.Provider value={userDirectory}>
           <div hidden={tab !== "overview"}>
+            {tab === "overview" && hasAssistant(currentUser.role) && <BriefingPanel />}
             <OverviewTab
               workOrders={data.workOrders}
               parts={data.parts}

@@ -3,15 +3,18 @@ import { useNavigate, useParams } from "react-router";
 import { Bot, Loader2, MessageSquare, Plus, Send, User } from "lucide-react";
 import { useApiClient, useApiQuery } from "../api/query";
 import { PATHS } from "../app/navigation";
+import type { UserRole } from "../shared/roles";
+import AssistantView from "./AssistantView";
+import { hasAssistant } from "./assistant";
 import type { Conversation } from "./types";
 
 function errorText(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }
 
-// The AI assistant: questions answered from the company's documents. Each
-// conversation has its own address, /ai/<id>; /ai starts a new one.
-function ChatPage() {
+// The platform administrator's chat: questions answered from documents.
+// Each conversation has its own address, /ai/<id>; /ai starts a new one.
+function DocumentChat() {
   const { request } = useApiClient();
   const navigate = useNavigate();
   const { conversationId } = useParams();
@@ -166,6 +169,24 @@ function ChatPage() {
         </form>
         <p className="chat-disclaimer">AI-svar kan innehålla fel. Kontrollera alltid viktig teknisk information.</p>
       </div>
+    </div>
+  );
+}
+
+// /ai: the business assistant for the workshop roles (Dagens
+// prioriteringar, quick questions, answers from live data with sources);
+// the document chat for a platform administrator, who has no company data.
+function ChatPage({ role }: { role: UserRole }) {
+  if (!hasAssistant(role)) return <DocumentChat />;
+  return (
+    <div className="page assistant-page">
+      <div className="page-heading">
+        <div>
+          <h1>Assistent</h1>
+          <p>Dagens läge och svar ur era egna data, med länkar till källorna.</p>
+        </div>
+      </div>
+      <AssistantView role={role} />
     </div>
   );
 }

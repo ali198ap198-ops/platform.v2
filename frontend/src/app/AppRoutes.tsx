@@ -1,5 +1,5 @@
 import { Suspense, lazy, type ReactNode } from "react";
-import { Link, Navigate, Route, Routes, useNavigate, useParams } from "react-router";
+import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router";
 import { useApiClient } from "../api/query";
 import { WORKSHOP_ROLES, canManageDocuments, canManageUsers, canUseAiAssistant, hasOwnJobs, worksInTheField } from "../shared/roles";
 import type { AppUser } from "../shared/types";
@@ -57,8 +57,11 @@ function WarehouseRoute({ user }: { user: AppUser }) {
   const { request } = useApiClient();
   const navigate = useNavigate();
   const tab = warehouseTab(useParams().tab);
+  // A link with ?artikel= or ?inventering= opens its card, also when the
+  // warehouse is already open.
+  const { search } = useLocation();
   if (!tab) return <NotFound user={user} />;
-  return <WarehousePage apiRequest={request} currentUser={user} tab={tab} onTab={(next) => navigate(warehousePath(next))} />;
+  return <WarehousePage key={search} apiRequest={request} currentUser={user} tab={tab} onTab={(next) => navigate(warehousePath(next))} />;
 }
 
 // Every address of the app, each behind the permission its page needs.
@@ -87,7 +90,7 @@ function AppRoutes({ user, onLogout }: Props) {
 
         <Route path="lager/:tab?" element={only(workshop, <WarehouseRoute user={user} />)} />
 
-        <Route path="ai/:conversationId?" element={only(canUseAiAssistant(user.role), <ChatPage />)} />
+        <Route path="ai/:conversationId?" element={only(canUseAiAssistant(user.role), <ChatPage role={user.role} />)} />
         <Route path="dokumentation" element={only(canManageDocuments(user.role), <KnowledgePage />)} />
         <Route path="anvandare" element={only(canManageUsers(user.role), <UsersPage currentUser={user} />)} />
         <Route path="andringslogg" element={only(canManageUsers(user.role), <AuditLogPage />)} />

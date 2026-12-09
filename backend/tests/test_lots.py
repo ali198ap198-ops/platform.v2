@@ -887,7 +887,9 @@ def test_the_workshop_day_follows_its_time_zone(monkeypatch):
     monkeypatch.setattr(lots_module.settings, "WORKSHOP_TIMEZONE", "Pacific/Pago_Pago")
     behind = lots_module.today()
 
-    assert ahead - behind == timedelta(days=1)
+    # UTC+14 and UTC-11 are 25 hours apart: one day, or two during the
+    # hour when Kiritimati has already reached the day after tomorrow.
+    assert ahead - behind in (timedelta(days=1), timedelta(days=2))
 
 
 # -------------------------

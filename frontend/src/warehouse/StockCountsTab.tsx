@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { useSearchParams } from "react-router";
 import type {
   Part,
   StockCountCreate,
@@ -54,7 +55,9 @@ function StockCountsTab({
   actions,
 }: Props) {
   const userDirectory = useUserDirectory();
-  const [openId, setOpenId] = useState<string | null>(null);
+  // /lager/inventering?inventering=<id> (a link from the assistant) opens it.
+  const linkedCount = useSearchParams()[0].get("inventering");
+  const [openId, setOpenId] = useState<string | null>(linkedCount);
   const [kind, setKind] = useState<StockCountKind>("full");
   // Empty: the default name for the kind and today.
   const [name, setName] = useState("");

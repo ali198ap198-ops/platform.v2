@@ -13,6 +13,7 @@ from app.core.system_router import router as system_router
 from app.feedback.router import router as feedback_router
 from app.security.auth_router import router as auth_router
 from app.security.users_router import router as users_router
+from app.services.assistant.router import router as assistant_router
 from app.services.knowledge.router import router as knowledge_router
 from app.tenants.router import router as tenants_router
 from app.workshop.routers import router as workshop_router
@@ -58,6 +59,7 @@ def create_app() -> FastAPI:
         workshop_router,
         conversations_router,
         knowledge_router,
+        assistant_router,
         feedback_router,
     ):
         app.include_router(router)

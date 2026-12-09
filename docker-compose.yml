@@ -35,8 +35,13 @@ x-backend-environment: &backend-environment
   WORKSHOP_MILEAGE_RATE: ${WORKSHOP_MILEAGE_RATE:-}
   WORKSHOP_VAT_PERCENT: ${WORKSHOP_VAT_PERCENT:-25}
   WORKSHOP_TIMEZONE: ${WORKSHOP_TIMEZONE:-Europe/Stockholm}
+  AI_PROVIDER: ${AI_PROVIDER:-ollama}
+  AI_TIMEOUT_SECONDS: ${AI_TIMEOUT_SECONDS:-120}
   OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
   OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.1:8b}
+  OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  OPENAI_MODEL: ${OPENAI_MODEL:-}
   TZ: ${TZ:-Europe/Stockholm}
 
 x-hardening: &hardening

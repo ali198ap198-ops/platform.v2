@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { Suspense, lazy, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
-import { CircleHelp, ClipboardList, Ellipsis, FileText, History, Inbox, LogOut, Menu, MessageSquare, MessageSquarePlus, Monitor, Moon, Package, Sun, Users, Wrench, type LucideIcon } from "lucide-react";
+import { CircleHelp, Sparkles, X, ClipboardList, Ellipsis, FileText, History, Inbox, LogOut, Menu, MessageSquare, MessageSquarePlus, Monitor, Moon, Package, Sun, Users, Wrench, type LucideIcon } from "lucide-react";
 import { THEME_LABELS, applyTheme, nextTheme, readTheme, type ThemeChoice } from "../design/theme";
 import { useOffline } from "../offline/OfflineContext";
 import SyncStatus from "../offline/SyncStatus";
@@ -10,8 +10,12 @@ import FeedbackDialog from "../feedback/FeedbackDialog";
 import { useApiQuery } from "../api/query";
 import { helpSeen, markHelpSeen } from "./help";
 import { canManageUsers, roleLabel, type UserRole } from "../shared/roles";
-import { activeItem, bottomNavigation, navigationFor, type NavItem, type NavKey } from "./navigation";
+import { PATHS, activeItem, bottomNavigation, navigationFor, type NavItem, type NavKey } from "./navigation";
 import { personName } from "../shared/utils";
+import { hasAssistant, opensAsPanel, urgentCount, type Briefing } from "../ai/assistant";
+
+// Loaded when the panel is first opened.
+const AssistantView = lazy(() => import("../ai/AssistantView"));
 
 const THEME_ICONS: Record<ThemeChoice, LucideIcon> = { auto: Monitor, light: Sun, dark: Moon };
 
@@ -62,6 +66,11 @@ function Layout({ user, onLogout }: Props) {
     setWelcome(false);
   };
   const [theme, setTheme] = useState<ThemeChoice>(readTheme);
+  // The assistant beside any page, on a computer; the button shows how many
+  // of today's priorities are urgent. On a phone it opens the assistant page.
+  const assistant = hasAssistant(user.role);
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const urgent = urgentCount(useApiQuery<Briefing>(assistant ? "/assistant/briefing" : null).data);
   // Signing out with changes that wait asks first.
   const [confirmLogout, setConfirmLogout] = useState(false);
   const waiting = useOffline().entries.length;
@@ -171,6 +180,22 @@ function Layout({ user, onLogout }: Props) {
           </button>
           <span className="topbar-title">{current?.label ?? "Fältkoll"}</span>
           <SyncStatus />
+          {assistant && (
+            <button
+              type="button"
+              className={`menu-button assistant-button${assistantOpen ? " active" : ""}`}
+              onClick={() => {
+                if (opensAsPanel(window.innerWidth)) setAssistantOpen(!assistantOpen);
+                else navigate(PATHS.chat);
+              }}
+              aria-label={`Assistent${urgent ? `, ${urgent} viktiga punkter idag` : ""}`}
+              aria-expanded={assistantOpen}
+              title="Assistent"
+            >
+              <Sparkles size={20} aria-hidden="true" />
+              {urgent > 0 && <span className="assistant-button-badge">{urgent}</span>}
+            </button>
+          )}
           <button
             type="button"
             className="menu-button"
@@ -230,6 +255,20 @@ function Layout({ user, onLogout }: Props) {
           <Outlet />
         </section>
       </main>
+
+      {assistantOpen && (
+        <aside className="assistant-panel" aria-label="Assistent">
+          <div className="assistant-panel-head">
+            <strong>Assistent</strong>
+            <button type="button" className="menu-button" onClick={() => setAssistantOpen(false)} aria-label="Stäng assistenten">
+              <X size={18} aria-hidden="true" />
+            </button>
+          </div>
+          <Suspense fallback={<p className="muted">Hämtar...</p>}>
+            <AssistantView role={user.role} />
+          </Suspense>
+        </aside>
+      )}
 
       {helpOpen && (
         <HelpPanel
