@@ -3,7 +3,8 @@
 Fältkoll körs på en egen server med Docker Compose. Allt som skiljer en
 installation från en annan står i `.env`, så samma filer fungerar hos vilken
 svensk eller EU-baserad leverantör som helst. Domänen är `havra.se`,
-registrerad hos Strato, och appen ligger på `app.havra.se`.
+registrerad hos Strato, och appen ligger på `app.havra.se`. Servern är en
+VPS hos GleSYS i Sverige.
 
 ## 1. Vad som körs
 

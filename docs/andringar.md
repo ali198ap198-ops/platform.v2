@@ -82,6 +82,7 @@ downgrade som är provad i CI; vad en downgrade raderar står i
   jobb".
 - Domänen är `havra.se`, registrerad hos Strato; appen ligger på
   `app.havra.se`.
+- Servern är en VPS hos GleSYS i Sverige, till en början utan lokal AI.
 
 ## Det som återstår
 
