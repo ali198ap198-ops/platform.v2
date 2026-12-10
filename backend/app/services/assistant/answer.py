@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.services.ai_router.router import AIUnavailable, ai_router
 from app.services.assistant import briefing as briefing_service
+from app.services import assistant_ops
 from app.services.assistant import proposals, tools
 from app.services.assistant.facts import ToolResult
 from app.workshop.dependencies import WorkshopActor
@@ -42,6 +43,11 @@ TOPICS = {
     "manuals": r"manual|instruktion|dokument|felkod|hur (gör|byter|monterar|kontrollerar)|moment|åtdragning|specifikation",
 }
 
+
+# Questions about the live state (assistant_ops): deviations against the
+# company's balance, machines to replace and the pickup time, the day.
+LIVE_STATE = (r"avvik|företagets saldo|\berp\b|byt(a|as)? ut|bytas|utbyte|hämta in|inhämt|kritisk"
+              r"|först idag|ta tag i först|dagens läge")
 
 WANTS_COUNT = r"(skapa|gör|lägg upp|förbered|utkast).*(inventer)|kontrollinventer"
 WANTS_ORDER = r"(skapa|ny|lägg upp|utkast|förbered).*(arbetsorder|order)"
@@ -100,7 +106,15 @@ async def run_tools(db: Session, actor: WorkshopActor, question: str) -> tuple[l
     """The tools the question is about that the caller may use, and a note
     for each the caller may not."""
     results, refused = [], []
+    live = bool(re.search(LIVE_STATE, question, re.I))
+    if live:
+        results += assistant_ops.live_results(db, actor, question)
     for topic in topics_of(question):
+        # The live state already has the deviations and the machines.
+        if live and topic == "stock":
+            continue
+        if live and topic == "machine_history" and not tools.find_machines(db, actor.tenant_id, question):
+            continue
         if topic == "billing":
             if not tools.sees_finance(actor):
                 refused.append(tools.OFFICE_ONLY)
