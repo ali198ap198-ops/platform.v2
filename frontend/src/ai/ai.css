@@ -630,3 +630,71 @@
   border-color: var(--color-line);
   opacity: 0.8;
 }
+
+/* "Dagens läge & realtidsavvikelser" on the assistant page (ChatPage). */
+.live-status {
+  padding: var(--space-3) var(--space-4);
+  margin-bottom: var(--space-3);
+}
+
+.live-status-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.live-status-heading h2 {
+  margin: 0;
+  font-size: var(--text-md);
+}
+
+.live-status-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--text-sm);
+}
+
+.live-figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+}
+
+.live-figure {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+}
+
+.live-figure.alert {
+  border-color: var(--color-warning-border);
+}
+
+.live-figure dt {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.live-figure dd {
+  margin: 0;
+  font-size: var(--text-lg, 1.25rem);
+  font-weight: 700;
+}
+
+.live-points {
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-4);
+  font-size: var(--text-sm);
+}
+
+.live-points li {
+  padding: 2px 0;
+}
+
+.live-note {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-sm);
+}

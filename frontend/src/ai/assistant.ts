@@ -19,7 +19,61 @@ export type BriefingItem = {
   source: Source | null;
 };
 
-export type Briefing = { generated_at: string; items: BriefingItem[] };
+export type LivePoint = Omit<BriefingItem, "source">;
+
+export type LiveMachine = {
+  id: string;
+  label: string;
+  status: "ok" | "bevaka" | "byt_snart";
+  reason: string;
+  jobs_12m: number;
+  hours_12m: number;
+  pickup: { hours: number; basis: "maskin" | "modell" | "schablon"; text: string };
+  in_stock: { article_number: string; name: string; quantity: number; unit: string }[];
+  // Only for roles that see prices (never a technician).
+  cost_12m?: number;
+};
+
+// The real-time state from backend/app/services/assistant_ops.py.
+export type LiveState = {
+  generated_at: string;
+  today: LivePoint[];
+  stock: {
+    erp: { available: boolean; note: string };
+    counts: { negative: number; below_min: number; count_diffs: number; order_shortages: number; erp_diffs: number };
+    total: number;
+    items: { kind: string; text: string; source: Source }[];
+  };
+  machines: { counts: Record<LiveMachine["status"], number>; items: LiveMachine[] };
+  sees_prices: boolean;
+};
+
+export type Briefing = { generated_at: string; items: BriefingItem[]; live?: LiveState };
+
+/** The four quick questions on the assistant page, the same for every role. */
+export const LIVE_QUESTIONS = [
+  "Vad ska jag ta tag i först idag?",
+  "Vilka lageravvikelser har vi mot företagets saldo just nu?",
+  "Vilka maskiner bör bytas ut snart?",
+  "Hur lång tid tar det att hämta in och åtgärda mest kritiska maskinen?",
+] as const;
+
+export type LiveFigure = { key: string; label: string; value: number; alert: boolean };
+
+/** The figures in "Dagens läge & realtidsavvikelser", in reading order. */
+export function liveFigures(live: LiveState): LiveFigure[] {
+  const c = live.stock.counts;
+  return [
+    { key: "stock", label: "Lageravvikelser", value: live.stock.total, alert: live.stock.total > 0 },
+    { key: "negative", label: "Negativa saldon", value: c.negative, alert: c.negative > 0 },
+    { key: "shortage", label: "Brist mot ordrar", value: c.order_shortages, alert: c.order_shortages > 0 },
+    { key: "replace", label: "Maskiner att byta", value: live.machines.counts.byt_snart, alert: live.machines.counts.byt_snart > 0 },
+    { key: "watch", label: "Att bevaka", value: live.machines.counts.bevaka, alert: false },
+  ];
+}
+
+/** How often the box refreshes while the page is open and online. */
+export const LIVE_REFRESH_MS = 60_000;
 
 export type ToolFacts = { tool: string; title: string; facts: string[]; sources: Source[] };
 

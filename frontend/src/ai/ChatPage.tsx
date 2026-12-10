@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate, useParams } from "react-router";
-import { Bot, Loader2, MessageSquare, Plus, Send, User } from "lucide-react";
+import { Bot, CloudOff, Loader2, MessageSquare, Plus, RefreshCw, Send, User } from "lucide-react";
 import { useApiClient, useApiQuery } from "../api/query";
 import { PATHS } from "../app/navigation";
 import type { UserRole } from "../shared/roles";
+import { useOffline } from "../offline/OfflineContext";
 import AssistantView from "./AssistantView";
-import { hasAssistant } from "./assistant";
+import { LIVE_QUESTIONS, LIVE_REFRESH_MS, hasAssistant, liveFigures, type Briefing } from "./assistant";
 import type { Conversation } from "./types";
 
 function errorText(error: unknown, fallback: string): string {
@@ -173,10 +174,77 @@ function DocumentChat() {
   );
 }
 
+/** "Dagens läge & realtidsavvikelser": live figures from
+ * /assistant/briefing, refreshed every minute while online; offline it
+ * keeps what it showed last and says that it needs a connection. */
+function LiveStatus({ onAsk }: { onAsk: (question: string) => void }) {
+  const briefing = useApiQuery<Briefing>("/assistant/briefing");
+  const { online } = useOffline();
+  // The latest reload, for the timer below (reload is new every render).
+  const reloadRef = useRef(briefing.reload);
+  useEffect(() => {
+    reloadRef.current = briefing.reload;
+  });
+
+  useEffect(() => {
+    if (!online) return;
+    reloadRef.current();
+    const timer = window.setInterval(() => reloadRef.current(), LIVE_REFRESH_MS);
+    return () => window.clearInterval(timer);
+  }, [online]);
+
+  const live = briefing.data?.live;
+  return (
+    <section className="live-status card" aria-label="Dagens läge och realtidsavvikelser">
+      <div className="live-status-heading">
+        <h2>Dagens läge &amp; realtidsavvikelser</h2>
+        {live && (
+          <span className="muted live-status-time">
+            <RefreshCw size={12} aria-hidden="true" />
+            {new Date(live.generated_at).toLocaleTimeString("sv-SE", { hour: "2-digit", minute: "2-digit" })}
+          </span>
+        )}
+      </div>
+      {!online && (
+        <p className="assistant-offline" role="status">
+          <CloudOff size={15} aria-hidden="true" />
+          Kräver uppkoppling. Siffrorna nedan är från senaste uppdateringen.
+        </p>
+      )}
+      {briefing.error !== null && !live && <p className="notice error">{errorText(briefing.error, "Kunde inte hämta dagens läge.")}</p>}
+      {!live && briefing.error === null && <p className="muted">Hämtar...</p>}
+      {live && (
+        <>
+          <dl className="live-figures">
+            {liveFigures(live).map((figure) => (
+              <div key={figure.key} className={`live-figure ${figure.alert ? "alert" : ""}`}>
+                <dt>{figure.label}</dt>
+                <dd>{figure.value}</dd>
+              </div>
+            ))}
+          </dl>
+          <ol className="live-points">
+            {live.today.map((point) => (
+              <li key={point.key} className={point.severity}>
+                <button type="button" className="link-button" onClick={() => onAsk(point.question)} disabled={!online}>
+                  <strong>{point.title}</strong>
+                </button>
+                <span className="muted"> {point.detail}</span>
+              </li>
+            ))}
+          </ol>
+          {!live.stock.erp.available && <p className="live-note muted">{live.stock.erp.note}</p>}
+        </>
+      )}
+    </section>
+  );
+}
+
 // /ai: the business assistant for the workshop roles (Dagens
 // prioriteringar, quick questions, answers from live data with sources);
 // the document chat for a platform administrator, who has no company data.
 function ChatPage({ role }: { role: UserRole }) {
+  const askRef = useRef<((question: string) => void) | null>(null);
   if (!hasAssistant(role)) return <DocumentChat />;
   return (
     <div className="page assistant-page">
@@ -186,7 +254,8 @@ function ChatPage({ role }: { role: UserRole }) {
           <p>Dagens läge och svar ur era egna data, med länkar till källorna.</p>
         </div>
       </div>
-      <AssistantView role={role} />
+      <LiveStatus onAsk={(question) => askRef.current?.(question)} />
+      <AssistantView role={role} showBriefing={false} questions={LIVE_QUESTIONS} askRef={askRef} />
     </div>
   );
 }
