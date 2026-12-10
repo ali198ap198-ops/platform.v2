@@ -400,7 +400,7 @@ export function machineAndCustomer(state: State, order: WorkOrder): [Machine | n
   return [machine, customer];
 }
 
-function orderRate(order: WorkOrder, customer: Customer | null, prices: CompanyPrices): [number, "order" | "customer" | "company"] {
+export function orderRate(order: WorkOrder, customer: Customer | null, prices: CompanyPrices): [number, "order" | "customer" | "company"] {
   if (order.hourly_rate !== null) return [order.hourly_rate, "order"];
   if (customer?.hourly_rate !== null && customer?.hourly_rate !== undefined) return [customer.hourly_rate, "customer"];
   return [prices.hourly_rate, "company"];

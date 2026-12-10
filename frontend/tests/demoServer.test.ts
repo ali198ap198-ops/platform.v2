@@ -87,6 +87,10 @@ describe("demo API", () => {
     const briefing = (await office.send({ url: "/assistant/briefing", token: office.token })).json as { items: { key: string; source: { route: string } | null }[] };
     assert.ok(briefing.items.some((item) => item.key === "billing"));
     assert.ok(briefing.items.every((item) => !item.source || item.source.route));
+    const live = (briefing as unknown as { live: { today: unknown[]; stock: { erp: { available: boolean } }; sees_prices: boolean } }).live;
+    assert.ok(live.today.length > 0);
+    assert.equal(live.stock.erp.available, false);
+    assert.equal(live.sees_prices, true);
     const answer = (await office.send({ method: "POST", url: "/assistant/ask", token: office.token, text: JSON.stringify({ question: "Vilka jobb väntar på fakturering?" }) })).json as { mode: string; answer: string };
     assert.equal(answer.mode, "rules");
     assert.match(answer.answer, /1006/);

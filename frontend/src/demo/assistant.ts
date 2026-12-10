@@ -26,7 +26,9 @@ import {
   checkMayWorkOn,
   createOrder,
   elapsedSeconds,
+  companyPrices,
   machineHistory,
+  orderRate,
   pricedOrder,
   updateOrder,
 } from "./orders.ts";
@@ -443,6 +445,10 @@ function technician(state: State, actor: Actor): Item[] {
 }
 
 export function briefing(state: State, actor: Actor) {
+  return { ...dagensLage(state, actor), live: snapshot(state, actor) };
+}
+
+function dagensLage(state: State, actor: Actor) {
   let items: Item[] = [];
   if (seesFinance(actor)) items.push(...office(state, actor));
   if (can(actor.role, "manage_parts") || can(actor.role, "count_stock")) items.push(...warehouse(state));
@@ -640,7 +646,12 @@ export function ask(state: State, actor: Actor, body: Body) {
   const topics = TOPICS.filter(([, pattern]) => pattern.test(question)).map(([topic]) => topic);
   const results: Result[] = [];
   const refused: string[] = [];
+  const live = LIVE_STATE.test(question);
+  if (live) results.push(...liveResults(state, actor, question));
   for (const topic of topics.length ? topics : ["work_orders"]) {
+    // The live state already has the deviations and the machines.
+    if (live && topic === "stock") continue;
+    if (live && topic === "machine_history" && !findMachines(state, question).length) continue;
     if (topic === "billing") {
       if (!seesFinance(actor)) refused.push(OFFICE_ONLY);
       else results.push(billing(state, actor));
@@ -736,4 +747,287 @@ export function cancel(state: State, actor: Actor, id: string) {
     proposal.cancelled_at = nowIso();
   }
   return proposalDict(proposal, actor);
+}
+
+// --- The live state (backend/app/services/assistant_ops.py) ---
+
+const LIVE_STATE = /avvik|företagets saldo|\berp\b|byt(a|as)? ut|bytas|utbyte|hämta in|inhämt|kritisk|först idag|ta tag i först|dagens läge/i;
+const WINDOW_MS = 365 * 86_400_000;
+const REPLACE_JOBS = 5, REPLACE_HOURS = 40, WATCH_JOBS = 3, WATCH_HOURS = 15, STANDARD_HOURS = 3;
+const STANDARD_TEXT = "schablon 3 h (ingen jobbhistorik finns)";
+type MachineStatus = "ok" | "bevaka" | "byt_snart";
+const MACHINE_STATUS: Record<MachineStatus, string> = { ok: "OK", bevaka: "Bevaka", byt_snart: "Byt snart" };
+const STATUS_RANK: Record<MachineStatus, number> = { byt_snart: 0, bevaka: 1, ok: 2 };
+const ERP_MISSING = "Inget företagssaldo från ERP finns ännu: Pyramid-importen tar artiklar och priser men "
+  + "inga saldon. Avvikelserna nedan jämför därför systemets saldo med senast räknade saldo.";
+
+const hoursOf = (seconds: number) => Math.round(seconds / 360) / 10;
+
+function erpStatus(state: State) {
+  const last = state.runs
+    .filter((run) => run.direction === "import" && run.entity === "parts" && run.status === "succeeded" && !run.dry_run)
+    .map((run) => run.created_at).sort().pop() ?? null;
+  return { available: false, last_parts_import: last, note: ERP_MISSING };
+}
+
+function countDiffs(state: State) {
+  return state.reconciliations
+    .filter((each) => each.status === "pending")
+    .sort((a, b) => a.created_at.localeCompare(b.created_at))
+    .map((each) => {
+      const part = partOf(state, each.part_id);
+      const location = locationOf(state, each.location_id);
+      const system = state.balances.find((b) => b.part_id === each.part_id && b.location_id === each.location_id)?.quantity ?? 0;
+      return { part, location, counted: each.actual_quantity, system, diff: Math.round((each.actual_quantity - system) * 1000) / 1000 };
+    })
+    .filter((row): row is { part: Part; location: Location; counted: number; system: number; diff: number } =>
+      Boolean(row.part && row.location) && row.diff !== 0);
+}
+
+function orderShortages(state: State): [Part, WorkOrder, number][] {
+  const sums = new Map<string, number>();
+  for (const each of state.withdrawals) {
+    if (each.shortfall <= 0) continue;
+    const key = `${each.part_id}|${each.work_order_id}`;
+    sums.set(key, (sums.get(key) ?? 0) + each.shortfall);
+  }
+  return [...sums.entries()]
+    .map(([key, shortfall]) => {
+      const [partId = "", orderId = ""] = key.split("|");
+      return [partOf(state, partId), state.workOrders.find((o) => o.id === orderId), shortfall] as const;
+    })
+    .filter((row): row is [Part, WorkOrder, number] => Boolean(row[0] && row[1]) && !CLOSED.includes(row[1]!.status))
+    .sort((a, b) => a[1].order_number.localeCompare(b[1].order_number) || a[0].article_number.localeCompare(b[0].article_number));
+}
+
+function stockDeviations(state: State, actor: Actor) {
+  const negative = negativeBalances(state);
+  const low = belowMinimum(state);
+  const counted = countDiffs(state);
+  const short = orderShortages(state);
+  const items: { kind: string; text: string; source: Source }[] = [];
+  for (const [part, location, quantity] of negative) {
+    items.push({ kind: "negative", text: `${part.article_number} ${part.name}: ${num(quantity)} ${part.unit} på ${location.name} (negativt saldo)`, source: partSource(part) });
+  }
+  for (const each of counted) {
+    const sign = each.diff > 0 ? "+" : "";
+    let text = `${each.part.article_number} ${each.part.name} på ${each.location.name}: räknat ${num(each.counted)}, `
+      + `systemet ${num(each.system)} (${sign}${num(each.diff)} ${each.part.unit})`;
+    if (seesFinance(actor)) text += `, värde ${kronor(each.diff * (each.part.purchase_price ?? each.part.unit_price))}`;
+    items.push({ kind: "count", text, source: partSource(each.part) });
+  }
+  for (const [part, order, shortfall] of short) {
+    items.push({ kind: "order_shortage", text: `${part.article_number} ${part.name}: ${num(shortfall)} ${part.unit} saknades vid uttag till öppen order ${order.order_number}`, source: orderSource(order) });
+  }
+  for (const [part, quantity] of low) {
+    items.push({ kind: "below_min", text: `${part.article_number} ${part.name}: ${num(quantity)} av minst ${num(part.min_level ?? 0)} ${part.unit}`, source: partSource(part) });
+  }
+  return {
+    erp: erpStatus(state),
+    counts: { negative: negative.length, below_min: low.length, count_diffs: counted.length, order_shortages: short.length, erp_diffs: 0 },
+    total: negative.length + low.length + counted.length + short.length,
+    items,
+  };
+}
+
+export function classify(jobs: number, hours: number): [MachineStatus, string] {
+  const basis = `${jobs} jobb och ${num(hours)} h senaste 12 mån`;
+  if (jobs >= REPLACE_JOBS || hours >= REPLACE_HOURS) return ["byt_snart", `${basis}: över gränsen ${REPLACE_JOBS} jobb eller ${REPLACE_HOURS} h.`];
+  if (jobs >= WATCH_JOBS || hours >= WATCH_HOURS) return ["bevaka", `${basis}: över gränsen ${WATCH_JOBS} jobb eller ${WATCH_HOURS} h.`];
+  return ["ok", `${basis}.`];
+}
+
+function orderSeconds(state: State): Map<string, number> {
+  const seconds = new Map<string, number>();
+  for (const session of state.sessions) {
+    if (session.ended_at === null) continue;
+    seconds.set(session.work_order_id, (seconds.get(session.work_order_id) ?? 0) + session.seconds);
+  }
+  return seconds;
+}
+
+function pickupEstimate(machine: Machine, orders: WorkOrder[], seconds: Map<string, number>, modelOrders: WorkOrder[]) {
+  for (const [basis, group] of [["maskin", orders], ["modell", modelOrders]] as const) {
+    const done = group.filter((o) => CLOSED.includes(o.status)).map((o) => seconds.get(o.id) ?? 0).filter((each) => each > 0);
+    if (done.length) {
+      const hours = hoursOf(Math.floor(done.reduce((a, b) => a + b, 0) / done.length));
+      const label = basis === "maskin" ? `maskinens ${done.length} jobb` : `${done.length} jobb på ${machine.model}`;
+      return { hours, basis, text: `cirka ${num(hours)} h (snitt av ${label})` };
+    }
+  }
+  return { hours: STANDARD_HOURS, basis: "schablon" as const, text: STANDARD_TEXT };
+}
+
+function replacementInStock(state: State, machine: Machine) {
+  const words = [machine.model, machine.machine_number].filter((word) => word && word.length >= 3).map((word) => word.toLowerCase());
+  if (!words.length) return [];
+  return state.parts
+    .filter((part) => words.some((word) => part.name.toLowerCase().includes(word) || (part.description ?? "").toLowerCase().includes(word)))
+    .map((part) => ({ part, quantity: totalOf(state, part.id) }))
+    .filter((row) => row.quantity > 0)
+    .sort((a, b) => a.part.article_number.localeCompare(b.part.article_number))
+    .slice(0, 3);
+}
+
+type FleetEntry = {
+  machine: Machine; id: string; label: string; status: MachineStatus; reason: string; jobs_12m: number; hours_12m: number;
+  open_orders: number; pickup: ReturnType<typeof pickupEstimate>;
+  in_stock: { article_number: string; name: string; quantity: number; unit: string }[]; cost_12m?: number;
+};
+
+function fleetOf(state: State, actor: Actor): FleetEntry[] {
+  const all = state.machines.filter((machine) => machine.archived_at === null);
+  const seconds = orderSeconds(state);
+  const perMachine = new Map<string, WorkOrder[]>();
+  for (const order of state.workOrders) {
+    if (order.machine_id) perMachine.set(order.machine_id, [...(perMachine.get(order.machine_id) ?? []), order]);
+  }
+  const perModel = new Map<string, WorkOrder[]>();
+  for (const machine of all) {
+    const key = machine.model.toLowerCase();
+    perModel.set(key, [...(perModel.get(key) ?? []), ...(perMachine.get(machine.id) ?? [])]);
+  }
+  const since = new Date(Date.now() - WINDOW_MS).toISOString();
+  const finance = seesFinance(actor);
+  const prices = companyPrices(state);
+  const result: FleetEntry[] = all.map((machine) => {
+    const orders = perMachine.get(machine.id) ?? [];
+    const recent = orders.filter((o) => o.created_at >= since);
+    const hours = hoursOf(recent.reduce((sum, o) => sum + (seconds.get(o.id) ?? 0), 0));
+    const [status, reason] = classify(recent.length, hours);
+    const entry: FleetEntry = {
+      machine, id: machine.id, label: `${machine.machine_number} ${machine.model}`, status, reason,
+      jobs_12m: recent.length, hours_12m: hours, open_orders: orders.filter((o) => !CLOSED.includes(o.status)).length,
+      pickup: pickupEstimate(machine, orders, seconds, perModel.get(machine.model.toLowerCase()) ?? []), in_stock: [],
+    };
+    if (finance) {
+      const customer = state.customers.find((c) => c.id === machine.customer_id) ?? null;
+      entry.cost_12m = recent.reduce((sum, o) => {
+        const worked = seconds.get(o.id) ?? 0;
+        return worked > 0 ? sum + billableHours(worked) * orderRate(o, customer, prices)[0] : sum;
+      }, 0);
+    }
+    return entry;
+  });
+  result.sort((a, b) => STATUS_RANK[a.status] - STATUS_RANK[b.status] || b.jobs_12m - a.jobs_12m || b.hours_12m - a.hours_12m
+    || a.label.localeCompare(b.label));
+  for (const entry of result) {
+    if (entry.status === "ok") continue;
+    entry.in_stock = replacementInStock(state, entry.machine).map(({ part, quantity }) => ({
+      article_number: part.article_number, name: part.name, quantity, unit: part.unit,
+    }));
+  }
+  return result;
+}
+
+function machineLine(entry: FleetEntry, finance: boolean): string {
+  let line = `${entry.label}: ${MACHINE_STATUS[entry.status]}. ${entry.reason}`;
+  if (finance && entry.cost_12m !== undefined) line += ` Arbetskostnad 12 mån: ${kronor(entry.cost_12m)}.`;
+  line += ` Inhämtning/åtgärd: ${entry.pickup.text}.`;
+  if (entry.status !== "ok") {
+    line += entry.in_stock.length
+      ? ` I eget lager nu: ${entry.in_stock.map((s) => `${s.article_number} ${s.name} ${num(s.quantity)} ${s.unit}`).join(", ")}.`
+      : " Ingen ersättningsdel/maskin för modellen finns i eget lager.";
+  }
+  return line;
+}
+
+type LivePoint = { key: string; severity: "high" | "normal" | "info"; title: string; detail: string; question: string };
+
+function todayPoints(state: State, actor: Actor, stockState: ReturnType<typeof stockDeviations>, fleet: FleetEntry[]): LivePoint[] {
+  const points: LivePoint[] = [];
+  const orders = openOrders(state, actor);
+  const urgent = orders.filter((o) => o.priority === "urgent" || o.priority === "high");
+  if (urgent.length) {
+    points.push({ key: "urgent", severity: "high", title: `${urgent.length} akuta/högprioriterade ordrar öppna`,
+      detail: `${urgent.slice(0, 4).map((o) => `${o.order_number} ${o.description ?? ""}`.trim()).join(", ")}.`,
+      question: "Vad ska jag ta tag i först idag?" });
+  }
+  const late = orders.filter((o) => o.planned_date !== null && o.planned_date < today());
+  if (late.length) {
+    points.push({ key: "late", severity: "high", title: `${late.length} försenade ordrar`,
+      detail: `${late.slice(0, 5).map((o) => o.order_number).join(", ")}.`, question: "Vilka ordrar är försenade eller otilldelade?" });
+  }
+  if (stockState.total) {
+    const c = stockState.counts;
+    points.push({ key: "stock", severity: c.negative || c.order_shortages ? "high" : "normal", title: `${stockState.total} lageravvikelser`,
+      detail: `${c.negative} negativa saldon, ${c.count_diffs} räkneavvikelser, ${c.order_shortages} brister mot öppna ordrar, ${c.below_min} under miniminivå.`,
+      question: "Vilka lageravvikelser har vi mot företagets saldo just nu?" });
+  }
+  const replace = fleet.filter((m) => m.status === "byt_snart");
+  if (replace.length) {
+    points.push({ key: "machines", severity: "normal", title: `${replace.length} maskiner bör bytas snart`,
+      detail: `${replace.slice(0, 4).map((m) => m.label).join(", ")}.`, question: "Vilka maskiner bör bytas ut snart?" });
+  }
+  if (seesFinance(actor)) {
+    const queue = billingQueue(state, actor);
+    if (queue.length) {
+      const total = queue.reduce((sum, { basis }) => sum + basis.net_amount, 0);
+      points.push({ key: "billing", severity: "normal", title: `${queue.length} ofakturerade jobb`,
+        detail: `Totalt ${kronor(total)} exkl. moms väntar på fakturering.`, question: "Vilka jobb väntar på fakturering?" });
+    }
+  }
+  points.sort((a, b) => (a.severity === "high" ? 0 : 1) - (b.severity === "high" ? 0 : 1));
+  if (!points.length) {
+    points.push({ key: "calm", severity: "info", title: "Inget brådskande just nu",
+      detail: "Inga akuta ordrar, lageravvikelser eller maskiner nära byte.", question: "Vad ska jag ta tag i först idag?" });
+  }
+  return points.slice(0, 5);
+}
+
+function snapshot(state: State, actor: Actor) {
+  const stockState = stockDeviations(state, actor);
+  const fleet = fleetOf(state, actor);
+  const finance = seesFinance(actor);
+  const counts = { ok: 0, bevaka: 0, byt_snart: 0 };
+  for (const entry of fleet) counts[entry.status] += 1;
+  return {
+    generated_at: nowIso(),
+    today: todayPoints(state, actor, stockState, fleet),
+    stock: {
+      erp: stockState.erp, counts: stockState.counts, total: stockState.total,
+      items: stockState.items.slice(0, LIST_LIMIT).map((each) => ({ ...each, source: sourceDict(each.source, actor) })),
+    },
+    machines: {
+      counts,
+      items: fleet.filter((m) => m.status !== "ok").slice(0, LIST_LIMIT).map(({ machine: _machine, cost_12m, ...rest }) =>
+        (finance ? { ...rest, cost_12m } : rest)),
+    },
+    sees_prices: finance,
+  };
+}
+
+function liveResults(state: State, actor: Actor, question: string): Result[] {
+  const text = question.toLowerCase();
+  const topics = new Set<string>();
+  if (["lager", "saldo", "avvik", "erp", "pyramid", "brist", "inventer"].some((w) => text.includes(w))) topics.add("stock");
+  if (["maskin", "byt", "utbyte", "hämta in", "inhämt", "kritisk"].some((w) => text.includes(w))) topics.add("machines");
+  if (["först", "idag", "dag", "prioriter", "läge", "ta tag"].some((w) => text.includes(w))) topics.add("today");
+  if (!topics.size) ["today", "stock", "machines"].forEach((topic) => topics.add(topic));
+  const stockState = stockDeviations(state, actor);
+  const fleet = fleetOf(state, actor);
+  const results: Result[] = [];
+  if (topics.has("today")) {
+    const today_ = result("today", "Dagens viktigaste punkter");
+    todayPoints(state, actor, stockState, fleet).forEach((point, index) => add(today_, `${index + 1}. ${point.title}: ${point.detail}`));
+    results.push(today_);
+  }
+  if (topics.has("stock")) {
+    const found = result("stock_deviations", "Lageravvikelser just nu");
+    add(found, stockState.erp.note);
+    if (!stockState.items.length) add(found, "Inga lageravvikelser just nu.");
+    for (const each of stockState.items.slice(0, LIST_LIMIT)) add(found, each.text, each.source);
+    results.push(found);
+  }
+  if (topics.has("machines")) {
+    const found = result("machine_replacement", "Maskiner att byta eller bevaka");
+    const flagged = fleet.filter((m) => m.status !== "ok");
+    if (!fleet.length) add(found, "Inga maskiner finns registrerade.");
+    else if (!flagged.length) add(found, `Alla ${fleet.length} maskiner är OK utifrån de senaste 12 månaderna.`);
+    for (const entry of flagged.slice(0, LIST_LIMIT)) {
+      add(found, machineLine(entry, seesFinance(actor)), { kind: "machine", id: entry.machine.id, label: entry.label });
+    }
+    results.push(found);
+  }
+  return results;
 }
