@@ -20,6 +20,7 @@ from app.services.ai_router.router import ai_router
 from app.services.assistant import answer as answer_service
 from app.services.assistant import briefing as briefing_service
 from app.services.assistant import proposals
+from app.services import assistant_ops
 from app.workshop.dependencies import WorkshopActor, require_workshop_permission
 
 
@@ -47,8 +48,12 @@ def status(actor: WorkshopActor = Depends(assistant_user)):
 
 @router.get("/briefing")
 def get_briefing(db: Session = Depends(get_db), actor: WorkshopActor = Depends(assistant_user)):
-    """Dagens läge: deterministic, no model needed."""
-    return briefing_service.briefing(db, actor)
+    """Dagens läge: deterministic, no model needed. "live" is the real-time
+    state from assistant_ops: today's points, stock deviations and the
+    machines that should be replaced."""
+    result = briefing_service.briefing(db, actor)
+    result["live"] = assistant_ops.snapshot(db, actor)
+    return result
 
 
 @router.get("/briefing/summary")

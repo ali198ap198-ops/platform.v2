@@ -694,9 +694,7 @@ def test_user_without_tenant_cannot_list_documents(client):
 
     assert response.status_code == 403
 
-def test_ai_chat_uses_rag_with_current_tenant(client, monkeypatch):
-    from uuid import UUID
-
+def test_ai_chat_uses_live_state_and_documents_for_current_tenant(client, monkeypatch):
     from app.security.dependencies import get_current_user, CurrentUser
     from app.security.permissions import UserRole
 
@@ -710,17 +708,12 @@ def test_ai_chat_uses_rag_with_current_tenant(client, monkeypatch):
 
     captured = {}
 
-    async def fake_generate_answer(db, tenant_id, question, history=None):
-        captured["db"] = db
-        captured["tenant_id"] = tenant_id
-        captured["question"] = question
+    async def fake_generate(prompt, system_prompt=None, history=None):
+        captured["prompt"] = prompt
         captured["history"] = history
-        return {"answer": "Testsvar", "sources": []}
+        return "Testsvar"
 
-    monkeypatch.setattr(
-        "app.conversations.router.rag_service.generate_answer",
-        fake_generate_answer,
-    )
+    monkeypatch.setattr("app.conversations.router.ai_router.generate", fake_generate)
 
     response = client.post(
         "/ai/chat",
@@ -729,9 +722,9 @@ def test_ai_chat_uses_rag_with_current_tenant(client, monkeypatch):
 
     assert response.status_code == 200
     assert response.json()["answer"] == "Testsvar"
-    assert captured["db"] is not None
-    assert captured["tenant_id"] == UUID(tenant_id)
-    assert captured["question"] == "Hur startar jag om pumpen?"
+    assert "Fråga: Hur startar jag om pumpen?" in captured["prompt"]
+    # The live state is read before the model answers.
+    assert "Lageravvikelser just nu" in captured["prompt"]
     assert captured["history"] is None
 
 
@@ -745,13 +738,10 @@ def test_ai_chat_rejects_user_without_tenant(client, monkeypatch):
         tenant_id=None,
     )
 
-    async def fake_generate_answer(**kwargs):
-        raise AssertionError("RAG ska inte anropas utan kundmiljö.")
+    async def fake_generate(**kwargs):
+        raise AssertionError("AI ska inte anropas utan kundmiljö.")
 
-    monkeypatch.setattr(
-        "app.conversations.router.rag_service.generate_answer",
-        fake_generate_answer,
-    )
+    monkeypatch.setattr("app.conversations.router.ai_router.generate", fake_generate)
 
     response = client.post("/ai/chat", json={"prompt": "Hej"})
 
@@ -788,7 +778,7 @@ def test_ai_chat_rejects_user_without_ai_permission(client):
     assert response.status_code == 403
 
 
-def test_ai_chat_returns_503_when_ai_fails(client, monkeypatch):
+def test_ai_chat_answers_from_live_state_when_ai_fails(client, monkeypatch):
     from app.security.dependencies import get_current_user, CurrentUser
     from app.security.permissions import UserRole
 
@@ -798,14 +788,12 @@ def test_ai_chat_returns_503_when_ai_fails(client, monkeypatch):
         tenant_id="11111111-1111-1111-1111-111111111111",
     )
 
-    async def fake_generate_answer(**kwargs):
+    async def fake_generate(**kwargs):
         raise RuntimeError("Ollama otillgänglig")
 
-    monkeypatch.setattr(
-        "app.conversations.router.rag_service.generate_answer",
-        fake_generate_answer,
-    )
+    monkeypatch.setattr("app.conversations.router.ai_router.generate", fake_generate)
 
     response = client.post("/ai/chat", json={"prompt": "Hej"})
 
-    assert response.status_code == 503
+    assert response.status_code == 200
+    assert response.json()["answer"].startswith("AI-motorn svarar inte just nu")

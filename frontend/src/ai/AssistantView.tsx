@@ -33,11 +33,17 @@ function AnswerText({ text }: { text: string }) {
   );
 }
 
-type Props = { role: UserRole; showBriefing?: boolean };
+type Props = {
+  role: UserRole;
+  showBriefing?: boolean;
+  // Replaces the role's quick questions; onAsk lets the caller ask too.
+  questions?: readonly string[];
+  askRef?: { current: ((question: string) => void) | null };
+};
 
 /** The business assistant: Dagens prioriteringar, quick questions for the
  * role and questions on live data, with the sources as links. */
-function AssistantView({ role, showBriefing = true }: Props) {
+function AssistantView({ role, showBriefing = true, questions, askRef }: Props) {
   const { request } = useApiClient();
   const { online } = useOffline();
   const [entries, setEntries] = useState<ChatEntry[]>([]);
@@ -76,6 +82,11 @@ function AssistantView({ role, showBriefing = true }: Props) {
     }
   }
 
+  useEffect(() => {
+    if (!askRef) return;
+    askRef.current = (text: string) => void ask(text);
+  });
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     void ask(input);
@@ -93,7 +104,7 @@ function AssistantView({ role, showBriefing = true }: Props) {
       )}
 
       <div className="assistant-quick" aria-label="Snabbfrågor">
-        {quickQuestions(role).map((text) => (
+        {(questions ?? quickQuestions(role)).map((text) => (
           <button key={text} type="button" className="quick-question" onClick={() => void ask(text)} disabled={!online || sending}>
             {text}
           </button>

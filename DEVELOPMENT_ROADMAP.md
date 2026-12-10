@@ -36,12 +36,14 @@ riktig Docker-stack.
 
 Beslut och uppgifter som väntar på Ali:
 
-- [ ] **Server.** En VPS hos en svensk eller EU-baserad leverantör.
+- [ ] **Server.** Vald: en VPS hos GleSYS i Sverige, 2 kärnor, 4 GB
+  minne och minst 40 GB disk (utan lokal AI). Återstår att beställa den.
   Domänen är klar: `havra.se` hos Strato, och appen ska ligga på
   `app.havra.se`. När servern finns: peka A-posten på den
   (`docs/drift.md`, avsnitt 2) och följ sedan avsnitt 3.
 - [ ] **Säkerhetskopior på en annan plats.** Kopiorna ligger i dag på samma
-  server. Välj en plats hos en annan leverantör eller i ett annat
+  server. Välj en plats hos en annan leverantör än GleSYS (till exempel
+  Hetzner i Finland eller Tyskland) eller i ett annat
   datacenter inom EU, så läggs kopieringen in.
 - [ ] **Foton och filer.** I dag en Docker-volym på servern som ingår i
   säkerhetskopian. Räcker det, eller ska de ligga i objektlagring?
