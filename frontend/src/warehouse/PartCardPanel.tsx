@@ -286,7 +286,13 @@ function PartCardPanel({
         </dl>
       </div>
 
-      <PartLotsSection part={part} locationsById={locationsById} canManage={canManage} actions={actions.lots} />
+      <PartLotsSection
+        part={part}
+        locationsById={locationsById}
+        canManage={canManage}
+        actions={actions.lots}
+        currentUser={currentUser}
+      />
 
       {canManage && (
         <form className="part-card-form" onSubmit={saveDetails}>

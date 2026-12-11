@@ -36,11 +36,26 @@ def search_stock_lots(
         default=None,
         description="Only lots in stock whose best-before date is on or before this day",
     ),
+    q: str | None = Query(
+        default=None, min_length=2, max_length=100,
+        description="Part of a batch or serial number, as typed in a search box (at most 20 lots)",
+    ),
     limit: int = Query(default=100, ge=1, le=500),
     db: Session = Depends(get_db),
     actor: WorkshopActor = Depends(viewer),
 ):
-    return lots_service.search(db, actor.tenant_id, number, expires_before, limit)
+    return lots_service.search(db, actor.tenant_id, number, expires_before, limit, text=q)
+
+
+@router.get("/stock-lots/{lot_id}/trace", response_model=schemas.LotTraceResponse)
+def trace_stock_lot(
+    lot_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(viewer),
+):
+    """Where the batch or serial number came from and which jobs,
+    customers and machines it went to."""
+    return lots_service.trace(db, actor.tenant_id, lot_id)
 
 
 @router.patch("/stock-lots/{lot_id}", response_model=schemas.StockLotResponse)

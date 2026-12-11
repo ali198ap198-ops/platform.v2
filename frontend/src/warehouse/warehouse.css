@@ -1410,3 +1410,33 @@
 .count-reports[open] {
   display: flex;
 }
+
+/* Sök på batch- och serienummer, och spårning. */
+.lot-search-results {
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--color-accent-border);
+  border-radius: var(--radius-md);
+  background: var(--color-accent-soft);
+}
+.lot-search-results h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+.lot-search-results ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.lot-search-results li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.lot-trace {
+  margin-bottom: 16px;
+}

@@ -105,6 +105,28 @@ export type StockLot = {
   balances: LotLocationBalance[];
 };
 
+// GET /workshop/stock-lots/{id}/trace: one movement of a lot, with the job,
+// customer and machine it went to.
+export type LotTraceEvent = {
+  id: string;
+  created_at: string;
+  kind: string;
+  quantity: number;
+  location_id: string;
+  location_code: string;
+  location_name: string;
+  user_id: string | null;
+  reference: string | null;
+  work_order_id: string | null;
+  order_number: string | null;
+  order_status: string | null;
+  customer_name: string | null;
+  machine_number: string | null;
+  machine_model: string | null;
+};
+
+export type LotTrace = { lot: StockLot; events: LotTraceEvent[] };
+
 export type Part = {
   id: string;
   // The active primary number.
