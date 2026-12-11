@@ -21,6 +21,7 @@ import PartAdder from "./PartAdder";
 import LineAmount from "./LineAmount";
 import BillingPanel from "../office/BillingPanel";
 import OrderEditor from "../office/OrderEditor";
+import PlannedParts from "../office/PlannedParts";
 import DownloadButton from "../shared/DownloadButton";
 import { formatQuantity, roundQuantity } from "../shared/quantities";
 import {
@@ -573,6 +574,7 @@ function JobView({
             }
           />
         )}
+        {!closed && <PlannedParts jobId={job.id} parts={parts} mayEdit={isOffice} />}
       </section>
 
       {(error || notice) && (

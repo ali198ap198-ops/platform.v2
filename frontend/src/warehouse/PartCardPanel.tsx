@@ -1,6 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ImageOff, ScanBarcode, Trash2, Upload } from "lucide-react";
-import type { Part, PartBarcodeCreate, PartUpdate, StockLocation, Supplier, WorkshopUser } from "../shared/types";
+import type { Part, PartBarcodeCreate, PartUpdate, ReconciliationCreate, StockLocation, Supplier, WorkshopUser } from "../shared/types";
+import ScrapSection from "./ScrapSection";
 import { useApiQuery } from "../api/query";
 import { workshopErrorMessage } from "../shared/messages";
 import { COMMON_UNITS, draftFromPart, draftProblems, partUpdate, type PartDraft } from "./partForm";
@@ -30,6 +31,8 @@ export type PartCardActions = {
   removeImage: (partId: string) => Promise<void>;
   loadImage: (partId: string, imageFile: string) => Promise<Blob>;
   lots: LotActions;
+  // Write off goods: a reconciliation to approve (null: not allowed).
+  scrap: ((data: ReconciliationCreate) => Promise<void>) | null;
 };
 
 type Props = {
@@ -301,6 +304,8 @@ function PartCardPanel({
           <dd>{part.purchase_price === null ? "Inte angivet" : `${formatMoney(part.purchase_price)} per ${part.unit}`}</dd>
         </dl>
       </div>
+
+      {actions.scrap && <ScrapSection part={part} locationsById={locationsById} onScrap={actions.scrap} />}
 
       <PartLotsSection
         part={part}

@@ -1196,7 +1196,7 @@ and is sent when there is one, once.
 ## 4. Database and migrations
 
 The schema is built by migrations only. The chain has a single head,
-`dda550f4fb15`:
+`a43507b2f531`:
 
 ```text
 <base> -> 0f1501a3b94c  create tenants and users
@@ -1224,7 +1224,8 @@ The schema is built by migrations only. The chain has a single head,
        -> c7e2a9f4b1d8  add offline sync: idempotency keys, concurrent work texts
        -> d3f8b1a6e4c2  add feedback for the developer
        -> e9a4c1f7b2d5  add assistant proposals
-       -> dda550f4fb15  add purchasing: suppliers, purchase orders (head)
+       -> dda550f4fb15  add purchasing: suppliers, purchase orders
+       -> a43507b2f531  add van levels and planned parts (head)
 ```
 
 - `0f1501a3b94c` creates `tenants` and `users`, which the removed
@@ -1371,6 +1372,12 @@ The schema is built by migrations only. The chain has a single head,
   `suppliers` exists. Its downgrade **permanently deletes all suppliers
   and purchase orders and the parts' supplier, maximum level and lead
   time**; receipts stay, without the link to the order line.
+- `a43507b2f531` adds `location_part_levels` (what a location, typically
+  a service van, should carry: min and max per part) and
+  `work_order_planned_parts` (parts the office plans on a job, for the
+  pick list). Existing tables are not changed. Its preflight aborts if
+  `location_part_levels` exists. Its downgrade **permanently deletes every
+  van level and planned part**; stock and transfers are not touched.
 - After `alembic upgrade head`, `alembic check` reports no differences
   between the migrations and the models.
 
