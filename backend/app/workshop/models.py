@@ -3113,3 +3113,72 @@ class PurchaseOrderLineDB(Base):
     )
     # Purchase price per unit excluding VAT, when known.
     unit_price: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
+
+
+class LocationPartLevelDB(Base):
+    """How much of a part a location should hold, typically a service van:
+    below `min_level` it is refilled up to `max_level` from the part's own
+    location. Only a target: the stock itself is in stock_balances."""
+
+    __tablename__ = "location_part_levels"
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["location_id", "tenant_id"], ["stock_locations.id", "stock_locations.tenant_id"],
+            name="fk_location_part_levels_location_same_tenant", ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["part_id", "tenant_id"], ["parts.id", "parts.tenant_id"],
+            name="fk_location_part_levels_part_same_tenant", ondelete="CASCADE",
+        ),
+        CheckConstraint("min_level >= 0", name="ck_location_part_levels_min"),
+        CheckConstraint("max_level >= min_level AND max_level > 0", name="ck_location_part_levels_max"),
+        Index("ix_location_part_levels_part", "part_id"),
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", name="fk_location_part_levels_tenant_id_tenants"),
+        primary_key=True,
+    )
+    location_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    part_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    min_level: Mapped[Decimal] = mapped_column(QUANTITY, nullable=False)
+    max_level: Mapped[Decimal] = mapped_column(QUANTITY, nullable=False)
+    updated_by: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", name="fk_location_part_levels_updated_by_users"), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+
+
+class WorkOrderPlannedPartDB(Base):
+    """A part the office expects a job to need, so the warehouse can pick
+    it the day before. Planning only: what is used is still withdrawn on
+    the job."""
+
+    __tablename__ = "work_order_planned_parts"
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["work_order_id", "tenant_id"], ["work_orders.id", "work_orders.tenant_id"],
+            name="fk_work_order_planned_parts_order_same_tenant", ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["part_id", "tenant_id"], ["parts.id", "parts.tenant_id"],
+            name="fk_work_order_planned_parts_part_same_tenant",
+        ),
+        CheckConstraint("quantity > 0", name="ck_work_order_planned_parts_quantity_positive"),
+        Index("ix_work_order_planned_parts_part", "part_id"),
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", name="fk_work_order_planned_parts_tenant_id_tenants"),
+        primary_key=True,
+    )
+    work_order_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    part_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    quantity: Mapped[Decimal] = mapped_column(QUANTITY, nullable=False)
+    created_by: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", name="fk_work_order_planned_parts_created_by_users"),
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))

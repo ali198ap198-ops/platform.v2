@@ -9,6 +9,7 @@ import {
   Package,
   PackagePlus,
   ShoppingCart,
+  Truck,
   Wrench,
 } from "lucide-react";
 import type {
@@ -63,6 +64,7 @@ import LocationsTab, { type LocationActions } from "./LocationsTab";
 import TransfersTab from "./TransfersTab";
 import StockCountsTab from "./StockCountsTab";
 import PurchasingTab from "./PurchasingTab";
+import RefillTab from "./RefillTab";
 import type { StockCountActions } from "./StockCountView";
 import type { MovementFilter } from "./StockHistory";
 import { LotLoaderContext } from "./partLots";
@@ -355,6 +357,7 @@ function WarehousePage({ apiRequest, currentUser, tab, onTab: setTab }: Warehous
   }
 
   const cardActions = {
+    scrap: canCount ? createReconciliation : null,
     update: (partId: string, data: PartUpdate) =>
       changePart(`${ENDPOINTS.parts}/${partId}`, { method: "PATCH", body: JSON.stringify(data) }),
     addBarcode: (partId: string, data: PartBarcodeCreate) =>
@@ -517,6 +520,7 @@ function WarehousePage({ apiRequest, currentUser, tab, onTab: setTab }: Warehous
       icon: ListChecks,
     },
     { id: "purchasing", label: "Inköp", icon: ShoppingCart, more: true },
+    { id: "refill", label: "Fyll på bilar", icon: Truck, more: true },
     { id: "withdrawals", label: "Uttag till jobb", icon: Wrench, more: true },
     { id: "transfers", label: "Flytta varor", icon: ArrowLeftRight, more: true },
     { id: "work-orders", label: "Arbetsordrar", icon: ClipboardList, more: true },
@@ -676,6 +680,20 @@ function WarehousePage({ apiRequest, currentUser, tab, onTab: setTab }: Warehous
                 canPurchase={canManageParts || canReceive}
                 onOpenPart={(partId) => navigate(`${warehousePath("parts")}?artikel=${encodeURIComponent(partId)}`)}
                 onReceive={() => setTab("receipts")}
+              />
+            )}
+          </div>
+
+          <div hidden={tab !== "refill"}>
+            {tab === "refill" && (
+              <RefillTab
+                parts={data.parts}
+                partsById={partsById}
+                locations={data.locations}
+                currentUser={currentUser}
+                canManage={canManageParts}
+                canMove={can(currentUser.role, "move_stock")}
+                onTransfer={createTransfer}
               />
             )}
           </div>
