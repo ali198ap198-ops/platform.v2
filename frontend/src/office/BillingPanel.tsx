@@ -7,6 +7,7 @@ import { formatQuantity } from "../shared/quantities";
 import { CHARGE_UNITS, formatClock, formatMoney } from "../shared/jobLogic";
 import {
   RATE_SOURCE_TEXT,
+  basisGroups,
   basisText,
   billingParty,
   chargeChange,
@@ -155,45 +156,55 @@ function BillingPanel({ apiRequest, detail, busy, isOffice, canInvoice, currentU
       )}
       {party.customer?.terms && <p className="job-note">Villkor: {party.customer.terms}</p>}
 
-      <ul className="basis-lines">
-        {basis.lines.map((line) => {
-          const key = lineKey(line);
-          return (
-            <li key={key}>
-              <div className="basis-line">
-                <div className="line-name">
-                  <strong>
-                    {line.description}
-                    {line.price_adjusted && <span className="adjusted-tag">Pris ändrat</span>}
-                  </strong>
-                  <small>
-                    {line.article_number ? `${line.article_number} · ` : ""}
-                    {formatQuantity(line.quantity, line.unit)}
-                    {line.unit_price !== null ? ` à ${formatMoney(line.unit_price)}` : ""}
-                    {Number(line.discount_percent) > 0 ? ` · rabatt ${formatPercent(line.discount_percent)}` : ""}
-                  </small>
-                </div>
-                <div className="line-amount">
-                  {line.amount !== null ? formatMoney(line.amount) : <span className="missing-price">Pris saknas</span>}
-                </div>
-                {mayAdjust && (
-                  <button
-                    type="button"
-                    className="icon-button"
-                    aria-label={`Ändra ${line.description}`}
-                    aria-expanded={editing === key}
-                    disabled={busy}
-                    onClick={() => setEditing(editing === key ? null : key)}
-                  >
-                    <Pencil size={16} />
-                  </button>
-                )}
-              </div>
-              {editing === key && editor(line)}
-            </li>
-          );
-        })}
-      </ul>
+      {basisGroups(basis.lines).map((group) => (
+        <section key={group.category} className={`basis-group ${group.category}`} aria-label={group.title}>
+          {group.category !== "labor" && (
+            <div className="basis-group-head">
+              <h3>{group.title}</h3>
+              <span>{formatMoney(group.subtotal)}</span>
+            </div>
+          )}
+          <ul className="basis-lines">
+            {group.lines.map((line) => {
+              const key = lineKey(line);
+              return (
+                <li key={key}>
+                  <div className="basis-line">
+                    <div className="line-name">
+                      <strong>
+                        {line.description}
+                        {line.price_adjusted && <span className="adjusted-tag">Pris ändrat</span>}
+                      </strong>
+                      <small>
+                        {line.article_number ? `${line.article_number} · ` : ""}
+                        {formatQuantity(line.quantity, line.unit)}
+                        {line.unit_price !== null ? ` à ${formatMoney(line.unit_price)}` : ""}
+                        {Number(line.discount_percent) > 0 ? ` · rabatt ${formatPercent(line.discount_percent)}` : ""}
+                      </small>
+                    </div>
+                    <div className="line-amount">
+                      {line.amount !== null ? formatMoney(line.amount) : <span className="missing-price">Pris saknas</span>}
+                    </div>
+                    {mayAdjust && (
+                      <button
+                        type="button"
+                        className="icon-button"
+                        aria-label={`Ändra ${line.description}`}
+                        aria-expanded={editing === key}
+                        disabled={busy}
+                        onClick={() => setEditing(editing === key ? null : key)}
+                      >
+                        <Pencil size={16} />
+                      </button>
+                    )}
+                  </div>
+                  {editing === key && editor(line)}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
 
       <dl className="sums">
         <dt>Summa exkl. moms</dt>

@@ -588,6 +588,38 @@
   padding: 0;
 }
 
+/* A category of the basis (Resor, Material): its heading and subtotal. */
+.basis-group-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  margin-top: 12px;
+  padding-bottom: 2px;
+  border-bottom: 2px solid var(--color-line);
+}
+
+.basis-group-head h3 {
+  margin: 0;
+  font-size: 0.8rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.basis-group-head span {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.basis-group-head + .basis-lines {
+  margin-top: 0;
+}
+
+.basis-group-head + .basis-lines > li:first-child {
+  border-top: 0;
+}
+
 .basis-lines > li {
   padding: 10px 0;
   border-top: 1px solid var(--color-line);

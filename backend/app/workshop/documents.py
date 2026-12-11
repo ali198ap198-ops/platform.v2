@@ -39,6 +39,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import PDF_FONTS, settings
 from app.security.models import UserDB
+from app.workshop.billing import grouped_lines
 from app.workshop.common import now
 from app.workshop.field_service import photo_dir
 from app.workshop.reports import tenant_name
@@ -111,6 +112,9 @@ def _styles() -> dict[str, ParagraphStyle]:
         "head": ParagraphStyle("head", parent=body, fontName=bold, fontSize=8, leading=10.5, textColor=GREY),
         "head_right": ParagraphStyle("head_right", parent=body, fontName=bold, fontSize=8, leading=10.5,
                                      textColor=GREY, alignment=TA_RIGHT),
+        "category": ParagraphStyle("category", parent=body, fontName=bold, fontSize=9, leading=11.5),
+        "category_right": ParagraphStyle("category_right", parent=body, fontName=bold, fontSize=9, leading=11.5,
+                                         alignment=TA_RIGHT),
         "total": ParagraphStyle("total", parent=body, fontName=bold, fontSize=11, leading=14, alignment=TA_RIGHT),
     }
 
@@ -421,6 +425,18 @@ def service_report(db: Session, tenant_id: uuid.UUID, work_order_id: uuid.UUID) 
 # Invoice basis
 # -------------------------
 
+def _basis_row(line: dict, styles) -> list:
+    name = line["description"] + (f" ({line['article_number']})" if line["article_number"] else "")
+    discount = Decimal(line["discount_percent"])
+    return [
+        _p(name, styles["cell"]),
+        _p(quantity(line["quantity"], line["unit"]), styles["cell_right"]),
+        _p(money(line["unit_price"]) if line["unit_price"] is not None else "pris saknas", styles["cell_right"]),
+        _p(percent(discount) if discount > 0 else "", styles["cell_right"]),
+        _p(money(line["amount"]) if line["amount"] is not None else "pris saknas", styles["cell_right"]),
+    ]
+
+
 def invoice_basis(db: Session, tenant_id: uuid.UUID, work_order_id: uuid.UUID) -> tuple[bytes, str]:
     """The invoice basis with the VAT specification, and its file name.
     Frozen once invoiced; before that marked as preliminary."""
@@ -467,17 +483,26 @@ def invoice_basis(db: Session, tenant_id: uuid.UUID, work_order_id: uuid.UUID) -
         _p("À-pris", styles["head_right"]), _p("Rabatt", styles["head_right"]),
         _p("Belopp", styles["head_right"]),
     ]]
-    for line in basis["lines"]:
-        name = line["description"] + (f" ({line['article_number']})" if line["article_number"] else "")
-        discount = Decimal(line["discount_percent"])
-        rows.append([
-            _p(name, styles["cell"]),
-            _p(quantity(line["quantity"], line["unit"]), styles["cell_right"]),
-            _p(money(line["unit_price"]) if line["unit_price"] is not None else "pris saknas", styles["cell_right"]),
-            _p(percent(discount) if discount > 0 else "", styles["cell_right"]),
-            _p(money(line["amount"]) if line["amount"] is not None else "pris saknas", styles["cell_right"]),
-        ])
-    story.append(_grid(rows, [CONTENT_WIDTH - 110 * mm, 25 * mm, 30 * mm, 20 * mm, 35 * mm]))
+    category_rows = []
+    for group in grouped_lines(basis["lines"]):
+        # The work is one row and needs no heading; travel and material get
+        # theirs with the subtotal.
+        if group["category"] != "labor":
+            category_rows.append(len(rows))
+            rows.append([
+                _p(group["title"], styles["category"]), "", "", "",
+                _p(money(group["subtotal"]), styles["category_right"]),
+            ])
+        for line in group["lines"]:
+            rows.append(_basis_row(line, styles))
+    table = _grid(rows, [CONTENT_WIDTH - 110 * mm, 25 * mm, 30 * mm, 20 * mm, 35 * mm])
+    for index in category_rows:
+        table.setStyle(TableStyle([
+            ("SPAN", (0, index), (3, index)),
+            ("TOPPADDING", (0, index), (-1, index), 7),
+            ("BACKGROUND", (0, index), (-1, index), colors.HexColor("#f2f4f7")),
+        ]))
+    story.append(table)
     if basis["unpriced"]:
         story += [Spacer(0, 2 * mm), _p(
             f"{basis['unpriced']} rad(er) saknar pris och ingår inte i summan.", styles["warn"],

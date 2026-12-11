@@ -120,6 +120,53 @@ export function lineText(line: InvoiceBasisLine): string {
   return `${name} ${quantity} à ${formatMoney(line.unit_price)}${discount} = ${formatMoney(line.amount)}`;
 }
 
+// The categories of the basis, in the order they are shown: the work,
+// travel (restid, framkörning, mil) and material (the parts used).
+export type BasisCategory = "labor" | "travel" | "material";
+
+export const BASIS_CATEGORY_TEXT: Record<BasisCategory, string> = {
+  labor: "Arbete",
+  travel: "Resor",
+  material: "Material",
+};
+
+const CATEGORY_ORDER: BasisCategory[] = ["labor", "travel", "material"];
+
+/** The category a row of the basis belongs to. */
+export function basisCategory(line: Pick<InvoiceBasisLine, "kind">): BasisCategory {
+  if (line.kind === "labor") return "labor";
+  if (line.kind === "part") return "material";
+  return "travel";
+}
+
+export type BasisGroup = {
+  category: BasisCategory;
+  title: string;
+  lines: InvoiceBasisLine[];
+  // The priced rows' amounts, rounded to öre; rows without a price are
+  // left out, as in the total.
+  subtotal: string;
+  unpriced: number;
+};
+
+/** The rows grouped by category, in a fixed order; empty categories are
+ * left out. The rows keep their order within a category. */
+export function basisGroups(lines: InvoiceBasisLine[]): BasisGroup[] {
+  return CATEGORY_ORDER.flatMap((category) => {
+    const rows = lines.filter((line) => basisCategory(line) === category);
+    if (rows.length === 0) return [];
+    // Summed in öre so that 0.1 + 0.2 stays 0.30.
+    const ore = rows.reduce((sum, line) => (line.amount === null ? sum : sum + Math.round(Number(line.amount) * 100)), 0);
+    return [{
+      category,
+      title: BASIS_CATEGORY_TEXT[category],
+      lines: rows,
+      subtotal: (ore / 100).toFixed(2),
+      unpriced: rows.filter((line) => line.amount === null).length,
+    }];
+  });
+}
+
 /** The customer, machine and text the basis is for: as invoiced once it
  * is frozen, else as they are now. */
 export function billingParty(
@@ -159,7 +206,13 @@ export function basisText(input: {
     ...(customer?.terms ? [`Villkor: ${customer.terms}`] : []),
     `Maskin: ${input.machine}`,
     `Utfört arbete: ${input.workText?.trim() || "–"}`,
-    ...basis.lines.map(lineText),
+    // The work is one row and needs no heading; travel and material get
+    // theirs with the subtotal, their rows indented under it.
+    ...basisGroups(basis.lines).flatMap((group) =>
+      group.category === "labor"
+        ? group.lines.map(lineText)
+        : [`${group.title}: ${formatMoney(group.subtotal)}`, ...group.lines.map((line) => `  ${lineText(line)}`)],
+    ),
     `Summa exkl. moms: ${formatMoney(basis.net_amount)}`,
     `Moms ${formatPercent(basis.vat_percent)}: ${formatMoney(basis.vat_amount)}`,
     `Att betala: ${formatMoney(basis.total_amount)}`,
