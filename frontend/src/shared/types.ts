@@ -301,6 +301,8 @@ export type StockReceiptCreate = {
   work_order_id?: string | null;
   // Required for a part with batch or serial numbers.
   lots?: LotLine[] | null;
+  // The purchase order line the delivery is for (a sent order).
+  purchase_order_line_id?: string | null;
 };
 
 export type ReconciliationStatus = "pending" | "approved" | "rejected";
