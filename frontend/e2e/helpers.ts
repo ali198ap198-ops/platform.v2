@@ -19,7 +19,7 @@ export async function signIn(
   const page = await context.newPage()
   await page.goto('/')
   await page.getByLabel('E-postadress').fill(email)
-  await page.getByLabel('Lösenord').fill(DEMO_PASSWORD)
+  await page.getByLabel('Lösenord', { exact: true }).fill(DEMO_PASSWORD)
   await page.getByRole('button', { name: 'Logga in' }).click()
   await expect(page.locator('.topbar')).toBeVisible()
   return { context, page }
