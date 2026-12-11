@@ -2,7 +2,7 @@
 // (CSV or Excel), and the service report and invoice basis as PDF, as
 // backend/app/workshop/{reports,documents}.py make them.
 
-import { TENANT_NAME, type State, localDate, nowIso, qty, money } from "./core.ts";
+import { Fail, TENANT_NAME, type State, localDate, nowIso, qty, money } from "./core.ts";
 import { COUNT_TEXT, countDetail } from "./counts.ts";
 import { type Column, type FileAnswer, type Kind, type PdfBlock, type Table, localTime, pdf, tableCsv, tablesXlsx } from "./files.ts";
 import { orderDetail } from "./orders.ts";
@@ -275,4 +275,98 @@ export function invoiceBasisPdf(state: State, orderId: string): FileAnswer {
     mediaType: "application/pdf",
     name: `fakturaunderlag-${order.order_number}.pdf`,
   };
+}
+
+// -------------------------
+// Stock movements for a period, and slow movers (reports.py)
+// -------------------------
+
+const MOVEMENT_TEXT: Record<string, string> = {
+  opening_balance: "Ingående saldo", receipt: "Inleverans", withdrawal: "Uttag", return: "Retur",
+  transfer_in: "Flytt in", transfer_out: "Flytt ut", count_adjustment: "Avstämning",
+  tracking_change: "Spårning ändrad", stock_count: "Inventering",
+};
+const MAX_PERIOD_DAYS = 366;
+
+function dayParam(query: URLSearchParams, name: string): string {
+  const value = query.get(name);
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    throw new Fail(422, [{ loc: ["query", name], msg: "Field required", type: "missing" }]);
+  }
+  return value;
+}
+
+export function movementsFile(state: State, query: URLSearchParams, format: string): FileAnswer {
+  const from = dayParam(query, "from");
+  const to = dayParam(query, "to");
+  if (to < from) throw new Fail(422, "The period ends before it starts");
+  if ((Date.parse(to) - Date.parse(from)) / 86_400_000 >= MAX_PERIOD_DAYS) {
+    throw new Fail(422, `The period can be at most ${MAX_PERIOD_DAYS} days`);
+  }
+  const rows = state.movements
+    .filter((movement) => {
+      const day = localDate(movement.created_at) as string;
+      return day >= from && day <= to;
+    })
+    .sort((a, b) => a.sequence - b.sequence)
+    .map((movement) => {
+      const part = state.parts.find((item) => item.id === movement.part_id);
+      const withdrawal = state.withdrawals.find((item) => item.id === movement.withdrawal_id);
+      const order = withdrawal ? state.workOrders.find((item) => item.id === withdrawal.work_order_id) : undefined;
+      const price = part?.purchase_price ?? null;
+      return [
+        movement.created_at, MOVEMENT_TEXT[movement.kind] ?? movement.kind, part?.article_number ?? "", part?.name ?? "",
+        part?.unit ?? "", state.locations.find((item) => item.id === movement.location_id)?.code ?? "",
+        movement.lot_id ? state.lots.find((item) => item.id === movement.lot_id)?.number ?? null : null,
+        movement.quantity, movement.balance_after, price, price === null ? null : money(movement.quantity * price),
+        order?.order_number ?? null,
+        movement.receipt_id ? state.receipts.find((item) => item.id === movement.receipt_id)?.reference ?? null : null,
+        state.users.find((item) => item.id === movement.user_id)?.email ?? null,
+      ];
+    });
+  const movementTable = table("Lagerhändelser", [
+    { title: "Tid", kind: "datetime", width: 17 }, { title: "Händelse", width: 16 }, { title: "Artikelnummer", width: 16 },
+    { title: "Benämning", width: 32 }, { title: "Enhet", width: 7 }, { title: "Plats", width: 12 },
+    { title: "Batch/serienummer", width: 18 }, { title: "Antal", kind: "quantity", width: 10 },
+    { title: "Saldo efter på platsen", kind: "quantity", width: 12 }, { title: "Inköpspris nu", kind: "money", width: 12 },
+    { title: "Värde (inköp)", kind: "money", width: 14, total: true }, { title: "Arbetsorder", width: 12 },
+    { title: "Referens", width: 18 }, { title: "Användare", width: 26 },
+  ], rows);
+  const name = `lagerhandelser-${from}-${to}`;
+  if (format === "csv") return { bytes: tableCsv(movementTable), mediaType: CSV, name: `${name}.csv` };
+  const info: [string, unknown, Kind?][] = [["Företag", TENANT_NAME], ["Från och med", from], ["Till och med", to], ["Rader", rows.length]];
+  return { bytes: tablesXlsx([movementTable], info), mediaType: XLSX, name: `${name}.xlsx` };
+}
+
+export function slowMoversFile(state: State, query: URLSearchParams, format: string): FileAnswer {
+  const months = Number(query.get("months") ?? 12);
+  if (!Number.isInteger(months) || months < 1 || months > 60) {
+    throw new Fail(422, [{ loc: ["query", "months"], msg: "Input should be between 1 and 60", type: "less_than_equal" }]);
+  }
+  const since = new Date(Date.now() - Math.round(months * 30.44) * 86_400_000).toISOString();
+  const rows: unknown[][] = [];
+  for (const part of state.parts) {
+    const stock = qty(state.balances.filter((item) => item.part_id === part.id).reduce((sum, item) => sum + item.quantity, 0));
+    if (stock <= 0) continue;
+    const own = state.movements.filter((item) => item.part_id === part.id);
+    const latest = (kind: string) => own.filter((item) => item.kind === kind).map((item) => item.created_at).sort().at(-1) ?? null;
+    const taken = latest("withdrawal");
+    if (taken !== null && taken >= since) continue;
+    const received = latest("receipt");
+    rows.push([
+      part.article_number, part.name, part.unit, stock, taken ? localDate(taken) : null, received ? localDate(received) : null,
+      part.purchase_price, part.purchase_price === null ? null : money(stock * part.purchase_price),
+    ]);
+  }
+  rows.sort((a, b) => (Number(b[7]) || 0) - (Number(a[7]) || 0) || String(a[0]).toUpperCase().localeCompare(String(b[0]).toUpperCase()));
+  const slowTable = table("Utan uttag", [
+    { title: "Artikelnummer", width: 16 }, { title: "Benämning", width: 32 }, { title: "Enhet", width: 7 },
+    { title: "Saldo", kind: "quantity", width: 10 }, { title: "Senaste uttag", kind: "date", width: 14 },
+    { title: "Senaste inleverans", kind: "date", width: 14 }, { title: "Inköpspris", kind: "money", width: 12 },
+    { title: "Lagervärde inköp", kind: "money", width: 16, total: true },
+  ], rows);
+  const name = `utan-uttag-${months}-man-${localDate(nowIso())}`;
+  if (format === "csv") return { bytes: tableCsv(slowTable), mediaType: CSV, name: `${name}.csv` };
+  const info: [string, unknown, Kind?][] = [["Företag", TENANT_NAME], ["Inget uttag på", `${months} månader`], ["Artiklar", rows.length]];
+  return { bytes: tablesXlsx([slowTable], info), mediaType: XLSX, name: `${name}.xlsx` };
 }

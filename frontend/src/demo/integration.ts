@@ -711,7 +711,7 @@ export async function importFile(state: State, userId: string, entity: string, f
       const part: Part = {
         id: newId(), article_number: String(item.values.article_number), name: String(item.values.name), description: (item.values.description as string) ?? null,
         unit, whole_units: !config.decimal_units.includes(unit.toLowerCase()), unit_price: Number(item.values.unit_price),
-        purchase_price: (item.values.purchase_price as number) ?? null, min_level: null, default_location_id: null, tracking: "none",
+        purchase_price: (item.values.purchase_price as number) ?? null, min_level: null, max_level: null, supplier_id: null, supplier_article_number: null, lead_time_days: null, default_location_id: null, tracking: "none",
         tracks_best_before: false, image: null, image_file: null, created_at: nowIso(),
       };
       state.parts.push(part);

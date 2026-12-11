@@ -10,7 +10,7 @@
 
 import type { UserRole } from "../shared/roles.ts";
 
-export const STATE_VERSION = 2;
+export const STATE_VERSION = 3;
 export const TENANT_ID = "6f1c2a9e-0d1b-4c55-9a51-3d2f6c0e8b10";
 export const TENANT_NAME = "Demoverkstad";
 export const DEMO_PASSWORD = "Demo1234!";
@@ -91,6 +91,10 @@ export type Part = {
   unit_price: number;
   purchase_price: number | null;
   min_level: number | null;
+  max_level: number | null;
+  supplier_id: string | null;
+  supplier_article_number: string | null;
+  lead_time_days: number | null;
   default_location_id: string | null;
   tracking: Tracking;
   tracks_best_before: boolean;
@@ -199,9 +203,49 @@ export type Receipt = {
   reference: string | null;
   location_id: string;
   work_order_id: string | null;
+  purchase_order_line_id: string | null;
   idempotency_key: string;
   created_at: string;
 };
+
+export type Supplier = {
+  id: string;
+  name: string;
+  customer_number: string | null;
+  email: string | null;
+  phone: string | null;
+  notes: string | null;
+  archived_at: string | null;
+  created_at: string;
+};
+
+export type PurchaseOrderLine = {
+  id: string;
+  part_id: string;
+  quantity: number;
+  received_quantity: number;
+  unit_price: number | null;
+};
+
+export type PurchaseOrder = {
+  id: string;
+  number: number;
+  supplier_id: string;
+  status: "draft" | "ordered" | "received" | "cancelled";
+  note: string | null;
+  expected_date: string | null;
+  created_by: string;
+  created_at: string;
+  ordered_at: string | null;
+  ordered_by: string | null;
+  closed_at: string | null;
+  closed_by: string | null;
+  lines: PurchaseOrderLine[];
+};
+
+export type LocationLevel = { location_id: string; part_id: string; min_level: number; max_level: number };
+
+export type PlannedPart = { work_order_id: string; part_id: string; quantity: number; created_at: string };
 
 export type Transfer = {
   id: string;
@@ -472,6 +516,10 @@ export type State = {
     updated_by: string;
   } | null;
   runs: IntegrationRun[];
+  suppliers: Supplier[];
+  purchaseOrders: PurchaseOrder[];
+  locationLevels: LocationLevel[];
+  plannedParts: PlannedPart[];
   audit: AuditEntry[];
   // Idempotency-Key -> the answer given, so a change sent again is made once.
   answers: Record<string, StoredAnswer>;
@@ -512,6 +560,10 @@ export function emptyState(): State {
     countUnknowns: [],
     integration: null,
     runs: [],
+    suppliers: [],
+    purchaseOrders: [],
+    locationLevels: [],
+    plannedParts: [],
     audit: [],
     answers: {},
   };

@@ -297,7 +297,7 @@ const WIDTHS: Record<string, number> = {
   R: 722, S: 667, T: 611, U: 722, V: 667, X: 667, Y: 667, Z: 611, c: 500, k: 500, s: 500, v: 500, x: 500, y: 500, z: 500,
 };
 
-function textWidth(value: string, size: number, bold: boolean): number {
+export function textWidth(value: string, size: number, bold: boolean): number {
   let width = 0;
   for (const char of value) width += WIDTHS[char] ?? 556;
   return (width * size * (bold ? 1.05 : 1)) / 1000;
@@ -321,7 +321,7 @@ function wrap(value: string, width: number, size: number, bold: boolean): string
   return lines;
 }
 
-function pdfString(value: string): string {
+export function pdfString(value: string): string {
   const bytes = encode(value, "windows-1252");
   let out = "";
   for (const byte of bytes) {

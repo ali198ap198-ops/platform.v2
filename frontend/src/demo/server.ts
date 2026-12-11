@@ -98,7 +98,20 @@ import {
   setImage,
   updatePart,
 } from "./parts.ts";
-import { countFile, invoiceBasisPdf, serviceReport, stockValueFile } from "./reports.ts";
+import { locationLabels, partLabels } from "./labels.ts";
+import {
+  changeOrder as changePurchaseOrder,
+  createOrder as createPurchaseOrder,
+  createSupplier,
+  listOrders as listPurchaseOrders,
+  listSuppliers,
+  orderDetail as purchaseOrderDetail,
+  suggestions,
+  updateOrder as updatePurchaseOrder,
+  updateSupplier,
+} from "./purchasing.ts";
+import { levels, pickList, plannedParts, replacePlannedParts, setLevel } from "./refill.ts";
+import { countFile, invoiceBasisPdf, movementsFile, serviceReport, slowMoversFile, stockValueFile } from "./reports.ts";
 import {
   archiveLocation,
   createLocation,
@@ -115,6 +128,7 @@ import {
   partLots,
   receiptResponse,
   searchLots,
+  traceLot,
   transferResponse,
   updateLocation,
   updateLot,
@@ -184,6 +198,7 @@ const stockMover: Permission[] = ["move_stock"];
 const stockCounter: Permission[] = ["count_stock"];
 const countApprover: Permission[] = ["approve_counts"];
 const integrator: Permission[] = ["manage_integrations"];
+const purchaser: Permission[] = ["manage_parts", "receive_goods"];
 const administrator: Permission[] = ["manage_users"];
 // Signed in, whatever the role.
 const anyone: Permission[] = [];
@@ -352,6 +367,7 @@ route("POST", `${P}/{part_id}/primary-number`, partsManager, (c) => changePrimar
 // --- Lots, locations, balances ---
 route("GET", `${P}/{part_id}/lots`, viewer, (c) => partLots(c.state, param(c, 0), c.query.get("include_empty") === "true"));
 route("GET", `${S}/stock-lots`, viewer, (c) => searchLots(c.state, c.query));
+route("GET", `${S}/stock-lots/{lot_id}/trace`, viewer, (c) => traceLot(c.state, param(c, 0)));
 route("PATCH", `${S}/stock-lots/{lot_id}`, partsManager, (c) => updateLot(c.state, c.user.id, param(c, 0), c.body));
 route("GET", `${S}/locations`, viewer, (c) => listLocations(c.state));
 route("POST", `${S}/locations`, partsManager, (c) => created(createLocation(c.state, c.user.id, c.body)));
@@ -379,6 +395,28 @@ route("GET", `${S}/transfers`, viewer, (c) => {
 });
 route("GET", `${S}/stock-movements`, viewer, (c) => listMovements(c.state, c.query));
 route("GET", `${S}/reports/stock-value.{format}`, viewer, (c) => fileAnswer(stockValueFile(c.state, param(c, 0))));
+route("GET", `${S}/reports/movements.{format}`, viewer, (c) => fileAnswer(movementsFile(c.state, c.query, reportFormat(c))));
+route("GET", `${S}/reports/slow-movers.{format}`, viewer, (c) => fileAnswer(slowMoversFile(c.state, c.query, reportFormat(c))));
+route("GET", `${S}/reports/labels/parts.pdf`, viewer, (c) => fileAnswer(partLabels(c.state, c.query)));
+route("GET", `${S}/reports/labels/locations.pdf`, viewer, (c) => fileAnswer(locationLabels(c.state, c.query)));
+
+// --- Purchasing ---
+route("GET", `${S}/suppliers`, viewer, (c) => listSuppliers(c.state, c.query));
+route("POST", `${S}/suppliers`, purchaser, (c) => created(createSupplier(c.state, c.body)));
+route("PATCH", `${S}/suppliers/{supplier_id}`, purchaser, (c) => updateSupplier(c.state, param(c, 0), c.body));
+route("GET", `${S}/purchase-suggestions`, viewer, (c) => suggestions(c.state));
+route("GET", `${S}/purchase-orders`, viewer, (c) => listPurchaseOrders(c.state, c.query));
+route("GET", `${S}/purchase-orders/{order_id}`, viewer, (c) => purchaseOrderDetail(c.state, param(c, 0)));
+route("POST", `${S}/purchase-orders`, purchaser, (c) => created(createPurchaseOrder(c.state, c.user.id, c.body)));
+route("PATCH", `${S}/purchase-orders/{order_id}`, purchaser, (c) => updatePurchaseOrder(c.state, param(c, 0), c.body));
+route("POST", `${S}/purchase-orders/{order_id}/{action}`, purchaser, (c) => changePurchaseOrder(c.state, c.user.id, param(c, 0), param(c, 1)));
+
+// --- Van levels, planned parts, pick list ---
+route("GET", `${S}/locations/{location_id}/levels`, viewer, (c) => levels(c.state, param(c, 0)));
+route("PUT", `${S}/locations/{location_id}/levels/{part_id}`, partsManager, (c) => setLevel(c.state, param(c, 0), param(c, 1), c.body));
+route("GET", `${W}/{work_order_id}/planned-parts`, viewer, (c) => plannedParts(c.state, param(c, 0)));
+route("PUT", `${W}/{work_order_id}/planned-parts`, manager, (c) => replacePlannedParts(c.state, param(c, 0), c.body));
+route("GET", `${S}/pick-list`, viewer, (c) => pickList(c.state, c.query));
 
 // --- Reconciliations and stock counts ---
 route("POST", `${S}/reconciliations`, stockCounter, (c) => created(createReconciliation(c.state, c.user.id, c.body)));
@@ -429,6 +467,12 @@ route("GET", `${I}/runs`, integrator, (c) => listRuns(c.state, c.query));
 route("GET", `${I}/runs/{run_id}`, integrator, (c) => runDetail(c.state, getRun(c.state, param(c, 0))));
 route("GET", `${I}/runs/{run_id}/file`, integrator, (c) => fileAnswer(runFile(c.state, param(c, 0))));
 route("POST", `${I}/runs/{run_id}/repeat`, integrator, async (c) => created(await repeatExport(c.state, c.user.id, param(c, 0))));
+
+function reportFormat(context: Context): string {
+  const format = param(context, 0);
+  if (format !== "csv" && format !== "xlsx") throw new Fail(422, [{ loc: ["path", "file_format"], msg: "Input should be 'csv' or 'xlsx'", type: "literal_error" }]);
+  return format;
+}
 
 function limitParam(query: URLSearchParams, fallback: number, max: number): number {
   const raw = query.get("limit");

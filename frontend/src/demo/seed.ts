@@ -25,6 +25,7 @@ import {
   type User,
 } from "./core.ts";
 import { addCharge, completeOrder, createOrder, markInvoiced, startOrder, updatePrices } from "./orders.ts";
+import { createSupplier } from "./purchasing.ts";
 import { balanceOf, createTransfer, createWithdrawal, defaultLocation, lotBalance, post } from "./stock.ts";
 
 export const DEMO_USERS: [string, UserRole][] = [
@@ -99,6 +100,42 @@ const VAN_STOCK: [string, string, number][] = [
   ["BIL-SARA", "40-0610", 2],
   ["BIL-SARA", "40-0710", 1],
   ["BIL-SARA", "40-0599", 20],
+];
+
+// Suppliers (fictional) and the parts they deliver: article -> supplier,
+// the supplier's number, max level, days to deliver.
+const SUPPLIERS: [string, string | null, string | null][] = [
+  ["Nordisk Fordonsdel AB", "48120", "order@fordonsdel.example"],
+  ["Smörjteknik i Skåne", null, "order@smorjteknik.example"],
+  ["Hydraulcenter Syd", "HS-2231", null],
+];
+const PART_SUPPLIERS: Record<string, [string, string, number, number]> = {
+  "10-4410": ["Nordisk Fordonsdel AB", "NF-BS-4410", 4, 3],
+  "10-4415": ["Nordisk Fordonsdel AB", "NF-BB-4415", 8, 3],
+  "40-0610": ["Nordisk Fordonsdel AB", "NF-OF-610", 12, 2],
+  "40-0710": ["Nordisk Fordonsdel AB", "NF-LF-710", 8, 2],
+  "90-0001": ["Nordisk Fordonsdel AB", "NF-H7", 10, 2],
+  "20-1001": ["Smörjteknik i Skåne", "ST-DOT4-1", 24, 5],
+  "40-0520": ["Smörjteknik i Skåne", "ST-1540-20", 6, 5],
+  "40-0599": ["Smörjteknik i Skåne", "ST-1540-BULK", 200, 7],
+  "50-1212": ["Hydraulcenter Syd", "HC-12-SL", 40, 4],
+};
+
+// How much each van should carry: van, article, min, max.
+const VAN_LEVELS: [string, string, number, number][] = [
+  ["BIL-PATRIK", "40-0610", 2, 6],
+  ["BIL-PATRIK", "10-4415", 2, 4],
+  ["BIL-PATRIK", "90-0825", 60, 100],
+  ["BIL-PATRIK", "90-0001", 2, 4],
+  ["BIL-SARA", "40-0610", 2, 6],
+  ["BIL-SARA", "40-0710", 1, 3],
+];
+
+// Parts the office planned on open jobs: tomorrow's hydraulic job shows on
+// the pick list.
+const PLANNED_PARTS: [string, string, number][] = [
+  ["1002", "50-1212", 3],
+  ["1002", "90-0825", 8],
 ];
 
 const PACKAGES: [string, string, string, number][] = [["90-0825", "7350012908997", "ask", 100]];
@@ -281,12 +318,21 @@ export function seedState(): State {
     return found;
   };
 
+  const suppliers = new Map<string, string>();
+  for (const [name, customerNumber, email] of SUPPLIERS) {
+    const supplier = createSupplier(state, { name, customer_number: customerNumber, email });
+    suppliers.set(name, supplier.id);
+  }
+
   const parts = new Map<string, Part>();
   for (const [article, name, barcode, unitPrice, purchase, shelf, stock, unit, minimum] of PARTS) {
     const [tracking, bestBefore, lotRows] = LOTS[article] ?? ["none", false, []];
+    const [supplierName, supplierNumber, maximum, leadTime] = PART_SUPPLIERS[article] ?? [null, null, null, null];
     const part: Part = {
       id: newId(), article_number: article, name, description: null, unit, whole_units: unit === "st",
-      unit_price: unitPrice, purchase_price: purchase, min_level: minimum, default_location_id: place(shelf).id,
+      unit_price: unitPrice, purchase_price: purchase, min_level: minimum, max_level: maximum,
+      supplier_id: supplierName ? suppliers.get(supplierName) ?? null : null, supplier_article_number: supplierNumber,
+      lead_time_days: leadTime, default_location_id: place(shelf).id,
       tracking, tracks_best_before: bestBefore, image: null, image_file: null, created_at: nowIso(),
     };
     state.parts.push(part);
@@ -330,6 +376,10 @@ export function seedState(): State {
     });
   }
 
+  for (const [van, article, minimum, maximum] of VAN_LEVELS) {
+    state.locationLevels.push({ location_id: place(van).id, part_id: partOf(article).id, min_level: minimum, max_level: maximum });
+  }
+
   ORDERS.forEach(([machine, description, technician, priority, plannedIn], index) => {
     createOrder(state, {
       order_number: String(1001 + index), description, machine_id: machines.get(machine),
@@ -337,6 +387,11 @@ export function seedState(): State {
       planned_date: plannedIn === null ? null : today(plannedIn),
     });
   });
+  for (const [number, article, quantity] of PLANNED_PARTS) {
+    const order = state.workOrders.find((item) => item.order_number === number);
+    if (!order) throw new Error(`No demo order ${number}`);
+    state.plannedParts.push({ work_order_id: order.id, part_id: partOf(article).id, quantity, created_at: nowIso() });
+  }
   for (const job of DONE_JOBS) {
     doneJob(state, job, userOf(job.technician), office, machines.get(job.machine) ?? "", parts);
   }

@@ -10,6 +10,16 @@ const SIGNUP_URL =
   (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env?.VITE_SIGNUP_URL ||
   "https://havra.se/kom-igang/";
 
+// Demo build: one tap signs in as a role, so a visitor need not know the
+// demo accounts (the banner above still lists them).
+const DEMO = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env?.VITE_DEMO === "1";
+const DEMO_ROLES: [string, string, string][] = [
+  ["Tekniker", "patrik@demo.se", "Jobb, tid och delar i mobilen"],
+  ["Kontor", "kontor@demo.se", "Arbetsordrar och fakturaunderlag"],
+  ["Lager", "lager@demo.se", "Saldo, inköp och inventering"],
+  ["Chef", "admin@demo.se", "Ser allt"],
+];
+
 type Props = {
   session: Pick<Session, "login">;
   onSignedIn: (token: string) => void;
@@ -24,6 +34,10 @@ function LoginPage({ session, onSignedIn }: Props) {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    await signIn(email, password);
+  }
+
+  async function signIn(email: string, password: string) {
     setError("");
     setBusy(true);
     try {
@@ -55,6 +69,21 @@ function LoginPage({ session, onSignedIn }: Props) {
         <Wrench size={42} aria-hidden="true" />
         <h1>Fältkoll</h1>
         <p>Logga in för att se dina jobb</p>
+
+        {DEMO && (
+          <div className="login-demo">
+            <p>Prova demon direkt som</p>
+            <div className="login-demo-roles">
+              {DEMO_ROLES.map(([label, account, hint]) => (
+                <button key={account} type="button" className="button" disabled={busy} onClick={() => void signIn(account, "Demo1234!")}>
+                  <strong>{label}</strong>
+                  <small>{hint}</small>
+                </button>
+              ))}
+            </div>
+            <p className="login-demo-or">eller logga in med ett konto</p>
+          </div>
+        )}
 
         <label htmlFor="email">E-postadress</label>
         <input

@@ -33,6 +33,7 @@ import {
   today,
   unprocessable,
 } from "./core.ts";
+import { receiveOnLine } from "./purchasing.ts";
 
 export const MAX_QUANTITY = 999_999_999.999;
 export const WORK_ORDER_CLOSED = "The work order is completed. Reopen it first.";
@@ -93,7 +94,7 @@ export function vehicleOf(state: State, userId: string): Location | undefined {
   return state.locations.find((item) => item.technician_id === userId && !item.archived_at);
 }
 
-function partDefault(state: State, part: Part): Location {
+export function partDefault(state: State, part: Part): Location {
   if (part.default_location_id) {
     const location = getLocation(state, part.default_location_id);
     if (!location.archived_at) return location;
@@ -575,9 +576,43 @@ export function searchLots(state: State, query: URLSearchParams) {
   const expiresBefore = query.get("expires_before");
   const limit = Number(query.get("limit") ?? 100);
   let found = state.lots;
+  const search = query.get("q");
   if (value !== null) found = found.filter((lot) => normalized(lot.number) === normalized(value));
+  if (search !== null) {
+    if (search.trim().length < 2) throw new Fail(422, [{ loc: ["query", "q"], msg: "String should have at least 2 characters", type: "string_too_short" }]);
+    found = found.filter((lot) => normalized(lot.number).includes(normalized(search)));
+  }
   if (expiresBefore) found = found.filter((lot) => lot.best_before !== null && lot.best_before <= expiresBefore && lotTotal(state, lot.id) > 0);
-  return lotResponses(state, [...found].sort(fefo).slice(0, limit), value !== null);
+  const most = search !== null ? Math.min(limit, 20) : limit;
+  return lotResponses(state, [...found].sort(fefo).slice(0, most), value !== null || search !== null);
+}
+
+/** Where a batch or serial number came from and which jobs, customers and
+ * machines it went to (lots_service.trace). */
+export function traceLot(state: State, lotId: string) {
+  const lot = state.lots.find((item) => item.id === lotId);
+  if (!lot) throw notFound("Lot");
+  const events = state.movements
+    .filter((movement) => movement.lot_id === lot.id)
+    .sort((a, b) => a.sequence - b.sequence)
+    .map((movement) => {
+      const place = state.locations.find((item) => item.id === movement.location_id);
+      const orderId =
+        state.withdrawals.find((item) => item.id === movement.withdrawal_id)?.work_order_id ??
+        state.returns.find((item) => item.id === movement.return_id)?.work_order_id ?? null;
+      const order = orderId ? state.workOrders.find((item) => item.id === orderId) : undefined;
+      const machine = order?.machine_id ? state.machines.find((item) => item.id === order.machine_id) : undefined;
+      const customer = machine ? state.customers.find((item) => item.id === machine.customer_id) : undefined;
+      return {
+        id: movement.id, created_at: movement.created_at, kind: movement.kind, quantity: movement.quantity,
+        location_id: movement.location_id, location_code: place?.code ?? "", location_name: place?.name ?? "",
+        user_id: movement.user_id,
+        reference: movement.receipt_id ? state.receipts.find((item) => item.id === movement.receipt_id)?.reference ?? null : null,
+        work_order_id: order?.id ?? null, order_number: order?.order_number ?? null, order_status: order?.status ?? null,
+        customer_name: customer?.name ?? null, machine_number: machine?.machine_number ?? null, machine_model: machine?.model ?? null,
+      };
+    });
+  return { lot: lotResponses(state, [lot], true)[0], events };
 }
 
 export function updateLot(state: State, userId: string, lotId: string, body: Body) {
@@ -656,10 +691,13 @@ export function createReceipt(state: State, userId: string, key: string, body: B
   const location = locationForPart(state, part, text(body, "location_id"));
   checkRoom(balanceOf(state, part.id, location.id), amount);
   const received = lotsForReceiving(state, part, amount, lines, userId);
+  const lineId = text(body, "purchase_order_line_id");
   const receipt = {
     id: newId(), part_id: part.id, user_id: userId, quantity: amount, reference: text(body, "reference", { max: 255 }),
-    location_id: location.id, work_order_id: order?.id ?? null, idempotency_key: key, created_at: nowIso(),
+    location_id: location.id, work_order_id: order?.id ?? null, purchase_order_line_id: lineId,
+    idempotency_key: key, created_at: nowIso(),
   };
+  if (lineId) receiveOnLine(state, lineId, part.id, amount);
   state.receipts.push(receipt);
   for (const [lot, amountIn] of received) {
     post(state, { part_id: part.id, location_id: location.id, kind: "receipt", quantity: amountIn, user_id: userId, receipt_id: receipt.id, lot_id: lot?.id });

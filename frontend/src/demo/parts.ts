@@ -12,6 +12,7 @@ import {
   type Tracking,
   Fail,
   bool,
+  clean,
   conflict,
   has,
   invalid,
@@ -90,6 +91,19 @@ function earliestBestBefore(state: State, part: Part): string | null {
   return dates[0] ?? null;
 }
 
+function checkPurchasing(part: Part) {
+  if (part.max_level !== null && part.min_level !== null && part.max_level < part.min_level) {
+    throw unprocessable("The maximum level cannot be below the minimum level");
+  }
+  if (part.whole_units && !isWhole(part.max_level)) throw unprocessable("The part is counted in whole units");
+}
+
+function supplierField(state: State, body: Body): string | null {
+  const id = text(body, "supplier_id");
+  if (id && !state.suppliers.some((item) => item.id === id)) throw notFound("Supplier");
+  return id;
+}
+
 export function partResponse(state: State, part: Part) {
   const codes = new Map(state.locations.map((location) => [location.id, location.code]));
   const balances = state.balances.filter((balance) => balance.part_id === part.id);
@@ -112,6 +126,10 @@ export function partResponse(state: State, part: Part) {
     unit_price: part.unit_price.toFixed(2),
     purchase_price: part.purchase_price === null ? null : part.purchase_price.toFixed(2),
     min_level: part.min_level,
+    max_level: part.max_level,
+    supplier_id: part.supplier_id,
+    supplier_article_number: part.supplier_article_number,
+    lead_time_days: part.lead_time_days,
     below_minimum: part.min_level !== null && stock < part.min_level,
     default_location_id: part.default_location_id,
     location: part.default_location_id ? codes.get(part.default_location_id) ?? null : null,
@@ -180,6 +198,10 @@ export function createPart(state: State, userId: string | null, body: Body) {
     unit_price: price(body, "unit_price") ?? 0,
     purchase_price: price(body, "purchase_price"),
     min_level: minLevel,
+    max_level: number(body, "max_level", { min: 0, max: 999_999_999.999, places: 3 }),
+    supplier_id: supplierField(state, body),
+    supplier_article_number: clean(text(body, "supplier_article_number", { max: 100 })),
+    lead_time_days: number(body, "lead_time_days", { min: 0, max: 365, places: 0 }),
     default_location_id: defaultId,
     tracking,
     tracks_best_before: tracksBestBefore,
@@ -187,6 +209,7 @@ export function createPart(state: State, userId: string | null, body: Body) {
     image_file: null,
     created_at: nowIso(),
   };
+  checkPurchasing(part);
   state.parts.push(part);
   addNumber(state, { part_id: part.id, number: value, kind: "primary", note: null, created_by: userId, created_at: part.created_at });
   if (initial) post(state, { part_id: part.id, location_id: location.id, kind: "opening_balance", quantity: initial, user_id: userId });
@@ -209,6 +232,10 @@ export function updatePart(state: State, userId: string, partId: string, body: B
   const unit = text(body, "unit", { max: 10 });
   if (unit) next.unit = unit.trim();
   if (has(body, "min_level")) next.min_level = number(body, "min_level", { min: 0, max: 999_999_999.999, places: 3 });
+  if (has(body, "max_level")) next.max_level = number(body, "max_level", { min: 0, max: 999_999_999.999, places: 3 });
+  if (has(body, "supplier_id")) next.supplier_id = supplierField(state, body);
+  if (has(body, "supplier_article_number")) next.supplier_article_number = clean(text(body, "supplier_article_number", { max: 100 }));
+  if (has(body, "lead_time_days")) next.lead_time_days = number(body, "lead_time_days", { min: 0, max: 365, places: 0 });
   if (has(body, "whole_units") && body.whole_units !== null) {
     const whole = bool(body, "whole_units", part.whole_units);
     if (part.tracking === "serial" && !whole) throw unprocessable(SERIAL_NEEDS_WHOLE_UNITS);
@@ -243,6 +270,7 @@ export function updatePart(state: State, userId: string, partId: string, body: B
     if (locationId && locationId !== part.default_location_id) activeLocation(state, locationId);
     next.default_location_id = locationId;
   }
+  checkPurchasing(next);
   Object.assign(part, next);
   return partResponse(state, part);
 }
