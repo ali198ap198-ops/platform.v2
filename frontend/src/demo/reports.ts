@@ -254,10 +254,21 @@ export function invoiceBasisPdf(state: State, orderId: string): FileAnswer {
   blocks.push({ kind: "heading", text: "Rader" }, {
     kind: "table",
     columns: [{ title: "Benämning", width: 75 }, { title: "Antal", width: 22, right: true }, { title: "À-pris", width: 26, right: true }, { title: "Rabatt", width: 18, right: true }, { title: "Belopp", width: 28, right: true }],
-    rows: basis.lines.map((line) => [
-      line.description + (line.article_number ? ` (${line.article_number})` : ""), amount(line.quantity, line.unit), kr(line.unit_price),
-      Number(line.discount_percent) ? `${amount(line.discount_percent)} %` : "–", kr(line.amount),
-    ]),
+    // As the real PDF: travel and material under their own category with
+    // the subtotal; the work is one row and needs no heading.
+    rows: (["labor", "travel", "material"] as const).flatMap((category) => {
+      const rows = basis.lines.filter((line) => (line.kind === "labor" ? "labor" : line.kind === "part" ? "material" : "travel") === category);
+      if (rows.length === 0) return [];
+      const subtotal = rows.reduce((sum, line) => (line.amount === null ? sum : sum + Math.round(Number(line.amount) * 100)), 0) / 100;
+      const head = category === "labor" ? [] : [[category === "travel" ? "RESOR" : "MATERIAL", "", "", "", kr(subtotal)]];
+      return [
+        ...head,
+        ...rows.map((line) => [
+          line.description + (line.article_number ? ` (${line.article_number})` : ""), amount(line.quantity, line.unit), kr(line.unit_price),
+          Number(line.discount_percent) ? `${amount(line.discount_percent)} %` : "–", kr(line.amount),
+        ]),
+      ];
+    }),
   });
   if (basis.unpriced) blocks.push({ kind: "text", text: `${basis.unpriced} rad(er) saknar pris och ingår inte i summan.`, bold: true });
   blocks.push({ kind: "heading", text: "Momsspecifikation" }, {
