@@ -1440,3 +1440,62 @@
 .lot-trace {
   margin-bottom: 16px;
 }
+
+/* Inköp */
+.purchasing .segmented {
+  margin-bottom: 12px;
+}
+.purchase-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-end;
+  margin-top: 12px;
+}
+.purchase-actions label {
+  display: grid;
+  gap: 4px;
+}
+.quantity-input {
+  max-width: 7rem;
+}
+.purchase-send {
+  margin-top: 16px;
+}
+.purchase-text {
+  white-space: pre-wrap;
+  background: var(--color-surface-muted, #f4f8fc);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+  font-size: 13px;
+}
+.supplier-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+.supplier-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--color-line);
+}
+.panel-card.purchase-order .panel-form-grid { margin-top: 12px; }
+.delivery-tracked {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+.delivery-tracked li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--color-line);
+}
+.delivery-note .panel-primary-button {
+  margin-top: 12px;
+}

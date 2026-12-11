@@ -594,6 +594,10 @@ class PartCreate(BaseModel):
     unit_price: Price = Decimal("0")
     purchase_price: Price | None = None
     min_level: QuantityOrZero | None = None
+    max_level: QuantityOrZero | None = None
+    supplier_id: uuid.UUID | None = None
+    supplier_article_number: str | None = Field(default=None, max_length=100)
+    lead_time_days: int | None = Field(default=None, ge=0, le=365)
     # Where the part is kept and the initial stock is put. Default: the
     # company's default location.
     default_location_id: uuid.UUID | None = None
@@ -626,8 +630,9 @@ def check_tracking_rules(tracking: str, tracks_best_before: bool, whole_units: b
 
 
 class PartUpdate(BaseModel):
-    """Only the fields sent are changed. purchase_price, min_level and
-    default_location_id can be cleared with null."""
+    """Only the fields sent are changed. purchase_price, min_level,
+    max_level, the supplier fields, lead_time_days and default_location_id
+    can be cleared with null."""
 
     name: str | None = Field(default=None, min_length=1, max_length=255)
     description: str | None = None
@@ -636,6 +641,10 @@ class PartUpdate(BaseModel):
     unit_price: Price | None = None
     purchase_price: Price | None = None
     min_level: QuantityOrZero | None = None
+    max_level: QuantityOrZero | None = None
+    supplier_id: uuid.UUID | None = None
+    supplier_article_number: str | None = Field(default=None, max_length=100)
+    lead_time_days: int | None = Field(default=None, ge=0, le=365)
     default_location_id: uuid.UUID | None = None
     # Only for a part with batch or serial numbers.
     tracks_best_before: bool | None = None
@@ -749,6 +758,10 @@ class PartResponse(BaseModel):
     unit_price: Decimal = Decimal("0")
     purchase_price: Decimal | None = None
     min_level: QuantityOut | None = None
+    max_level: QuantityOut | None = None
+    supplier_id: uuid.UUID | None = None
+    supplier_article_number: str | None = None
+    lead_time_days: int | None = None
     below_minimum: bool = False
     default_location_id: uuid.UUID | None = None
     # Code of the default location, shown as the part's shelf.
@@ -867,6 +880,8 @@ class StockReceiptCreate(BaseModel):
     # Required for a part with batch or serial numbers: every lot
     # received, with its best-before date if the part tracks them.
     lots: LotLines | None = None
+    # The purchase order line the delivery is for (a sent order).
+    purchase_order_line_id: uuid.UUID | None = None
 
     @model_validator(mode="after")
     def check_lots(self):
@@ -883,6 +898,7 @@ class StockReceiptResponse(BaseModel):
     quantity: QuantityOut
     reference: str | None
     work_order_id: uuid.UUID | None = None
+    purchase_order_line_id: uuid.UUID | None = None
     location_id: uuid.UUID
     lots: list[DocumentLot] = []
     created_at: datetime
@@ -1375,3 +1391,109 @@ class StockCountDetail(StockCountSummary):
     difference_value: Decimal | None
     lines: list[StockCountLineResponse]
     unknowns: list[StockCountUnknownResponse]
+
+
+# -------------------------
+# Purchasing (inköp)
+# -------------------------
+
+class SupplierCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    customer_number: str | None = Field(default=None, max_length=50)
+    email: str | None = Field(default=None, max_length=255)
+    phone: str | None = Field(default=None, max_length=50)
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+class SupplierUpdate(BaseModel):
+    """Only the fields sent are changed; archived true/false archives or
+    restores."""
+
+    name: str | None = Field(default=None, max_length=255)
+    customer_number: str | None = Field(default=None, max_length=50)
+    email: str | None = Field(default=None, max_length=255)
+    phone: str | None = Field(default=None, max_length=50)
+    notes: str | None = Field(default=None, max_length=2000)
+    archived: bool | None = None
+
+
+class SupplierResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    name: str
+    customer_number: str | None
+    email: str | None
+    phone: str | None
+    notes: str | None
+    archived_at: datetime | None
+    created_at: datetime
+
+
+class PurchaseSuggestion(BaseModel):
+    part_id: uuid.UUID
+    article_number: str
+    name: str
+    unit: str
+    stock: QuantityOut
+    # Ordered on sent orders, not yet received.
+    on_order: QuantityOut
+    min_level: QuantityOut
+    max_level: QuantityOut | None
+    suggested_quantity: QuantityOut
+    supplier_id: uuid.UUID | None
+    supplier_name: str | None
+    supplier_article_number: str | None
+    purchase_price: Decimal | None
+    lead_time_days: int | None
+
+
+class PurchaseOrderLineIn(BaseModel):
+    part_id: uuid.UUID
+    quantity: Quantity
+    # Default: the part's purchase price.
+    unit_price: Price | None = None
+
+
+class PurchaseOrderCreate(BaseModel):
+    supplier_id: uuid.UUID
+    lines: list[PurchaseOrderLineIn] = Field(min_length=1, max_length=200)
+    note: str | None = Field(default=None, max_length=2000)
+    expected_date: date | None = None
+
+
+class PurchaseOrderUpdate(BaseModel):
+    """A draft: anything. A sent order: only note and expected_date."""
+
+    supplier_id: uuid.UUID | None = None
+    lines: list[PurchaseOrderLineIn] | None = Field(default=None, min_length=1, max_length=200)
+    note: str | None = Field(default=None, max_length=2000)
+    expected_date: date | None = None
+
+
+class PurchaseOrderLineResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    part_id: uuid.UUID
+    quantity: QuantityOut
+    received_quantity: QuantityOut
+    unit_price: Decimal | None
+
+
+class PurchaseOrderResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    number: int
+    supplier_id: uuid.UUID
+    status: str
+    note: str | None
+    expected_date: date | None
+    created_by: uuid.UUID
+    created_at: datetime
+    ordered_at: datetime | None
+    ordered_by: uuid.UUID | None
+    closed_at: datetime | None
+    closed_by: uuid.UUID | None
+    lines: list[PurchaseOrderLineResponse]

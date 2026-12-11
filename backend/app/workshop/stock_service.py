@@ -42,6 +42,7 @@ from app.workshop.models import (
     StockReceiptDB,
     StockTransferDB,
 )
+from app.workshop.purchasing_service import receive_on_line
 from app.workshop.schemas import MAX_QUANTITY
 
 
@@ -104,6 +105,7 @@ def _replayed_receipt(db: Session, existing: StockReceiptDB, user_id: uuid.UUID,
         and existing.quantity == data.quantity
         and existing.reference == data.reference
         and existing.work_order_id == data.work_order_id
+        and existing.purchase_order_line_id == data.purchase_order_line_id
         and (data.location_id is None or existing.location_id == data.location_id)
         and existing.user_id == user_id
         and _same_lots(db, existing.tenant_id, existing.part_id, existing.lots, data.lots)
@@ -349,11 +351,14 @@ class StockService:
                     quantity=data.quantity,
                     reference=data.reference,
                     work_order_id=data.work_order_id,
+                    purchase_order_line_id=data.purchase_order_line_id,
                     location_id=location.id,
                     idempotency_key=idempotency_key,
                 )
                 db.add(receipt)
                 db.flush()
+                if data.purchase_order_line_id is not None:
+                    receive_on_line(db, tenant_id, data.purchase_order_line_id, part.id, data.quantity)
                 for lot, quantity in received:
                     ledger.post(
                         db, tenant_id=tenant_id, part_id=part.id, location_id=location.id,

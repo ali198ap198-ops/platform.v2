@@ -142,6 +142,11 @@ export type Part = {
   unit_price: string;
   purchase_price: string | null;
   min_level: number | null;
+  // Purchasing (optional: older backends do not send them).
+  max_level?: number | null;
+  supplier_id?: string | null;
+  supplier_article_number?: string | null;
+  lead_time_days?: number | null;
   below_minimum: boolean;
   // Where the part is kept: receipts and counts go there by default.
   default_location_id: string | null;
@@ -204,6 +209,10 @@ export type PartCreate = {
   unit_price: string;
   purchase_price: string | null;
   min_level: number | null;
+  max_level?: number | null;
+  supplier_id?: string | null;
+  supplier_article_number?: string | null;
+  lead_time_days?: number | null;
   // Where the initial stock goes; the company's default when left out.
   default_location_id?: string | null;
   // A tracked part starts without stock: it comes in with receipts.
@@ -228,6 +237,10 @@ export type PartUpdate = Partial<{
   unit_price: string;
   purchase_price: string | null;
   min_level: number | null;
+  max_level: number | null;
+  supplier_id: string | null;
+  supplier_article_number: string | null;
+  lead_time_days: number | null;
   default_location_id: string | null;
   tracks_best_before: boolean;
 }>;
@@ -288,6 +301,8 @@ export type StockReceiptCreate = {
   work_order_id?: string | null;
   // Required for a part with batch or serial numbers.
   lots?: LotLine[] | null;
+  // The purchase order line the delivery is for (a sent order).
+  purchase_order_line_id?: string | null;
 };
 
 export type ReconciliationStatus = "pending" | "approved" | "rejected";
@@ -598,4 +613,77 @@ export type AppUser = {
 export type WorkshopUser = {
   id: string;
   role: UserRole;
+};
+
+// Purchasing (/workshop/suppliers, /purchase-suggestions, /purchase-orders).
+export type Supplier = {
+  id: string;
+  name: string;
+  // Our customer number at the supplier.
+  customer_number: string | null;
+  email: string | null;
+  phone: string | null;
+  notes: string | null;
+  archived_at: string | null;
+  created_at: string;
+};
+
+export type SupplierInput = {
+  name?: string;
+  customer_number?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  notes?: string | null;
+  archived?: boolean;
+};
+
+export type PurchaseSuggestion = {
+  part_id: string;
+  article_number: string;
+  name: string;
+  unit: string;
+  stock: number;
+  // On sent orders, not yet received.
+  on_order: number;
+  min_level: number;
+  max_level: number | null;
+  suggested_quantity: number;
+  supplier_id: string | null;
+  supplier_name: string | null;
+  supplier_article_number: string | null;
+  purchase_price: string | null;
+  lead_time_days: number | null;
+};
+
+export type PurchaseOrderStatus = "draft" | "ordered" | "received" | "cancelled";
+
+export type PurchaseOrderLine = {
+  id: string;
+  part_id: string;
+  quantity: number;
+  received_quantity: number;
+  unit_price: string | null;
+};
+
+export type PurchaseOrder = {
+  id: string;
+  number: number;
+  supplier_id: string;
+  status: PurchaseOrderStatus;
+  note: string | null;
+  expected_date: string | null;
+  created_by: string;
+  created_at: string;
+  ordered_at: string | null;
+  ordered_by: string | null;
+  closed_at: string | null;
+  closed_by: string | null;
+  lines: PurchaseOrderLine[];
+};
+
+export type PurchaseOrderCreate = {
+  supplier_id: string;
+  lines: { part_id: string; quantity: number; unit_price?: string | null }[];
+  note?: string | null;
+  expected_date?: string | null;
 };

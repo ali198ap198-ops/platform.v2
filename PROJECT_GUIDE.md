@@ -1196,7 +1196,7 @@ and is sent when there is one, once.
 ## 4. Database and migrations
 
 The schema is built by migrations only. The chain has a single head,
-`d3f8b1a6e4c2`:
+`dda550f4fb15`:
 
 ```text
 <base> -> 0f1501a3b94c  create tenants and users
@@ -1222,7 +1222,9 @@ The schema is built by migrations only. The chain has a single head,
        -> f2b8d4c6a1e3  add office billing: prices, customer terms, archiving, frozen invoice bases
        -> a6d1f3b8c2e9  add ERP integration: customer numbers, settings, runs
        -> c7e2a9f4b1d8  add offline sync: idempotency keys, concurrent work texts
-       -> d3f8b1a6e4c2  add feedback for the developer (head)
+       -> d3f8b1a6e4c2  add feedback for the developer
+       -> e9a4c1f7b2d5  add assistant proposals
+       -> dda550f4fb15  add purchasing: suppliers, purchase orders (head)
 ```
 
 - `0f1501a3b94c` creates `tenants` and `users`, which the removed
@@ -1358,6 +1360,17 @@ The schema is built by migrations only. The chain has a single head,
   Existing tables are not changed. Its preflight aborts if the table
   exists. Its downgrade **permanently deletes all feedback** (picture
   files stay on disk).
+- `e9a4c1f7b2d5` adds `assistant_proposals` (actions the assistant
+  prepared and their status). Its downgrade **permanently deletes every
+  proposal**; what an executed proposal created stays.
+- `dda550f4fb15` adds `suppliers`, `purchase_orders` (numbered per
+  company; draft, ordered, received or cancelled) and
+  `purchase_order_lines`, and nullable columns `parts.max_level`,
+  `supplier_id`, `supplier_article_number`, `lead_time_days` and
+  `stock_receipts.purchase_order_line_id`. Its preflight aborts if
+  `suppliers` exists. Its downgrade **permanently deletes all suppliers
+  and purchase orders and the parts' supplier, maximum level and lead
+  time**; receipts stay, without the link to the order line.
 - After `alembic upgrade head`, `alembic check` reports no differences
   between the migrations and the models.
 

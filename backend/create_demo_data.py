@@ -49,6 +49,7 @@ from app.workshop.models import (
     StockLocationDB,
     StockLotDB,
     StockTransferDB,
+    SupplierDB,
     WorkSessionDB,
 )
 from app.workshop.stock_count_service import stock_count_service
@@ -101,6 +102,25 @@ PARTS = [
     ("90-0001", "Glödlampa H7", "7350012900014", "65", "28", "1C", "1", "st", "2"),
     ("60-3100", "Hydraulpump kugghjul", "7350012631000", "8900", "5400", "16C", "2", "st", None),
 ]
+
+# Suppliers (fictional) and which parts they deliver: article -> (supplier,
+# the supplier's number, max level, days to deliver).
+SUPPLIERS = [
+    ("Nordisk Fordonsdel AB", "48120", "order@fordonsdel.example"),
+    ("Smörjteknik i Skåne", None, "order@smorjteknik.example"),
+    ("Hydraulcenter Syd", "HS-2231", None),
+]
+PART_SUPPLIERS = {
+    "10-4410": ("Nordisk Fordonsdel AB", "NF-BS-4410", "4", 3),
+    "10-4415": ("Nordisk Fordonsdel AB", "NF-BB-4415", "8", 3),
+    "40-0610": ("Nordisk Fordonsdel AB", "NF-OF-610", "12", 2),
+    "40-0710": ("Nordisk Fordonsdel AB", "NF-LF-710", "8", 2),
+    "90-0001": ("Nordisk Fordonsdel AB", "NF-H7", "10", 2),
+    "20-1001": ("Smörjteknik i Skåne", "ST-DOT4-1", "24", 5),
+    "40-0520": ("Smörjteknik i Skåne", "ST-1540-20", "6", 5),
+    "40-0599": ("Smörjteknik i Skåne", "ST-1540-BULK", "200", 7),
+    "50-1212": ("Hydraulcenter Syd", "HC-12-SL", "40", 4),
+}
 
 # Parts traced per batch (with best-before dates) or serial number, and the
 # lots of their stock: article -> (tracking, best-before dates, [(number,
@@ -349,11 +369,23 @@ def main() -> None:
             db.add(places[code])
         db.flush()
 
+        suppliers = {}
+        for supplier_name, customer_number, email in SUPPLIERS:
+            suppliers[supplier_name] = SupplierDB(tenant_id=tenant.id, name=supplier_name,
+                                                  customer_number=customer_number, email=email)
+            db.add(suppliers[supplier_name])
+        db.flush()
+
         parts = {}
         today = lots.today()
         for article, name, barcode, price, purchase, shelf, stock, unit, minimum in PARTS:
             tracking, best_before, lot_rows = LOTS.get(article, ("none", False, []))
+            supplier_name, supplier_number, maximum, lead_time = PART_SUPPLIERS.get(article, (None, None, None, None))
             part = PartDB(
+                supplier_id=suppliers[supplier_name].id if supplier_name else None,
+                supplier_article_number=supplier_number,
+                max_level=Decimal(maximum) if maximum else None,
+                lead_time_days=lead_time,
                 tenant_id=tenant.id, article_number=article, name=name,
                 unit=unit, whole_units=unit == "st",
                 unit_price=Decimal(price), purchase_price=Decimal(purchase),

@@ -808,6 +808,24 @@ class PartDB(Base):
             ["stock_locations.id", "stock_locations.tenant_id"],
             name="fk_parts_default_location_same_tenant",
         ),
+        ForeignKeyConstraint(
+            ["supplier_id", "tenant_id"],
+            ["suppliers.id", "suppliers.tenant_id"],
+            name="fk_parts_supplier_same_tenant",
+        ),
+        CheckConstraint(
+            "max_level IS NULL OR (max_level >= 0 AND (min_level IS NULL OR max_level >= min_level))",
+            name="ck_parts_max_level",
+        ),
+        CheckConstraint(
+            "lead_time_days IS NULL OR lead_time_days BETWEEN 0 AND 365",
+            name="ck_parts_lead_time_days",
+        ),
+        CheckConstraint(
+            "supplier_article_number IS NULL OR (supplier_article_number = btrim(supplier_article_number) "
+            "AND supplier_article_number <> '')",
+            name="ck_parts_supplier_article_number",
+        ),
         CheckConstraint(
             "unit_price >= 0",
             name="ck_parts_unit_price_nonnegative",
@@ -905,6 +923,18 @@ class PartDB(Base):
         QUANTITY,
         nullable=True,
     )
+
+    # What a purchase suggestion fills the stock up to. NULL: twice the
+    # minimum level.
+    max_level: Mapped[Decimal | None] = mapped_column(QUANTITY, nullable=True)
+
+    # Who the part is usually bought from, and the supplier's own number
+    # for it (what goes on the purchase order).
+    supplier_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    supplier_article_number: Mapped[str | None] = mapped_column(String(100), nullable=True)
+
+    # Days from ordering to delivery, as a note for the buyer.
+    lead_time_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     # File name of the part's image under STORAGE_DIR/part-images/<tenant>.
     # A new name for every upload, so a replaced image is never served
@@ -1532,6 +1562,12 @@ class StockReceiptDB(Base):
             name="fk_stock_receipts_location_same_tenant",
         ),
         UniqueConstraint("id", "tenant_id", name="uq_stock_receipts_id_tenant"),
+        ForeignKeyConstraint(
+            ["purchase_order_line_id", "tenant_id"],
+            ["purchase_order_lines.id", "purchase_order_lines.tenant_id"],
+            name="fk_stock_receipts_purchase_order_line_same_tenant",
+        ),
+        Index("ix_stock_receipts_purchase_order_line", "purchase_order_line_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -1566,9 +1602,15 @@ class StockReceiptDB(Base):
     )
 
     # Free-text reference such as a delivery note or purchase order number.
-    # There is no supplier or purchase order model.
     reference: Mapped[str | None] = mapped_column(
         String(100),
+        nullable=True,
+    )
+
+    # The purchase order line this delivery is for; its received quantity
+    # grows by the receipt's. NULL: goods received without an order.
+    purchase_order_line_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
         nullable=True,
     )
 
@@ -2939,3 +2981,135 @@ class IntegrationRunOrderDB(Base):
     run_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     work_order_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+
+
+# -------------------------
+# Purchasing (inköp)
+# -------------------------
+
+PURCHASE_ORDER_STATUSES = ("draft", "ordered", "received", "cancelled")
+
+
+class SupplierDB(Base):
+    """A company parts are bought from."""
+
+    __tablename__ = "suppliers"
+
+    __table_args__ = (
+        UniqueConstraint("id", "tenant_id", name="uq_suppliers_id_tenant"),
+        CheckConstraint("btrim(name) <> '' AND name = btrim(name)", name="ck_suppliers_name_trimmed"),
+        # One supplier per name and company, without regard to case.
+        Index("uq_suppliers_tenant_name", "tenant_id", "name_key", unique=True),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id"), nullable=False, index=True,
+    )
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    # Computed by the database, for the case-insensitive unique index.
+    name_key: Mapped[str] = mapped_column(String(255), Computed("upper(btrim(name))", persisted=True))
+    # The company's customer number at the supplier, for the order.
+    customer_number: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    # Where purchase orders are sent.
+    email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    phone: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False,
+    )
+
+
+class PurchaseOrderDB(Base):
+    """An order to a supplier. Drafted (often from the purchase
+    suggestions), sent ("ordered"), and received with receipts that name
+    its lines; "received" once every line has arrived or the rest is
+    written off, "cancelled" before anything arrived."""
+
+    __tablename__ = "purchase_orders"
+
+    __table_args__ = (
+        UniqueConstraint("id", "tenant_id", name="uq_purchase_orders_id_tenant"),
+        UniqueConstraint("tenant_id", "number", name="uq_purchase_orders_tenant_number"),
+        ForeignKeyConstraint(
+            ["supplier_id", "tenant_id"], ["suppliers.id", "suppliers.tenant_id"],
+            name="fk_purchase_orders_supplier_same_tenant",
+        ),
+        CheckConstraint(
+            "status IN ({})".format(", ".join(f"'{status}'" for status in PURCHASE_ORDER_STATUSES)),
+            name="ck_purchase_orders_status",
+        ),
+        CheckConstraint("number > 0", name="ck_purchase_orders_number_positive"),
+        CheckConstraint("status = 'draft' OR ordered_at IS NOT NULL OR status = 'cancelled'",
+                        name="ck_purchase_orders_ordered_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id"), nullable=False, index=True,
+    )
+    # 1, 2, 3 ... per company; shown as "IO-1".
+    number: Mapped[int] = mapped_column(Integer, nullable=False)
+    supplier_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="draft")
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    expected_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    created_by: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", name="fk_purchase_orders_created_by_users"), nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False,
+    )
+    ordered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ordered_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", name="fk_purchase_orders_ordered_by_users"), nullable=True,
+    )
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    closed_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", name="fk_purchase_orders_closed_by_users"), nullable=True,
+    )
+
+    lines: Mapped[list["PurchaseOrderLineDB"]] = relationship(
+        primaryjoin="and_(PurchaseOrderLineDB.purchase_order_id == PurchaseOrderDB.id, "
+                    "PurchaseOrderLineDB.tenant_id == PurchaseOrderDB.tenant_id)",
+        foreign_keys="[PurchaseOrderLineDB.purchase_order_id, PurchaseOrderLineDB.tenant_id]",
+        order_by="PurchaseOrderLineDB.position",
+        cascade="all, delete-orphan",
+    )
+
+
+class PurchaseOrderLineDB(Base):
+    """One part on a purchase order: how much was ordered and how much has
+    arrived so far (the sum of the receipts that name the line)."""
+
+    __tablename__ = "purchase_order_lines"
+
+    __table_args__ = (
+        UniqueConstraint("id", "tenant_id", name="uq_purchase_order_lines_id_tenant"),
+        UniqueConstraint("purchase_order_id", "part_id", name="uq_purchase_order_lines_order_part"),
+        ForeignKeyConstraint(
+            ["purchase_order_id", "tenant_id"], ["purchase_orders.id", "purchase_orders.tenant_id"],
+            name="fk_purchase_order_lines_order_same_tenant", ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["part_id", "tenant_id"], ["parts.id", "parts.tenant_id"],
+            name="fk_purchase_order_lines_part_same_tenant",
+        ),
+        CheckConstraint("quantity > 0", name="ck_purchase_order_lines_quantity_positive"),
+        CheckConstraint("received_quantity >= 0", name="ck_purchase_order_lines_received_nonnegative"),
+        CheckConstraint("unit_price IS NULL OR unit_price >= 0", name="ck_purchase_order_lines_unit_price"),
+        Index("ix_purchase_order_lines_part", "part_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    purchase_order_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    part_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    quantity: Mapped[Decimal] = mapped_column(QUANTITY, nullable=False)
+    received_quantity: Mapped[Decimal] = mapped_column(
+        QUANTITY, nullable=False, default=Decimal("0"), server_default="0",
+    )
+    # Purchase price per unit excluding VAT, when known.
+    unit_price: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)

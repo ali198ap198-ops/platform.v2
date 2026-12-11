@@ -1,6 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ImageOff, ScanBarcode, Trash2, Upload } from "lucide-react";
-import type { Part, PartBarcodeCreate, PartUpdate, StockLocation, WorkshopUser } from "../shared/types";
+import type { Part, PartBarcodeCreate, PartUpdate, StockLocation, Supplier, WorkshopUser } from "../shared/types";
+import { useApiQuery } from "../api/query";
 import { workshopErrorMessage } from "../shared/messages";
 import { COMMON_UNITS, draftFromPart, draftProblems, partUpdate, type PartDraft } from "./partForm";
 import { formatQuantity, parseQuantity, quantityProblem } from "../shared/quantities";
@@ -60,6 +61,8 @@ function PartCardPanel({
   onClose,
 }: Props) {
   const [draft, setDraft] = useState<PartDraft>(() => draftFromPart(part));
+  const suppliers = useApiQuery<Supplier[]>("/workshop/suppliers").data ?? [];
+  const supplier = suppliers.find((item) => item.id === part.supplier_id);
   // A tracking change (the lots section) can turn best-before dates on or
   // off; the form follows it, so saving other details never undoes it.
   const tracingNow = `${trackingOf(part)}/${part.tracks_best_before ?? false}`;
@@ -279,6 +282,18 @@ function PartCardPanel({
           </dd>
           <dt>Miniminivå</dt>
           <dd>{part.min_level === null ? "Ingen" : formatQuantity(part.min_level, part.unit)}</dd>
+          {part.max_level != null && (
+            <>
+              <dt>Maxnivå</dt>
+              <dd>{formatQuantity(part.max_level, part.unit)}</dd>
+            </>
+          )}
+          <dt>Leverantör</dt>
+          <dd>
+            {supplier ? supplier.name : part.supplier_id ? "Arkiverad leverantör" : "Ingen vald"}
+            {part.supplier_article_number ? ` · art.nr ${part.supplier_article_number}` : ""}
+            {part.lead_time_days != null ? ` · ${part.lead_time_days} dagars leveranstid` : ""}
+          </dd>
           <dt>Försäljningspris</dt>
           <dd>{formatMoney(part.unit_price)} per {part.unit}</dd>
           <dt>Inköpspris</dt>
@@ -379,6 +394,52 @@ function PartCardPanel({
                 value={draft.minLevel}
                 placeholder="Ingen"
                 onChange={(event) => setDraft({ ...draft, minLevel: event.target.value })}
+              />
+            </label>
+            <label>
+              Beställ upp till ({draft.unit.trim() || "st"})
+              <input
+                className="panel-select"
+                inputMode="decimal"
+                value={draft.maxLevel}
+                placeholder="Dubbla miniminivån"
+                onChange={(event) => setDraft({ ...draft, maxLevel: event.target.value })}
+              />
+            </label>
+            <label>
+              Leverantör
+              <select
+                className="panel-select"
+                value={draft.supplierId}
+                onChange={(event) => setDraft({ ...draft, supplierId: event.target.value })}
+              >
+                <option value="">Ingen vald</option>
+                {suppliers
+                  .filter((item) => !item.archived_at || item.id === draft.supplierId)
+                  .map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <label>
+              Leverantörens artikelnummer
+              <input
+                className="panel-select"
+                value={draft.supplierArticleNumber}
+                placeholder="Inte angivet"
+                onChange={(event) => setDraft({ ...draft, supplierArticleNumber: event.target.value })}
+              />
+            </label>
+            <label>
+              Leveranstid (dagar)
+              <input
+                className="panel-select"
+                inputMode="numeric"
+                value={draft.leadTimeDays}
+                placeholder="Inte angivet"
+                onChange={(event) => setDraft({ ...draft, leadTimeDays: event.target.value })}
               />
             </label>
           </div>

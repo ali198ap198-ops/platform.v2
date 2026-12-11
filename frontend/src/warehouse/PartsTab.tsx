@@ -56,6 +56,12 @@ function PartsTab({
   // /lager/artiklar?artikel=<id> (a link from the assistant) opens the card.
   const linkedPart = useSearchParams()[0].get("artikel");
   const [open, setOpen] = useState<OpenPanel>(linkedPart ? { partId: linkedPart, kind: "card" } : null);
+  // A later link (e.g. from Inköp) opens that card too.
+  const [seenLink, setSeenLink] = useState(linkedPart);
+  if (linkedPart !== seenLink) {
+    setSeenLink(linkedPart);
+    if (linkedPart) setOpen({ partId: linkedPart, kind: "card" });
+  }
   const [articleNumber, setArticleNumber] = useState("");
   const [draft, setDraft] = useState<PartDraft>(EMPTY_DRAFT);
   const [initialStock, setInitialStock] = useState("0");
