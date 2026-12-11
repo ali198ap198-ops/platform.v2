@@ -1562,3 +1562,206 @@
   color: var(--color-warning-text, #9a5b00);
   font-weight: 600;
 }
+
+/* Räkna på golvet: framsteg, filter, hyllgrupper och snabbknappar.
+   Kompakt på datorn, tumvänligt på telefonen (tokens ger 48 px där). */
+.count-progress {
+  display: grid;
+  gap: var(--space-2);
+}
+.count-progress-text {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.count-progress-text h2 {
+  margin: 0;
+}
+.count-progress-text strong {
+  color: var(--color-text-soft);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.count-meter {
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-sunken);
+}
+.count-meter > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-accent);
+  transition: width 0.2s ease;
+}
+.count-chips {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.count-chip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-text-soft);
+  font-size: var(--text-sm);
+}
+.count-chip > span {
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.count-chip.selected {
+  border-color: var(--color-accent-border);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-soft-text);
+  font-weight: 600;
+}
+.count-chip.selected > span {
+  color: inherit;
+}
+.count-scan-message {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.count-scan-actions,
+.count-line-note-actions,
+.count-subform-actions,
+.count-extra-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.count-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3) var(--space-4);
+  margin-bottom: var(--space-2);
+}
+.count-toolbar > label:first-child {
+  display: grid;
+  gap: 4px;
+  flex: 1 1 14rem;
+}
+.count-blind {
+  min-height: var(--tap);
+}
+.count-place {
+  scroll-margin-top: var(--space-4);
+}
+.count-place h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-4) 0 0;
+  color: var(--color-text-soft);
+  font-size: var(--text-sm);
+  letter-spacing: 0.02em;
+}
+.count-place h3.current {
+  color: var(--color-accent-text);
+}
+.count-place h3 > span {
+  color: var(--color-text-muted);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.count-place .count-lines {
+  margin-top: var(--space-2);
+}
+.count-already {
+  color: var(--color-text);
+}
+.count-mode {
+  display: inline-flex;
+  width: fit-content;
+  margin-top: 2px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+.count-mode button {
+  min-height: 0;
+  padding: 2px var(--space-2);
+  border: 0;
+  border-radius: 0;
+  background: var(--color-surface);
+  color: var(--color-text-soft);
+  font-size: var(--text-xs);
+}
+.count-mode button[aria-pressed="true"] {
+  background: var(--color-accent-soft);
+  color: var(--color-accent-soft-text);
+  font-weight: 600;
+}
+.count-line.has-note {
+  border-color: var(--color-warning-border);
+}
+.count-line-note {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--color-warning-soft);
+  color: var(--color-warning-text);
+  font-size: var(--text-sm);
+}
+.count-extra-buttons {
+  margin-top: var(--space-4);
+}
+.count-extra-buttons button.selected {
+  border-color: var(--color-accent-border);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-soft-text);
+}
+.count-subform-actions {
+  margin-top: var(--space-3);
+}
+.count-unknown-list > button {
+  margin-top: var(--space-2);
+}
+
+/* Telefonen: siffror och knappar i tumhöjd, i en rad som går att träffa
+   med handskar; "0 st (Tom hylla)" får en egen hel rad. */
+@media (max-width: 700px) {
+  .count-line-input {
+    display: grid;
+    grid-template-columns: var(--tap-large) minmax(0, 1fr) var(--tap-large);
+    width: 100%;
+  }
+  .count-step {
+    width: auto;
+    height: var(--tap-large);
+  }
+  .count-amount {
+    height: var(--tap-large);
+    font-size: var(--text-lg);
+  }
+  .count-none {
+    grid-column: 1 / -1;
+  }
+  .count-mode button {
+    min-height: var(--tap);
+    padding: 0 var(--space-3);
+    font-size: var(--text-sm);
+  }
+  .count-save-bar {
+    background: var(--color-bg);
+  }
+}
