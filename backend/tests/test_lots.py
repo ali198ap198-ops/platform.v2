@@ -768,6 +768,18 @@ def test_the_expiry_list_shows_lots_in_stock_by_date(shop):
     ]
 
 
+def test_the_briefing_tells_expired_lots_from_lots_about_to_expire(shop):
+    _, _, as_ = shop
+    oil = part(as_, best_before=True)
+    received(as_, oil, [lot("OLD", 2, day(-4)), lot("SOON", 1, day(6)), lot("LATER", 1, day(300))])
+
+    items = {item["key"]: item for item in as_("lager").get("/assistant/briefing").json()["items"]}
+
+    assert items["expired"]["severity"] == "high"
+    assert items["expired"]["title"] == "1 parti har gått ut" and "OLD" in items["expired"]["detail"]
+    assert items["expiring"]["title"] == "1 parti går snart ut" and "SOON" in items["expiring"]["detail"]
+
+
 def test_a_best_before_date_can_be_corrected_and_is_logged(shop):
     _, _, as_ = shop
     oil = part(as_, best_before=True)

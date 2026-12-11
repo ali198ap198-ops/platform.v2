@@ -44,6 +44,9 @@ function PartLotsSection({ part, locationsById, canManage, actions }: Props) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  // Stopping tracking with stock on hand drops the numbers from that stock
+  // for good, so it needs an explicit tick, not only a click.
+  const [understood, setUnderstood] = useState(false);
   const today = todayIso();
   const lotStock = roundQuantity(lots.reduce((sum, lot) => sum + lot.quantity, 0));
   const place = (id: string, code: string) => {
@@ -222,6 +225,7 @@ function PartLotsSection({ part, locationsById, canManage, actions }: Props) {
               disabled={saving}
               onClick={() => {
                 setForm(trackingForm(part, item));
+                setUnderstood(false);
                 setSuccess("");
                 setError("");
               }}
@@ -240,10 +244,24 @@ function PartLotsSection({ part, locationsById, canManage, actions }: Props) {
               : `Spåra med ${TRACKING_LABELS[form.tracking].toLowerCase()}`}
           </h4>
           {form.tracking === "none" ? (
-            <p className="part-picker-hint">
-              Saldot finns kvar per plats men utan {tracking === "serial" ? "serienummer" : "batchnummer"}. Historiken
-              behålls.
-            </p>
+            <>
+              <p className="part-picker-hint">
+                Saldot finns kvar per plats men utan {tracking === "serial" ? "serienummer" : "batchnummer"}. Historiken
+                behålls.
+              </p>
+              {stocked.length > 0 && (
+                <label className="checkbox-label workshop-warning">
+                  <input
+                    type="checkbox"
+                    checked={understood}
+                    onChange={(event) => setUnderstood(event.target.checked)}
+                    disabled={saving}
+                  />
+                  Jag förstår att det som finns i lager inte längre går att spåra per{" "}
+                  {tracking === "serial" ? "serienummer" : "batch"}, till exempel vid en reklamation eller återkallelse.
+                </label>
+              )}
+            </>
           ) : tracking !== "none" ? (
             <p className="part-picker-hint">
               Byte mellan batch- och serienummer går bara när artikeln inte har något saldo i{" "}
@@ -371,7 +389,11 @@ function PartLotsSection({ part, locationsById, canManage, actions }: Props) {
 
           {change?.problem && <div className="workshop-warning workshop-form-message">{change.problem}</div>}
           <div className="row-actions">
-            <button className="panel-primary-button" type="submit" disabled={saving || !change?.request}>
+            <button
+              className="panel-primary-button"
+              type="submit"
+              disabled={saving || !change?.request || (form.tracking === "none" && stocked.length > 0 && !understood)}
+            >
               {saving ? "Sparar..." : "Ändra spårning"}
             </button>
             <button type="button" disabled={saving} onClick={() => setForm(null)}>
