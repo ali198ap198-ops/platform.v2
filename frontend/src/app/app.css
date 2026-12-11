@@ -635,3 +635,29 @@
   max-height: 100%;
   border-radius: var(--radius-sm);
 }
+
+.login-card .login-show {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 500;
+  color: var(--color-text-muted);
+}
+
+.login-help summary {
+  cursor: pointer;
+  color: var(--color-accent-text);
+  font-weight: 600;
+  font-size: var(--text-sm);
+}
+
+.login-help p,
+.login-signup {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.login-signup a {
+  font-weight: 700;
+}
