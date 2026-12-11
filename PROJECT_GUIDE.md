@@ -861,7 +861,7 @@ a tenant (403).
 #### Feedback for the developer (`app/feedback/`, `frontend/src/feedback/`)
 
 Every signed-in user, every role, can send a problem, an idea or a
-question with "Skicka feedback" (bottom of the menu, and in the ? help
+question with "Rapportera ett problem" (bottom of the menu, and in the ? help
 panel), with an optional screenshot or photo. The app adds the page,
 role, version (`__APP_VERSION__`, set in `vite.config.ts`: commit and
 build day, or `VITE_APP_VERSION`) and screen size; the browser comes from
