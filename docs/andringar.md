@@ -55,7 +55,8 @@ varje pull request och i [`PROJECT_GUIDE.md`](../PROJECT_GUIDE.md).
 | [#32](https://github.com/ali198ap198-ops/platform.v2/pull/32) | Inköp: leverantörer, beställningsförslag (under min, det som är på väg räknas med, fyll upp till max), inköpsorder som utkast, beställd, mottagen eller makulerad, beställningen som mejl eller text, inleverans per följesedel mot ordern. |
 | [#33](https://github.com/ali198ap198-ops/platform.v2/pull/33) | Inventering: skanna hyllans etikett och artiklarna när man räknar, även med kameran. |
 | [#34](https://github.com/ali198ap198-ops/platform.v2/pull/34) | Etiketter (artiklar och hyllor, PDF) och rapporter: lagerhändelser för en period och artiklar utan uttag. |
-| Denna | Fyll på bilar (min/max per servicebil, fyll på med ett klick), planerat material på jobben och plocklista per dag, kassera via avstämning. |
+| #35 | Fyll på bilar (min/max per servicebil, fyll på med ett klick), planerat material på jobben och plocklista per dag, kassera via avstämning. |
+| Denna | Inloggning: visa lösenord, "Glömt lösenordet?", länk till Kom igång; formulär från webbplatsen sparas på servern och syns för plattformsadministratören. |
 
 ## Databasen
 
@@ -81,6 +82,7 @@ downgrade som är provad i CI; vad en downgrade raderar står i
 | `e9a4c1f7b2d5` | Assistentens förslag |
 | `dda550f4fb15` | Inköp: leverantörer, inköpsorder, maxnivå och leverantör per artikel |
 | `a43507b2f531` | Nivåer per servicebil och planerat material på jobb |
+| `558f30400d5f` | Förfrågningar från webbplatsen |
 
 ## Beslut som Ali har tagit
 
