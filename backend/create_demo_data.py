@@ -41,6 +41,7 @@ from app.workshop.field_service import field_service
 from app.workshop.locations_service import ensure_default_location
 from app.workshop.models import (
     CustomerDB,
+    LocationPartLevelDB,
     MachineDB,
     PartBarcodeDB,
     PartDB,
@@ -50,6 +51,7 @@ from app.workshop.models import (
     StockLotDB,
     StockTransferDB,
     SupplierDB,
+    WorkOrderPlannedPartDB,
     WorkSessionDB,
 )
 from app.workshop.stock_count_service import stock_count_service
@@ -101,6 +103,23 @@ PARTS = [
     ("90-0825", "Skruv M8x25", "7350012908256", "4", "1.20", "1A", "200", "st", "100"),
     ("90-0001", "Glödlampa H7", "7350012900014", "65", "28", "1C", "1", "st", "2"),
     ("60-3100", "Hydraulpump kugghjul", "7350012631000", "8900", "5400", "16C", "2", "st", None),
+]
+
+# What the vans should carry: van, article, min, max (refill up to max).
+VAN_LEVELS = [
+    ("BIL-PATRIK", "40-0610", "2", "6"),
+    ("BIL-PATRIK", "10-4415", "2", "4"),
+    ("BIL-PATRIK", "90-0825", "60", "100"),
+    ("BIL-PATRIK", "90-0001", "2", "4"),
+    ("BIL-SARA", "40-0610", "2", "6"),
+    ("BIL-SARA", "40-0710", "1", "3"),
+]
+
+# Parts the office planned on open jobs (order number, article, quantity):
+# tomorrow's hydraulic job shows on the pick list.
+PLANNED_PARTS = [
+    ("1002", "50-1212", "3"),
+    ("1002", "90-0825", "8"),
 ]
 
 # Suppliers (fictional) and which parts they deliver: article -> (supplier,
@@ -448,12 +467,22 @@ def main() -> None:
                 )
 
         db.commit()
+        for van, article, minimum, maximum in VAN_LEVELS:
+            db.add(LocationPartLevelDB(tenant_id=tenant.id, location_id=places[van].id, part_id=parts[article].id,
+                                       min_level=Decimal(minimum), max_level=Decimal(maximum),
+                                       updated_by=warehouse_worker))
+        db.commit()
+        created_orders = {}
         for index, (machine, text, technician, priority, planned_in) in enumerate(ORDERS):
-            work_order_service.create_work_order(db, tenant.id, schemas.WorkOrderCreate(
+            created_orders[str(1001 + index)] = work_order_service.create_work_order(db, tenant.id, schemas.WorkOrderCreate(
                 order_number=str(1001 + index), description=text, machine_id=machines[machine].id,
                 assigned_to=users[technician].id if technician else None, priority=priority,
                 planned_date=today + timedelta(days=planned_in) if planned_in is not None else None,
             ))
+        for number, article, quantity in PLANNED_PARTS:
+            db.add(WorkOrderPlannedPartDB(tenant_id=tenant.id, work_order_id=created_orders[number].id,
+                                          part_id=parts[article].id, quantity=Decimal(quantity), created_by=office))
+        db.commit()
         for job in DONE_JOBS:
             _done_job(db, tenant.id, job, users[job["technician"]].id, office,
                       machines[job["machine"]].id, parts)

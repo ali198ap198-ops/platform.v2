@@ -687,3 +687,53 @@ export type PurchaseOrderCreate = {
   note?: string | null;
   expected_date?: string | null;
 };
+
+// Van levels (GET/PUT /workshop/locations/{id}/levels).
+export type LocationLevel = {
+  part_id: string;
+  article_number: string;
+  name: string;
+  unit: string;
+  min_level: number;
+  max_level: number;
+  stock: number;
+  // Up to the maximum when below the minimum, else 0.
+  refill: number;
+  // Null: the van is the part's own location.
+  source_location_id: string | null;
+  source_stock: number;
+};
+
+// Planned parts of a job (GET/PUT /workshop/work-orders/{id}/planned-parts).
+export type PlannedPart = {
+  part_id: string;
+  article_number: string;
+  name: string;
+  unit: string;
+  quantity: number;
+  on_job: number;
+};
+
+// GET /workshop/pick-list?date=YYYY-MM-DD
+export type PickLine = {
+  part_id: string;
+  article_number: string;
+  name: string;
+  unit: string;
+  planned: number;
+  on_job: number;
+  to_pick: number;
+  van_stock: number | null;
+  source_location_id: string;
+  source_stock: number;
+};
+
+export type PickListJob = {
+  work_order_id: string;
+  order_number: string;
+  description: string | null;
+  customer_name: string | null;
+  assigned_to: string | null;
+  van_location_id: string | null;
+  lines: PickLine[];
+};
