@@ -8,6 +8,7 @@ import {
   MapPin,
   Package,
   PackagePlus,
+  ShoppingCart,
   Wrench,
 } from "lucide-react";
 import type {
@@ -56,10 +57,12 @@ import ReceiptsTab from "./ReceiptsTab";
 import OverviewTab from "./OverviewTab";
 import BriefingPanel from "../ai/BriefingPanel";
 import { hasAssistant } from "../ai/assistant";
-import type { WarehouseTab } from "../app/navigation";
+import { warehousePath, type WarehouseTab } from "../app/navigation";
+import { useNavigate } from "react-router";
 import LocationsTab, { type LocationActions } from "./LocationsTab";
 import TransfersTab from "./TransfersTab";
 import StockCountsTab from "./StockCountsTab";
+import PurchasingTab from "./PurchasingTab";
 import type { StockCountActions } from "./StockCountView";
 import type { MovementFilter } from "./StockHistory";
 import { LotLoaderContext } from "./partLots";
@@ -159,6 +162,7 @@ type WarehousePageProps = {
 };
 
 function WarehousePage({ apiRequest, currentUser, tab, onTab: setTab }: WarehousePageProps) {
+  const navigate = useNavigate();
   const [showMore, setShowMore] = useState(false);
   // Mirrors backend permissions; the backend remains the authority.
   const canPlanJobs = can(currentUser.role, "manage_work_orders");
@@ -512,6 +516,7 @@ function WarehousePage({ apiRequest, currentUser, tab, onTab: setTab }: Warehous
       label: openCounts > 0 ? `Inventering (${openCounts})` : "Inventering",
       icon: ListChecks,
     },
+    { id: "purchasing", label: "Inköp", icon: ShoppingCart, more: true },
     { id: "withdrawals", label: "Uttag till jobb", icon: Wrench, more: true },
     { id: "transfers", label: "Flytta varor", icon: ArrowLeftRight, more: true },
     { id: "work-orders", label: "Arbetsordrar", icon: ClipboardList, more: true },
@@ -661,6 +666,19 @@ function WarehousePage({ apiRequest, currentUser, tab, onTab: setTab }: Warehous
               canManage={canReceive}
               onCreate={createReceipt}
             />
+          </div>
+
+          <div hidden={tab !== "purchasing"}>
+            {tab === "purchasing" && (
+              <PurchasingTab
+                parts={data.parts}
+                partsById={partsById}
+                currentUser={currentUser}
+                canPurchase={canManageParts || canReceive}
+                onOpenPart={(partId) => navigate(`${warehousePath("parts")}?artikel=${encodeURIComponent(partId)}`)}
+                onReceive={() => setTab("receipts")}
+              />
+            )}
           </div>
 
           <div hidden={tab !== "transfers"}>

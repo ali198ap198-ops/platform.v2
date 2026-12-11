@@ -20,6 +20,12 @@ export type PartDraft = {
   unitPrice: string;
   purchasePrice: string;
   minLevel: string;
+  // Purchasing: order up to this level ("" for twice the minimum), the
+  // usual supplier, its number for the part and its delivery time.
+  maxLevel: string;
+  supplierId: string;
+  supplierArticleNumber: string;
+  leadTimeDays: string;
   // The part's location (its shelf); "" for the company's default.
   locationId: string;
   // Set when the part is created; changed later on the part card
@@ -37,6 +43,10 @@ export const EMPTY_DRAFT: PartDraft = {
   unitPrice: "0",
   purchasePrice: "",
   minLevel: "",
+  maxLevel: "",
+  supplierId: "",
+  supplierArticleNumber: "",
+  leadTimeDays: "",
   locationId: "",
   tracking: "none",
   bestBefore: false,
@@ -51,6 +61,10 @@ export function draftFromPart(part: Part): PartDraft {
     unitPrice: part.unit_price.replace(".", ","),
     purchasePrice: part.purchase_price?.replace(".", ",") ?? "",
     minLevel: part.min_level === null ? "" : String(part.min_level).replace(".", ","),
+    maxLevel: part.max_level == null ? "" : String(part.max_level).replace(".", ","),
+    supplierId: part.supplier_id ?? "",
+    supplierArticleNumber: part.supplier_article_number ?? "",
+    leadTimeDays: part.lead_time_days == null ? "" : String(part.lead_time_days),
     locationId: part.default_location_id ?? "",
     tracking: part.tracking ?? "none",
     bestBefore: part.tracks_best_before ?? false,
@@ -87,6 +101,19 @@ export function draftProblems(draft: PartDraft): string[] {
         : "Miniminivån ska vara ett heltal, eller tom.",
     );
   }
+  const max = draft.maxLevel.trim() ? parseQuantity(draft.maxLevel, unitInfo(draft), true) : null;
+  if (draft.maxLevel.trim() && max === null) {
+    problems.push("Maxnivån ska vara ett tal, eller tom.");
+  } else if (max !== null) {
+    const min = minLevel(draft);
+    if (!draft.minLevel.trim()) problems.push("Ange en miniminivå för att använda maxnivå.");
+    else if (min !== null && max < min) problems.push("Maxnivån kan inte vara lägre än miniminivån.");
+  }
+  const days = draft.leadTimeDays.trim();
+  if (days && (!/^\d{1,3}$/.test(days) || Number(days) > 365)) {
+    problems.push("Leveranstiden ska vara ett antal dagar (0–365), eller tom.");
+  }
+  if (draft.supplierArticleNumber.trim().length > 100) problems.push("Leverantörens artikelnummer får vara högst 100 tecken.");
   if (draft.tracking === "serial" && draft.decimals) {
     problems.push("En artikel med serienummer räknas i hela enheter.");
   }
@@ -95,6 +122,14 @@ export function draftProblems(draft: PartDraft): string[] {
 
 function minLevel(draft: PartDraft): number | null {
   return draft.minLevel.trim() ? parseQuantity(draft.minLevel, unitInfo(draft), true) : null;
+}
+
+function maxLevel(draft: PartDraft): number | null {
+  return draft.maxLevel.trim() ? parseQuantity(draft.maxLevel, unitInfo(draft), true) : null;
+}
+
+function leadTime(draft: PartDraft): number | null {
+  return draft.leadTimeDays.trim() ? Number(draft.leadTimeDays.trim()) : null;
 }
 
 /** The create request, or null while the draft or the numbers are invalid. */
@@ -120,6 +155,10 @@ export function partCreate(
     unit_price: price,
     purchase_price: parsePrice(draft.purchasePrice) ?? null,
     min_level: minLevel(draft),
+    max_level: maxLevel(draft),
+    supplier_id: draft.supplierId || null,
+    supplier_article_number: draft.supplierArticleNumber.trim() || null,
+    lead_time_days: leadTime(draft),
     default_location_id: draft.locationId || null,
     tracking: draft.tracking,
     tracks_best_before: draft.tracking !== "none" && draft.bestBefore,
@@ -147,6 +186,13 @@ export function partUpdate(part: Part, draft: PartDraft): PartUpdate | null {
     update.purchase_price = purchasePrice;
   }
   if (level !== part.min_level) update.min_level = level;
+  const max = maxLevel(draft);
+  if (max !== (part.max_level ?? null)) update.max_level = max;
+  if ((draft.supplierId || null) !== (part.supplier_id ?? null)) update.supplier_id = draft.supplierId || null;
+  const supplierNumber = draft.supplierArticleNumber.trim() || null;
+  if (supplierNumber !== (part.supplier_article_number ?? null)) update.supplier_article_number = supplierNumber;
+  const days = leadTime(draft);
+  if (days !== (part.lead_time_days ?? null)) update.lead_time_days = days;
   if ((draft.locationId || null) !== part.default_location_id) {
     update.default_location_id = draft.locationId || null;
   }

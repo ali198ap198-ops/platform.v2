@@ -78,6 +78,10 @@ export const AUDIT_FILTERS: ReadonlyArray<{ label: string; actions: readonly str
     label: "Pyramid",
     actions: ["integration.settings_changed", "integration.imported", "integration.exported"],
   },
+  {
+    label: "Inköp",
+    actions: ["purchase_order.ordered", "purchase_order.cancelled", "purchase_order.closed"],
+  },
   { label: "Assistenten", actions: ["assistant.proposal_executed"] },
 ];
 
@@ -306,6 +310,17 @@ export function describeEntry(entry: AuditEntry): string {
       return d.entity === "invoices"
         ? `Exporterade ${swedishNumber(d.orders)} fakturaunderlag till Pyramid (${text(d.file_name)})`
         : `Exporterade ${swedishNumber(d.records)} ${integrationEntity(d.entity)} till Pyramid (${text(d.file_name)})`;
+    case "purchase_order.ordered":
+      return `Beställde inköpsorder ${text(d.number)} från ${text(d.supplier)} (${swedishNumber(d.lines)} rader)`;
+    case "purchase_order.cancelled":
+      return `Makulerade inköpsorder ${text(d.number)} till ${text(d.supplier)}`;
+    case "purchase_order.closed": {
+      const missing = Array.isArray(d.missing) ? d.missing.length : 0;
+      return (
+        `Stängde inköpsorder ${text(d.number)} från ${text(d.supplier)}` +
+        (missing > 0 ? `, ${missing} rader inte fullt levererade` : "")
+      );
+    }
     case "assistant.proposal_executed":
       return `Godkände assistentens förslag: ${text(d.title)}`;
     default:

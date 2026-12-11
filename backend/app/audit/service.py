@@ -54,6 +54,10 @@ class AuditAction(str, Enum):
     INTEGRATION_SETTINGS_CHANGED = "integration.settings_changed"
     INTEGRATION_IMPORTED = "integration.imported"
     INTEGRATION_EXPORTED = "integration.exported"
+    PURCHASE_ORDER_ORDERED = "purchase_order.ordered"
+    PURCHASE_ORDER_CANCELLED = "purchase_order.cancelled"
+    # Closed with what had not arrived written off.
+    PURCHASE_ORDER_CLOSED = "purchase_order.closed"
     # An assistant proposal the user approved; entity_id is the proposal.
     ASSISTANT_PROPOSAL_EXECUTED = "assistant.proposal_executed"
 

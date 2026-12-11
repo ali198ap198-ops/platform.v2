@@ -30,6 +30,7 @@ export type OverviewTarget =
   | "withdrawals"
   | "work-orders"
   | "parts"
+  | "purchasing"
   | "reconciliations"
   | "stock-counts"
   | "locations";
@@ -217,8 +218,8 @@ function OverviewTab({
         <section className="overview-section">
           <div className="overview-section-heading">
             <h3>Under miniminivå eller slut</h3>
-            <button type="button" className="overview-link" onClick={() => onNavigate("parts")}>
-              Alla artiklar
+            <button type="button" className="overview-link" onClick={() => onNavigate("purchasing")}>
+              Beställ
             </button>
           </div>
           {lowStock.length === 0 ? (
