@@ -4,6 +4,7 @@ import { workshopErrorMessage } from "../shared/messages";
 import { formatNumber, formatSigned } from "../shared/quantities";
 import { bestBeforeText, todayIso } from "../shared/lots";
 import { COUNT_REASON_LABELS, countedBy, formatValue, hasDifference, movedSinceText } from "./stockCounts";
+import { personName } from "../shared/utils";
 
 type Props = {
   count: StockCountDetail;
@@ -156,7 +157,7 @@ function StockCountLines({ count, canEdit, selectable, selected, onSelect, onUpd
                           : formatValue(line.difference_value)}
                       </td>
                     )}
-                    <td>{who.length ? who.join(", ") : "–"}</td>
+                    <td>{who.length ? who.map(personName).join(", ") : "–"}</td>
                     <td>
                       {canEdit ? (
                         <select

@@ -100,10 +100,20 @@ def _warehouse(db: Session, actor: WorkshopActor) -> list[dict]:
             "Vad behöver beställas?", tools.part_source(part),
         ))
     lots = tools.expiring_lots(db, actor.tenant_id)
-    if lots:
-        part, lot, _ = lots[0]
+    expired = [item for item in lots if item[1].best_before < tools.today()]
+    soon = [item for item in lots if item[1].best_before >= tools.today()]
+    if expired:
+        part, lot, _ = expired[0]
         items.append(_item(
-            "expiring", "normal", f"{_plural(len(lots), 'parti går', 'partier går')} snart ut",
+            "expired", "high", f"{_plural(len(expired), 'parti har', 'partier har')} gått ut",
+            f"Kassera eller kontrollera. Först: {part.name}, parti {lot.number}, bäst före "
+            f"{lot.best_before.isoformat()}.",
+            "Vilka partier har gått ut och hur många finns kvar?", tools.part_source(part),
+        ))
+    if soon:
+        part, lot, _ = soon[0]
+        items.append(_item(
+            "expiring", "normal", f"{_plural(len(soon), 'parti går', 'partier går')} snart ut",
             f"Först: {part.name}, parti {lot.number}, bäst före {lot.best_before.isoformat()}.",
             "Vilka partier går snart ut?", tools.part_source(part),
         ))

@@ -309,7 +309,7 @@ function OverviewTab({
                       <td>{formatDateTime(item.created_at)}</td>
                       <td>{workOrdersById.get(item.work_order_id)?.order_number ?? "–"}</td>
                       <td>{partText(partsById, item.part_id)}</td>
-                      <td>{item.quantity}</td>
+                      <td>{formatQuantity(item.quantity, partsById.get(item.part_id)?.unit ?? "st")}</td>
                       <td>{userLabel(item.user_id, currentUser, userDirectory)}</td>
                     </tr>
                   ))}

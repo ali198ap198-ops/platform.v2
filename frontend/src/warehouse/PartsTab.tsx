@@ -60,6 +60,9 @@ function PartsTab({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  // The list is what is used every day; creating a part is rare, so the
+  // form opens from a button instead of standing above the list.
+  const [creating, setCreating] = useState(false);
 
   const unitInfo = { unit: draft.unit.trim() || "st", whole_units: !draft.decimals };
   const tracked = draft.tracking !== "none";
@@ -116,9 +119,14 @@ function PartsTab({
 
   return (
     <>
-      {canManage && (
+      {canManage && creating && (
         <form className="panel-card" onSubmit={handleSubmit}>
-          <h2>Ny artikel</h2>
+          <div className="workshop-list-heading">
+            <h2>Ny artikel</h2>
+            <button type="button" className="link-button" onClick={() => setCreating(false)}>
+              Stäng
+            </button>
+          </div>
 
           <div className="panel-form-grid">
             <label>
@@ -291,6 +299,11 @@ function PartsTab({
             placeholder="Sök artikelnummer, alias eller namn"
             aria-label="Sök artiklar"
           />
+          {canManage && !creating && (
+            <button type="button" className="panel-primary-button" onClick={() => setCreating(true)}>
+              Ny artikel
+            </button>
+          )}
         </div>
 
         {openPart && open?.kind === "numbers" && (

@@ -22,6 +22,8 @@ import {
 } from "../shared/lots";
 import type { LotLine } from "../shared/types";
 import type { Gs1 } from "../shared/gs1";
+import type { WorkOrderStatus } from "../shared/jobTypes";
+import { isClosed } from "../shared/jobLogic";
 
 type Confirmation = {
   partId: string;
@@ -95,7 +97,9 @@ function ReceiptsTab({
     lotDraft.number.trim() !== "" || lotDraft.serialText.trim() !== "" || lotDraft.bestBefore !== "";
   const today = todayIso();
   const target = locationsById.get(locationId);
-  const openOrders = workOrders.filter((order) => order.status === "open");
+  // Started and paused jobs are still open for material; only completed
+  // and invoiced ones are closed.
+  const openOrders = workOrders.filter((order) => !isClosed(order.status as WorkOrderStatus));
   const order = openOrders.find((item) => item.id === workOrderId);
 
   function selectPart(part: Part | null) {

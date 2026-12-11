@@ -13,6 +13,7 @@ import { useUserDirectory } from "../shared/userDirectory";
 import PartPicker from "./PartPicker";
 import LocationSelect from "./LocationSelect";
 import { balanceAt, locationForTaking, locationLabel } from "../shared/locations";
+import { isClosed } from "../shared/jobLogic";
 import { formatQuantity, parseQuantity, quantityProblem, quantityStep } from "../shared/quantities";
 import LotFields from "./LotFields";
 import { usePartLots } from "./partLots";
@@ -27,6 +28,7 @@ import {
 } from "../shared/lots";
 import type { DocumentLot } from "../shared/types";
 import type { Gs1 } from "../shared/gs1";
+import type { WorkOrderStatus } from "../shared/jobTypes";
 
 type Confirmation = {
   partId: string;
@@ -63,8 +65,11 @@ function WithdrawalsTab({
   // Kept after a successful withdrawal: several parts are usually taken
   // for the same work order in a row.
   const userDirectory = useUserDirectory();
+  // Material can only go onto a work order that is still open; completed
+  // and invoiced orders are not offered (the server refuses them).
+  const openOrders = workOrders.filter((order) => !isClosed(order.status as WorkOrderStatus));
   const [workOrderId, setWorkOrderId] = useState(
-    workOrders.length === 1 ? (workOrders[0]?.id ?? "") : ""
+    openOrders.length === 1 ? (openOrders[0]?.id ?? "") : ""
   );
   const [partId, setPartId] = useState<string | null>(null);
   // Where the material is taken from: the user's van, else where the part
@@ -175,10 +180,10 @@ function WithdrawalsTab({
         <form className="panel-card" onSubmit={handleSubmit}>
           <h2>Registrera materialuttag</h2>
 
-          {workOrders.length === 0 ? (
+          {openOrders.length === 0 ? (
             <p className="part-picker-hint">
-              Det finns inga arbetsordrar. En kundadministratör behöver skapa en
-              arbetsorder innan uttag kan registreras.
+              Det finns inga öppna arbetsordrar. Kontoret behöver skapa en
+              arbetsorder, eller öppna en avslutad igen, innan uttag kan registreras.
             </p>
           ) : (
             <div className="workshop-withdrawal-form">
@@ -194,7 +199,7 @@ function WithdrawalsTab({
                   required
                 >
                   <option value="">Välj arbetsorder</option>
-                  {workOrders.map((order) => (
+                  {openOrders.map((order) => (
                     <option key={order.id} value={order.id}>
                       {order.order_number}
                       {order.description ? ` – ${order.description}` : ""}
@@ -291,7 +296,7 @@ function WithdrawalsTab({
             </div>
           )}
 
-          {workOrders.length > 0 && (
+          {openOrders.length > 0 && (
             <button
               className="panel-primary-button"
               type="submit"

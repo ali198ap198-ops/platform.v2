@@ -843,7 +843,7 @@
   max-height: 220px;
   object-fit: contain;
   border: 1px solid var(--color-line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--color-surface);
 }
 
@@ -855,7 +855,7 @@
   gap: 6px;
   height: 150px;
   border: 1px dashed var(--color-border);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--color-surface);
   color: var(--color-text-muted);
   font-size: var(--text-sm);
@@ -1385,4 +1385,28 @@
 .workshop-page button:not(.link-button),
 .workshop-page select {
   min-height: var(--tap);
+}
+
+/* Inventering: rapporterna fälls ihop så att räkningen börjar direkt. */
+.count-reports {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.count-reports > summary {
+  cursor: pointer;
+  min-height: var(--tap);
+  display: inline-flex;
+  align-items: center;
+  padding: 0 12px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  list-style: none;
+}
+.count-reports > summary::-webkit-details-marker {
+  display: none;
+}
+.count-reports[open] {
+  display: flex;
 }
