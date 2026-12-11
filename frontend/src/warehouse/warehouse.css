@@ -1522,3 +1522,18 @@
   outline: 2px solid var(--color-accent-border, #2f6299);
   outline-offset: -2px;
 }
+
+.warehouse-reports h4 {
+  margin: 16px 0 4px;
+  font-size: 14px;
+}
+.report-period {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.report-period label {
+  display: grid;
+  gap: 4px;
+}
