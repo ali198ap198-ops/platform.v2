@@ -74,6 +74,16 @@ API:t fungerar. Saknas en inställning i `.env` vägrar Compose starta och
 säger vilken. Är en inställning osäker vägrar backend starta och skriver
 varför i `docker compose logs migrate backend`.
 
+### Formulär från webbplatsen
+
+Formulären på havra.se ("Kom igång", "Boka ett möte") kan skicka direkt
+till servern: `POST /api/public/requests`. Förfrågningarna syns för
+plattformsadministratören under Feedback → Från webbplatsen. Webbplatsens
+adress måste stå i `WEBSITE_ORIGINS` i `.env` (standard
+`https://havra.se,https://www.havra.se`), och på webbplatsen sätts
+`<meta name="havra-form-endpoint" content="https://app.havra.se/api/public/requests">`.
+Varje IP-adress får skicka fem i timmen; adressen sparas bara ett dygn.
+
 ## 4. De första användarna
 
 Plattformsadministratören skapar kundmiljöer. Varje kundmiljö får en egen
