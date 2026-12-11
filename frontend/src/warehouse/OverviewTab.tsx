@@ -1,7 +1,5 @@
 import { useMemo } from "react";
-import { Download } from "lucide-react";
-import DownloadButton from "../shared/DownloadButton";
-import { REPORT_FORMATS, type ReportFormat } from "../shared/download";
+import WarehouseReports from "./WarehouseReports";
 import type {
   Part,
   PartWithdrawal,
@@ -30,6 +28,7 @@ export type OverviewTarget =
   | "withdrawals"
   | "work-orders"
   | "parts"
+  | "purchasing"
   | "reconciliations"
   | "stock-counts"
   | "locations";
@@ -47,8 +46,6 @@ type OverviewTabProps = {
   expiringLots: StockLot[];
   currentUser: WorkshopUser;
   onNavigate: (target: OverviewTarget) => void;
-  // The stock value list as a CSV or Excel file; resolves to a File.
-  stockValue: (format: ReportFormat) => Promise<unknown>;
 };
 
 // Lists on the overview are short; the full lists are one click away.
@@ -76,7 +73,6 @@ function OverviewTab({
   expiringLots,
   currentUser,
   onNavigate,
-  stockValue,
 }: OverviewTabProps) {
   const today = todayIso();
   const userDirectory = useUserDirectory();
@@ -217,8 +213,8 @@ function OverviewTab({
         <section className="overview-section">
           <div className="overview-section-heading">
             <h3>Under miniminivå eller slut</h3>
-            <button type="button" className="overview-link" onClick={() => onNavigate("parts")}>
-              Alla artiklar
+            <button type="button" className="overview-link" onClick={() => onNavigate("purchasing")}>
+              Beställ
             </button>
           </div>
           {lowStock.length === 0 ? (
@@ -309,7 +305,7 @@ function OverviewTab({
                       <td>{formatDateTime(item.created_at)}</td>
                       <td>{workOrdersById.get(item.work_order_id)?.order_number ?? "–"}</td>
                       <td>{partText(partsById, item.part_id)}</td>
-                      <td>{item.quantity}</td>
+                      <td>{formatQuantity(item.quantity, partsById.get(item.part_id)?.unit ?? "st")}</td>
                       <td>{userLabel(item.user_id, currentUser, userDirectory)}</td>
                     </tr>
                   ))}
@@ -353,21 +349,7 @@ function OverviewTab({
           )}
         </section>
 
-        <section className="overview-section">
-          <div className="overview-section-heading">
-            <h3>Lagervärde</h3>
-          </div>
-          <p className="part-picker-hint">
-            Saldo per plats och artikel, värderat till dagens inköps- och försäljningspris.
-          </p>
-          <div className="download-row">
-            {REPORT_FORMATS.map(({ format, label }) => (
-              <DownloadButton key={format} fetchFile={() => stockValue(format)} fileName={`lagervarde.${format}`}>
-                <Download size={16} /> Lagervärdeslista ({label})
-              </DownloadButton>
-            ))}
-          </div>
-        </section>
+        <WarehouseReports />
       </div>
     </div>
   );

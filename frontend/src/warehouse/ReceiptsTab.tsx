@@ -10,6 +10,7 @@ import LocationSelect from "./LocationSelect";
 import { balanceAt, locationForPart, locationLabel } from "../shared/locations";
 import { formatQuantity, parseQuantity, quantityProblem, quantityStep } from "../shared/quantities";
 import LotFields from "./LotFields";
+import DeliveryNotePanel, { type TrackedLine } from "./DeliveryNotePanel";
 import { usePartLots } from "./partLots";
 import {
   EMPTY_LOT_DRAFT,
@@ -22,6 +23,8 @@ import {
 } from "../shared/lots";
 import type { LotLine } from "../shared/types";
 import type { Gs1 } from "../shared/gs1";
+import type { WorkOrderStatus } from "../shared/jobTypes";
+import { isClosed } from "../shared/jobLogic";
 
 type Confirmation = {
   partId: string;
@@ -68,8 +71,11 @@ function ReceiptsTab({
   const [error, setError] = useState("");
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [lotDraft, setLotDraft] = useState<LotDraft>(EMPTY_LOT_DRAFT);
+  // Set when a line of a purchase order is received here (it has lots).
+  const [orderLine, setOrderLine] = useState<TrackedLine | null>(null);
 
   const quantityRef = useRef<HTMLInputElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
   // Idempotency-Key of the receipt being entered. Kept when a submit fails
   // (e.g. a network error after the server registered it), so submitting
   // again repeats the same receipt instead of registering a second one.
@@ -95,11 +101,14 @@ function ReceiptsTab({
     lotDraft.number.trim() !== "" || lotDraft.serialText.trim() !== "" || lotDraft.bestBefore !== "";
   const today = todayIso();
   const target = locationsById.get(locationId);
-  const openOrders = workOrders.filter((order) => order.status === "open");
+  // Started and paused jobs are still open for material; only completed
+  // and invoiced ones are closed.
+  const openOrders = workOrders.filter((order) => !isClosed(order.status as WorkOrderStatus));
   const order = openOrders.find((item) => item.id === workOrderId);
 
   function selectPart(part: Part | null) {
     idempotencyKeyRef.current = null;
+    setOrderLine(null);
     setPartId(part?.id ?? null);
     setLocationId(part ? locationForPart(locations, part)?.id ?? "" : "");
     setLotDraft(EMPTY_LOT_DRAFT);
@@ -132,6 +141,7 @@ function ReceiptsTab({
           location_id: locationId,
           work_order_id: workOrderId || null,
           lots: lotReq.lots,
+          purchase_order_line_id: orderLine?.lineId ?? null,
         },
         idempotencyKeyRef.current,
       );
@@ -149,6 +159,7 @@ function ReceiptsTab({
       setQuantity("");
       setReference("");
       setLotDraft(EMPTY_LOT_DRAFT);
+      setOrderLine(null);
     } catch (err) {
       setError(workshopErrorMessage(err, "Kunde inte registrera inleveransen."));
     } finally {
@@ -163,15 +174,36 @@ function ReceiptsTab({
     return location ? locationLabel(location) : "okänd plats";
   };
 
+  function receiveTracked(line: TrackedLine) {
+    const part = partsById.get(line.partId);
+    if (!part) return;
+    selectPart(part);
+    setOrderLine(line);
+    setQuantity(String(line.quantity));
+    setReference(line.reference);
+    formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
   return (
     <>
       {canManage && (
-        <form className="panel-card" onSubmit={handleSubmit}>
+        <DeliveryNotePanel partsById={partsById} locations={locations} onCreate={onCreate} onTracked={receiveTracked} />
+      )}
+      {canManage && (
+        <form className="panel-card" onSubmit={handleSubmit} ref={formRef}>
           <h2>Registrera inleverans</h2>
           <p className="part-picker-hint">
             Registrera material som har kommit in, till en plats eller direkt till en arbetsorder.
             Lagersaldot ökar direkt och inleveransen sparas med vem som registrerade den.
           </p>
+          {orderLine && (
+            <div className="notice">
+              Tas emot på inköpsorder {orderLine.orderNumber}.{" "}
+              <button type="button" className="link-button" onClick={() => setOrderLine(null)}>
+                Inte mot ordern
+              </button>
+            </div>
+          )}
 
           <div className="panel-form-grid">
             {/* Not a <label>: the picker contains buttons. */}

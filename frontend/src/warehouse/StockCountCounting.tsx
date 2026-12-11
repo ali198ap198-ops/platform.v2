@@ -1,5 +1,5 @@
-import { useMemo, useState, type FormEvent } from "react";
-import { Minus, Plus } from "lucide-react";
+import { Suspense, lazy, useMemo, useRef, useState, type FormEvent } from "react";
+import { Camera, Minus, Plus } from "lucide-react";
 import type {
   Part,
   StockCountDetail,
@@ -24,8 +24,13 @@ import {
   pendingFromDrafts,
   stepDraft,
   totalWithPending,
+  addToDraft,
+  resolveScan,
   type CountDrafts,
 } from "./stockCounts";
+
+// The camera reader is large: loaded the first time someone scans here.
+const BarcodeScanner = lazy(() => import("../shared/BarcodeScanner"));
 
 type Props = {
   count: StockCountDetail;
@@ -69,6 +74,66 @@ function StockCountCounting({ count, parts, locations, drafts, onDraftsChange, o
 
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
+  // Scanning: a shelf label moves to the shelf, a part adds one (or the
+  // package's units) to its line here.
+  const [scanText, setScanText] = useState("");
+  const [scanMessage, setScanMessage] = useState<{ text: string; ok: boolean } | null>(null);
+  const [camera, setCamera] = useState(false);
+  const [lastLine, setLastLine] = useState("");
+  // A part found where the count did not expect it: offered in "Hittat".
+  const [foundPreset, setFoundPreset] = useState<{ part: Part; at: number } | null>(null);
+  const scanRef = useRef<HTMLInputElement>(null);
+
+  function handleScan(code: string) {
+    const places = scope.map((row) => row.location);
+    const result = resolveScan(code, placeId, places, count.lines, parts);
+    const partOf = (id: string) => parts.find((part) => part.id === id);
+    const placeName = (id: string) => {
+      const place = places.find((item) => item.id === id);
+      return place ? locationLabel(place) : "en annan plats";
+    };
+    setScanText("");
+    setSaved("");
+    switch (result.kind) {
+      case "place":
+        setChosen(result.locationId);
+        setLastLine("");
+        setScanMessage({ text: `Räknar nu ${placeName(result.locationId)}.`, ok: true });
+        break;
+      case "line": {
+        const line = count.lines.find((item) => item.id === result.lineId);
+        if (!line) break;
+        const next = addToDraft(drafts, line, result.amount);
+        onDraftsChange(next);
+        setLastLine(line.id);
+        setScanMessage(
+          next === drafts
+            ? { text: `${line.article_number}: kan inte bli fler här.`, ok: false }
+            : { text: `+${formatNumber(result.amount)} ${line.article_number} ${line.part_name}.`, ok: true },
+        );
+        break;
+      }
+      case "lots":
+        setScanMessage({ text: `${partOf(result.partId)?.article_number ?? "Artikeln"} har flera batcher här: välj raden nedan.`, ok: false });
+        break;
+      case "elsewhere":
+      case "not-here": {
+        const part = partOf(result.partId);
+        if (part) setFoundPreset({ part, at: Date.now() });
+        setScanMessage({
+          text:
+            result.kind === "elsewhere"
+              ? `${part?.article_number ?? "Artikeln"} ska enligt systemet finnas på ${result.locationIds.map(placeName).join(", ")}. Ligger den här: fyll i antal under "Hittat på platsen".`
+              : `${part?.article_number ?? "Artikeln"} ingår inte i den här inventeringen här. Fyll i antal under "Hittat på platsen".`,
+          ok: false,
+        });
+        break;
+      }
+      default:
+        setScanMessage({ text: `Hittar ingen hylla eller artikel med koden ${code.trim()}.`, ok: false });
+    }
+    scanRef.current?.focus();
+  }
 
   async function save() {
     if (busy || toSave.length === 0 || problems.length > 0) return;
@@ -85,6 +150,47 @@ function StockCountCounting({ count, parts, locations, drafts, onDraftsChange, o
   return (
     <div className="panel-card count-panel">
       <h2>Räkna</h2>
+      <form
+        className="count-scan"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (scanText.trim()) handleScan(scanText);
+        }}
+      >
+        <label>
+          Skanna hylla eller artikel
+          <input
+            ref={scanRef}
+            className="panel-select"
+            value={scanText}
+            placeholder="Hyllkod, streckkod eller artikelnummer"
+            autoComplete="off"
+            enterKeyHint="go"
+            onChange={(event) => setScanText(event.target.value)}
+            disabled={busy}
+          />
+        </label>
+        <button type="button" className="button secondary" onClick={() => setCamera(true)} disabled={busy}>
+          <Camera size={18} /> Kamera
+        </button>
+      </form>
+      {scanMessage && (
+        <div className={`${scanMessage.ok ? "workshop-success" : "workshop-warning"} workshop-form-message`} role="status">
+          {scanMessage.text}
+        </div>
+      )}
+      {camera && (
+        <Suspense fallback={null}>
+          <BarcodeScanner
+            onCode={(code) => {
+              setCamera(false);
+              handleScan(code);
+            }}
+            onClose={() => setCamera(false)}
+          />
+        </Suspense>
+      )}
+
       <div className="panel-form-grid">
         <label>
           Plats att räkna
@@ -119,6 +225,7 @@ function StockCountCounting({ count, parts, locations, drafts, onDraftsChange, o
             <CountRow
               key={line.id}
               line={line}
+              scanned={line.id === lastLine}
               showExpected={count.shows_expected}
               draft={drafts[line.id] ?? ""}
               problem={draftProblem(drafts, line)}
@@ -160,6 +267,7 @@ function StockCountCounting({ count, parts, locations, drafts, onDraftsChange, o
         parts={parts}
         placeId={placeId}
         hideStock={!count.shows_expected}
+        preset={foundPreset}
         busy={busy}
         onAdd={async (entry) => {
           setSaved("");
@@ -173,6 +281,8 @@ function StockCountCounting({ count, parts, locations, drafts, onDraftsChange, o
 
 type RowProps = {
   line: StockCountLine;
+  // The line the last scan counted.
+  scanned: boolean;
   showExpected: boolean;
   draft: string;
   problem: string;
@@ -184,10 +294,10 @@ type RowProps = {
   onNone: () => void;
 };
 
-function CountRow({ line, showExpected, draft, problem, total, hasPending, busy, onText, onStep, onNone }: RowProps) {
+function CountRow({ line, scanned, showExpected, draft, problem, total, hasPending, busy, onText, onStep, onNone }: RowProps) {
   const today = todayIso();
   return (
-    <li className={`count-line ${line.counted !== null ? "counted" : ""} ${problem ? "has-problem" : ""}`}>
+    <li className={`count-line ${line.counted !== null ? "counted" : ""} ${problem ? "has-problem" : ""} ${scanned ? "scanned" : ""}`}>
       <div className="count-line-part">
         <strong>{line.article_number}</strong> <span>{line.part_name}</span>
         {line.lot_number && (
@@ -258,19 +368,29 @@ type FoundProps = {
   parts: Part[];
   placeId: string;
   hideStock: boolean;
+  // A scanned part to add here; `at` tells two scans of it apart.
+  preset: { part: Part; at: number } | null;
   busy: boolean;
   onAdd: (entry: StockCountEntryCreate) => Promise<void>;
 };
 
 // Goods of a known part where the count did not expect them: saved at
 // once as a line of their own (or added to the part's line here).
-function FoundForm({ parts, placeId, hideStock, busy, onAdd }: FoundProps) {
+function FoundForm({ parts, placeId, hideStock, preset, busy, onAdd }: FoundProps) {
   const [part, setPart] = useState<Part | null>(null);
   const [lotNumber, setLotNumber] = useState("");
   const [bestBefore, setBestBefore] = useState("");
   const [amount, setAmount] = useState("1");
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
+  const [presetSeen, setPresetSeen] = useState(preset?.at ?? 0);
+  if (preset && preset.at !== presetSeen) {
+    setPresetSeen(preset.at);
+    setPart(preset.part);
+    setLotNumber("");
+    setBestBefore("");
+    setAmount("1");
+  }
 
   const tracking = trackingOf(part);
   const quantity = parseQuantity(amount, part, false);

@@ -297,7 +297,8 @@ def stock(db: Session, actor: WorkshopActor) -> ToolResult:
                    part_source(part))
 
     lots = expiring_lots(db, tenant_id)
-    result.add(f"Partier som går ut inom {EXPIRY_DAYS} dagar: {len(lots)}")
+    expired = sum(1 for _, lot, _ in lots if lot.best_before < today())
+    result.add(f"Partier som redan har gått ut: {expired}; som går ut inom {EXPIRY_DAYS} dagar: {len(lots) - expired}")
     for part, lot, quantity in lots[:LIST_LIMIT]:
         result.add(f"{part.article_number} {part.name}, parti {lot.number}: bäst före {lot.best_before.isoformat()}, "
                    f"{number(quantity)} {part.unit} i lager", part_source(part))

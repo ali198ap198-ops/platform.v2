@@ -1,8 +1,11 @@
 import { useMemo, useState, type FormEvent } from "react";
+import LotSearchResults from "./LotSearchResults";
+import LotTracePanel from "./LotTracePanel";
 import { useSearchParams } from "react-router";
-import type { Part, PartCreate, StockLocation, WorkshopUser } from "../shared/types";
+import type { Part, PartCreate, StockLocation, StockLot, WorkshopUser } from "../shared/types";
 import { workshopErrorMessage } from "../shared/messages";
 import { buildPartSearchIndex, searchParts } from "./partSearch";
+import LabelsButton from "./LabelsButton";
 import { formatDateTime } from "../shared/utils";
 import PartNumbersPanel, { type PartNumberActions } from "./PartNumbersPanel";
 import PartCardPanel, { type PartCardActions } from "./PartCardPanel";
@@ -54,12 +57,23 @@ function PartsTab({
   // /lager/artiklar?artikel=<id> (a link from the assistant) opens the card.
   const linkedPart = useSearchParams()[0].get("artikel");
   const [open, setOpen] = useState<OpenPanel>(linkedPart ? { partId: linkedPart, kind: "card" } : null);
+  // A later link (e.g. from Inköp) opens that card too.
+  const [seenLink, setSeenLink] = useState(linkedPart);
+  if (linkedPart !== seenLink) {
+    setSeenLink(linkedPart);
+    if (linkedPart) setOpen({ partId: linkedPart, kind: "card" });
+  }
   const [articleNumber, setArticleNumber] = useState("");
   const [draft, setDraft] = useState<PartDraft>(EMPTY_DRAFT);
   const [initialStock, setInitialStock] = useState("0");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  // The list is what is used every day; creating a part is rare, so the
+  // form opens from a button instead of standing above the list.
+  const [creating, setCreating] = useState(false);
+  // A batch or serial number found by the search, being traced.
+  const [tracing, setTracing] = useState<StockLot | null>(null);
 
   const unitInfo = { unit: draft.unit.trim() || "st", whole_units: !draft.decimals };
   const tracked = draft.tracking !== "none";
@@ -116,9 +130,14 @@ function PartsTab({
 
   return (
     <>
-      {canManage && (
+      {canManage && creating && (
         <form className="panel-card" onSubmit={handleSubmit}>
-          <h2>Ny artikel</h2>
+          <div className="workshop-list-heading">
+            <h2>Ny artikel</h2>
+            <button type="button" className="link-button" onClick={() => setCreating(false)}>
+              Stäng
+            </button>
+          </div>
 
           <div className="panel-form-grid">
             <label>
@@ -288,10 +307,33 @@ function PartsTab({
             className="panel-select workshop-search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Sök artikelnummer, alias eller namn"
+            placeholder="Sök artikel, alias, batch- eller serienummer"
             aria-label="Sök artiklar"
           />
+          {canManage && !creating && (
+            <button type="button" className="panel-primary-button" onClick={() => setCreating(true)}>
+              Ny artikel
+            </button>
+          )}
         </div>
+
+        {matches.length > 0 && (
+          <div className="download-row">
+            <LabelsButton kind="parts" ids={matches.map((match) => match.part.id)}>
+              Etiketter för de {matches.length} som visas
+            </LabelsButton>
+          </div>
+        )}
+        <LotSearchResults query={query} onTrace={setTracing} />
+        {tracing && (
+          <LotTracePanel
+            key={tracing.id}
+            lotId={tracing.id}
+            unit={partsById.get(tracing.part_id)?.unit ?? "st"}
+            currentUser={currentUser}
+            onClose={() => setTracing(null)}
+          />
+        )}
 
         {openPart && open?.kind === "numbers" && (
           <PartNumbersPanel

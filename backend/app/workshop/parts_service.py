@@ -56,6 +56,7 @@ from app.workshop.models import (
     StockBalanceDB,
     StockLocationDB,
     StockLotBalanceDB,
+    SupplierDB,
 )
 from app.workshop.schemas import (
     BEST_BEFORE_NEEDS_TRACKING,
@@ -297,6 +298,29 @@ def _out_of_lots(db: Session, tenant_id: uuid.UUID, part: PartDB, change: PartTr
     return moved
 
 
+
+MAX_BELOW_MIN = "The maximum level cannot be below the minimum level"
+
+
+def _clean_text(value: str | None) -> str | None:
+    if value is None:
+        return None
+    return value.strip() or None
+
+
+def _check_purchasing(db: Session, tenant_id: uuid.UUID, part: PartDB) -> None:
+    """422 for a maximum below the minimum; 404 for a supplier of another
+    company or none."""
+    if part.max_level is not None and part.min_level is not None and part.max_level < part.min_level:
+        raise HTTPException(status_code=422, detail=MAX_BELOW_MIN)
+    if part.whole_units and not _is_whole(part.max_level):
+        raise HTTPException(status_code=422, detail=WHOLE_UNITS_ONLY)
+    if part.supplier_id is not None and db.scalar(
+        select(SupplierDB.id).where(SupplierDB.id == part.supplier_id, SupplierDB.tenant_id == tenant_id)
+    ) is None:
+        raise not_found("Supplier")
+
+
 class PartsService:
 
     @staticmethod
@@ -337,10 +361,15 @@ class PartsService:
                 unit_price=data.unit_price,
                 purchase_price=data.purchase_price,
                 min_level=data.min_level,
+                max_level=data.max_level,
+                supplier_id=data.supplier_id,
+                supplier_article_number=_clean_text(data.supplier_article_number),
+                lead_time_days=data.lead_time_days,
                 default_location_id=data.default_location_id,
                 tracking=data.tracking,
                 tracks_best_before=data.tracks_best_before,
             )
+            _check_purchasing(db, tenant_id, part)
             if part.whole_units and not (
                 _is_whole(data.initial_stock) and _is_whole(data.min_level)
             ):
@@ -431,6 +460,15 @@ class PartsService:
                 if data.default_location_id is not None:
                     active_location(db, tenant_id, data.default_location_id)
                 part.default_location_id = data.default_location_id
+            if "max_level" in fields:
+                part.max_level = data.max_level
+            if "supplier_id" in fields:
+                part.supplier_id = data.supplier_id
+            if "supplier_article_number" in fields:
+                part.supplier_article_number = _clean_text(data.supplier_article_number)
+            if "lead_time_days" in fields:
+                part.lead_time_days = data.lead_time_days
+            _check_purchasing(db, tenant_id, part)
             commit(db)
             return _with_details(db, tenant_id, part.id)
         except Exception:

@@ -46,6 +46,14 @@ varje pull request och i [`PROJECT_GUIDE.md`](../PROJECT_GUIDE.md).
 | [#17](https://github.com/ali198ap198-ops/platform.v2/pull/17) | 10. Offline | Installerbar app som startar utan nät, kö för ändringar på telefonen, idempotensnyckel på alla skrivande anrop, krockhantering utan dataförlust. |
 | Denna | 11. Produktion | End-to-end-tester i CI, README, driftguide, demoguide, roadmap och den här sammanställningen. |
 
+## Efter planen
+
+| PR | Vad |
+|---|---|
+| [#30](https://github.com/ali198ap198-ops/platform.v2/pull/30) | Småfixar från användartestet: utgångna partier skiljs från de som snart går ut, "Ny artikel"-knapp, rapporter i inventeringen. |
+| [#31](https://github.com/ali198ap198-ops/platform.v2/pull/31) | Spårning: sök på batch- och serienummer, se var ett parti kom ifrån och vilka jobb, kunder och maskiner det gick till. |
+| Denna | Inköp: leverantörer, beställningsförslag (under min, det som är på väg räknas med, fyll upp till max), inköpsorder som utkast, beställd, mottagen eller makulerad, beställningen som mejl eller text. |
+
 ## Databasen
 
 Migrationerna i ordning från originalet (alla med förkontroll och en
@@ -67,6 +75,8 @@ downgrade som är provad i CI; vad en downgrade raderar står i
 | `a6d1f3b8c2e9` | Pyramid: kundnummer, inställningar, körningar |
 | `c7e2a9f4b1d8` | Offline: idempotensnycklar, textversioner |
 | `d3f8b1a6e4c2` | Feedback till utvecklaren |
+| `e9a4c1f7b2d5` | Assistentens förslag |
+| `dda550f4fb15` | Inköp: leverantörer, inköpsorder, maxnivå och leverantör per artikel |
 
 ## Beslut som Ali har tagit
 

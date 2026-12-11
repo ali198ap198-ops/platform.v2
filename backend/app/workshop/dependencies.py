@@ -67,3 +67,5 @@ goods_receiver = require_workshop_permission(Permission.RECEIVE_GOODS)
 stock_mover = require_workshop_permission(Permission.MOVE_STOCK)
 stock_counter = require_workshop_permission(Permission.COUNT_STOCK)
 count_approver = require_workshop_permission(Permission.APPROVE_COUNTS)
+# Whoever manages parts or receives goods may buy them: suppliers and purchase orders.
+purchaser = require_workshop_permission(Permission.MANAGE_PARTS, Permission.RECEIVE_GOODS)

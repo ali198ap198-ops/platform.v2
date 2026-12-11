@@ -768,6 +768,18 @@ def test_the_expiry_list_shows_lots_in_stock_by_date(shop):
     ]
 
 
+def test_the_briefing_tells_expired_lots_from_lots_about_to_expire(shop):
+    _, _, as_ = shop
+    oil = part(as_, best_before=True)
+    received(as_, oil, [lot("OLD", 2, day(-4)), lot("SOON", 1, day(6)), lot("LATER", 1, day(300))])
+
+    items = {item["key"]: item for item in as_("lager").get("/assistant/briefing").json()["items"]}
+
+    assert items["expired"]["severity"] == "high"
+    assert items["expired"]["title"] == "1 parti har gått ut" and "OLD" in items["expired"]["detail"]
+    assert items["expiring"]["title"] == "1 parti går snart ut" and "SOON" in items["expiring"]["detail"]
+
+
 def test_a_best_before_date_can_be_corrected_and_is_logged(shop):
     _, _, as_ = shop
     oil = part(as_, best_before=True)
@@ -798,6 +810,45 @@ def test_the_history_of_a_batch_shows_its_work_orders(shop):
     ]
 
 
+def test_part_of_a_number_finds_lots_of_any_part(shop):
+    _, _, as_ = shop
+    pump = part(as_, "serial")
+    oil = part(as_)
+    received(as_, pump, [lot("HP-58213"), lot("HP-58214")])
+    received(as_, oil, [lot("OL_2609", 2)])
+
+    found = as_("viewer").get("/workshop/stock-lots", params={"q": "5821"}).json()
+    assert sorted(row["number"] for row in found) == ["HP-58213", "HP-58214"]
+    # LIKE wildcards in the typed text are taken literally.
+    assert [row["number"] for row in as_("viewer").get("/workshop/stock-lots", params={"q": "l_2"}).json()] == ["OL_2609"]
+    assert as_("viewer").get("/workshop/stock-lots", params={"q": "%"}).status_code == 422
+    assert as_("viewer").get("/workshop/stock-lots", params={"q": "x%"}).json() == []
+
+
+def test_a_serial_number_traces_to_the_customer_and_machine(shop):
+    _, users, as_ = shop
+    bil = van(as_, users)
+    pump = part(as_, "serial")
+    received(as_, pump, [lot("SN-9")], place=bil, reference="FS-100")
+    customer = as_("admin").post("/workshop/customers", json={"name": "Ekholms Åkeri"}).json()
+    machine = as_("admin").post("/workshop/machines", json={
+        "machine_number": "MK-77", "model": "Volvo L60H", "customer_id": customer["id"],
+    }).json()
+    order = as_("admin").post("/workshop/work-orders", json={"description": "Pump", "machine_id": machine["id"]}).json()
+    taken(withdraw(as_, pump, order, 1, [lot("SN-9")]))
+    lot_id = part_lots(as_, pump, include_empty=True)[0]["id"]
+
+    trace = as_("viewer").get(f"/workshop/stock-lots/{lot_id}/trace").json()
+
+    assert trace["lot"]["number"] == "SN-9" and trace["lot"]["quantity"] == 0
+    receipt, withdrawal = trace["events"]
+    assert (receipt["kind"], receipt["quantity"], receipt["reference"], receipt["location_code"]) == (
+        "receipt", 1, "FS-100", bil["code"])
+    assert (withdrawal["kind"], withdrawal["quantity"], withdrawal["order_number"],
+            withdrawal["customer_name"], withdrawal["machine_number"]) == (
+        "withdrawal", -1, order["order_number"], "Ekholms Åkeri", "MK-77")
+
+
 def test_companies_never_see_each_others_lots(shop, client):
     _, users, as_ = shop
     _, _, other = new_shop(client)
@@ -809,6 +860,8 @@ def test_companies_never_see_each_others_lots(shop, client):
     assert other("viewer").get(f"/workshop/parts/{oil['id']}/lots").status_code == 404
     assert other("viewer").get("/workshop/stock-lots", params={"number": "SECRET-1"}).json() == []
     assert other("viewer").get("/workshop/stock-movements", params={"lot_id": lot_id}).status_code == 404
+    assert other("viewer").get(f"/workshop/stock-lots/{lot_id}/trace").status_code == 404
+    assert other("viewer").get("/workshop/stock-lots", params={"q": "SECRET"}).json() == []
     assert other("admin").patch(f"/workshop/stock-lots/{lot_id}", json={"best_before": day(1)}).status_code == 404
     # The same number in another company is another lot.
     assert receive(other, their_oil, [lot("SECRET-1", 1)]).status_code == 201

@@ -7,6 +7,7 @@ from app.workshop.routers import (
     locations,
     lots,
     parts,
+    purchasing,
     reconciliations,
     registry,
     reports,
@@ -20,5 +21,6 @@ router = APIRouter(prefix="/workshop", tags=["Workshop"])
 
 for module in (
     work_orders, parts, lots, stock, locations, reconciliations, stock_counts, registry, reports, integration,
+    purchasing,
 ):
     router.include_router(module.router)

@@ -292,16 +292,21 @@ function StockCountView({
           >
             Uppdatera
           </button>
-          {REPORT_FORMATS.map(({ format, label }) => (
-            <DownloadButton
-              key={format}
-              fetchFile={() => actions.report(count.id, format)}
-              fileName={`inventering.${format}`}
-              disabled={busy}
-            >
-              <Download size={16} /> Rapport ({label})
-            </DownloadButton>
-          ))}
+          {/* Reports are for the office afterwards; folded so counting on a
+              phone starts right under the heading. */}
+          <details className="count-reports">
+            <summary>Rapporter</summary>
+            {REPORT_FORMATS.map(({ format, label }) => (
+              <DownloadButton
+                key={format}
+                fetchFile={() => actions.report(count.id, format)}
+                fileName={`inventering.${format}`}
+                disabled={busy}
+              >
+                <Download size={16} /> Rapport ({label})
+              </DownloadButton>
+            ))}
+          </details>
         </div>
       </div>
 

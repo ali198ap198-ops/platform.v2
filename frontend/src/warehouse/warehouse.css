@@ -843,7 +843,7 @@
   max-height: 220px;
   object-fit: contain;
   border: 1px solid var(--color-line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--color-surface);
 }
 
@@ -855,7 +855,7 @@
   gap: 6px;
   height: 150px;
   border: 1px dashed var(--color-border);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--color-surface);
   color: var(--color-text-muted);
   font-size: var(--text-sm);
@@ -1385,4 +1385,155 @@
 .workshop-page button:not(.link-button),
 .workshop-page select {
   min-height: var(--tap);
+}
+
+/* Inventering: rapporterna fälls ihop så att räkningen börjar direkt. */
+.count-reports {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.count-reports > summary {
+  cursor: pointer;
+  min-height: var(--tap);
+  display: inline-flex;
+  align-items: center;
+  padding: 0 12px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  list-style: none;
+}
+.count-reports > summary::-webkit-details-marker {
+  display: none;
+}
+.count-reports[open] {
+  display: flex;
+}
+
+/* Sök på batch- och serienummer, och spårning. */
+.lot-search-results {
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--color-accent-border);
+  border-radius: var(--radius-md);
+  background: var(--color-accent-soft);
+}
+.lot-search-results h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+.lot-search-results ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.lot-search-results li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.lot-trace {
+  margin-bottom: 16px;
+}
+
+/* Inköp */
+.purchasing .segmented {
+  margin-bottom: 12px;
+}
+.purchase-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-end;
+  margin-top: 12px;
+}
+.purchase-actions label {
+  display: grid;
+  gap: 4px;
+}
+.quantity-input {
+  max-width: 7rem;
+}
+.purchase-send {
+  margin-top: 16px;
+}
+.purchase-text {
+  white-space: pre-wrap;
+  background: var(--color-surface-muted, #f4f8fc);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+  font-size: 13px;
+}
+.supplier-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+.supplier-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--color-line);
+}
+.panel-card.purchase-order .panel-form-grid { margin-top: 12px; }
+.delivery-tracked {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+.delivery-tracked li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--color-line);
+}
+.delivery-note .panel-primary-button {
+  margin-top: 12px;
+}
+
+/* Räkna: skanna hylla eller artikel */
+.count-scan {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-end;
+  margin: 12px 0;
+}
+.count-scan label {
+  display: grid;
+  gap: 4px;
+  flex: 1 1 14rem;
+}
+.count-scan .button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.count-line.scanned {
+  outline: 2px solid var(--color-accent-border, #2f6299);
+  outline-offset: -2px;
+}
+
+.warehouse-reports h4 {
+  margin: 16px 0 4px;
+  font-size: 14px;
+}
+.report-period {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.report-period label {
+  display: grid;
+  gap: 4px;
 }
