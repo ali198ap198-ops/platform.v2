@@ -11,7 +11,7 @@ import type {
   StockCountSummary,
 } from "../shared/types";
 // The .ts extension lets `node --test` load this module directly.
-import { formatNumber, parseQuantity, roundQuantity } from "../shared/quantities.ts";
+import { formatNumber, formatSigned, parseQuantity, roundQuantity } from "../shared/quantities.ts";
 
 export const COUNT_KIND_LABELS: Record<StockCountKind, string> = {
   full: "Hel inventering",
@@ -107,7 +107,7 @@ export function pendingFromDrafts(drafts: CountDrafts, lines: CountedLine[]): Pe
   for (const line of lines) {
     const text = drafts[line.id];
     if (text === undefined) continue;
-    const value = parseCount(text, line);
+    const value = draftAmount(text, line);
     if (value !== null) pending[line.id] = value;
   }
   return pending;
@@ -117,7 +117,12 @@ export function pendingFromDrafts(drafts: CountDrafts, lines: CountedLine[]): Pe
 export function draftProblem(drafts: CountDrafts, line: CountedLine): string {
   const text = drafts[line.id];
   if (text === undefined || text.trim() === "") return "";
-  const value = parseCount(text, line);
+  if (isReplace(text)) {
+    const rest = replaceNumber(text);
+    if (rest === "") return "";
+    if (rest.startsWith("-") || rest.startsWith("\u2212")) return "Ange hur många som finns totalt, minst 0.";
+  }
+  const value = draftAmount(text, line);
   if (value === null) {
     return line.whole_units ? "Ange ett heltal." : "Ange ett tal med högst tre decimaler.";
   }
@@ -127,8 +132,21 @@ export function draftProblem(drafts: CountDrafts, line: CountedLine): string {
 /** One more (or one less) of the line, never below zero in total nor
  * above one for a serial number. */
 export function stepDraft(drafts: CountDrafts, line: CountedLine, step: 1 | -1): CountDrafts {
-  const current = parseCount(drafts[line.id] ?? "", line) ?? 0;
-  const next = roundQuantity(current + step);
+  return shiftDraft(drafts, line, step);
+}
+
+// `amount` more (or less) of what is typed. In "replace" mode the typed
+// total moves (starting from what is counted); otherwise the amount to add.
+function shiftDraft(drafts: CountDrafts, line: CountedLine, amount: number): CountDrafts {
+  const text = drafts[line.id] ?? "";
+  if (isReplace(text)) {
+    const current = parseQuantity(replaceNumber(text), line, true) ?? line.counted ?? 0;
+    const next = roundQuantity(current + amount);
+    if (next < 0 || (line.tracking === "serial" && next > 1)) return drafts;
+    return { ...drafts, [line.id]: REPLACE_PREFIX + draftText(next) };
+  }
+  const current = parseCount(text, line) ?? 0;
+  const next = roundQuantity(current + amount);
   const total = roundQuantity((line.counted ?? 0) + next);
   if (total < 0 || (line.tracking === "serial" && total > 1)) return drafts;
   return { ...drafts, [line.id]: draftText(next) };
@@ -180,7 +198,7 @@ export function countLocations(
     if (line.counted !== null) place.counted += 1;
     byId.set(line.location_id, place);
   }
-  return [...byId.values()].sort((a, b) => a.location_code.localeCompare(b.location_code, "sv"));
+  return [...byId.values()].sort((a, b) => naturalCompare(a.location_code, b.location_code));
 }
 
 /** The lines at a location: not counted first, then by article and lot. */
@@ -328,11 +346,7 @@ export function locationsInScope<T extends { id: string; parent_id: string | nul
 /** `amount` more of the line (a scanned package can hold several), with
  * the same limits as stepDraft. */
 export function addToDraft(drafts: CountDrafts, line: CountedLine, amount: number): CountDrafts {
-  const current = parseCount(drafts[line.id] ?? "", line) ?? 0;
-  const next = roundQuantity(current + amount);
-  const total = roundQuantity((line.counted ?? 0) + next);
-  if (total < 0 || (line.tracking === "serial" && total > 1)) return drafts;
-  return { ...drafts, [line.id]: draftText(next) };
+  return shiftDraft(drafts, line, amount);
 }
 
 type ScanPart = {
@@ -394,4 +408,168 @@ export function resolveScan(
   if (here.length > 1) return { kind: "lots", partId: part.id };
   const elsewhere = [...new Set(lines.filter((line) => line.part_id === part.id).map((line) => line.location_id))];
   return elsewhere.length ? { kind: "elsewhere", partId: part.id, locationIds: elsewhere } : { kind: "not-here", partId: part.id };
+}
+
+// -------------------------
+// Counting on the floor: add or replace, blind counting, walk order
+// -------------------------
+
+/** A typed amount starting with this is the new total ("Ersätt totalt"),
+ * not an amount to add. Kept in the draft text so the drafts stay plain
+ * strings (and survive like the rest). */
+export const REPLACE_PREFIX = "=";
+
+export type DraftMode = "add" | "replace";
+
+const isReplace = (text: string) => text.trimStart().startsWith(REPLACE_PREFIX);
+const replaceNumber = (text: string) => text.trimStart().slice(REPLACE_PREFIX.length).trim();
+
+/** "add" (the default: a second box of the same part adds to the count)
+ * or "replace" (what is typed is the total). */
+export function draftMode(drafts: CountDrafts, lineId: string): DraftMode {
+  return isReplace(drafts[lineId] ?? "") ? "replace" : "add";
+}
+
+/** The number shown in the field, without the mode. */
+export function draftNumber(text: string | undefined): string {
+  if (text === undefined) return "";
+  return isReplace(text) ? replaceNumber(text) : text;
+}
+
+/** The draft text for `number` typed in `mode`. */
+export function draftFor(mode: DraftMode, number: string): string {
+  return mode === "replace" ? REPLACE_PREFIX + number : number;
+}
+
+/** Switches a line between adding and replacing, keeping what is typed.
+ * A line not counted yet has nothing to replace, so it stays "add". */
+export function withDraftMode(drafts: CountDrafts, line: CountedLine, mode: DraftMode): CountDrafts {
+  if (mode === "replace" && line.counted === null) return drafts;
+  const text = draftFor(mode, draftNumber(drafts[line.id]));
+  if (text === "") {
+    const next = { ...drafts };
+    delete next[line.id];
+    return next;
+  }
+  return { ...drafts, [line.id]: text };
+}
+
+/** The amount to add to the line for a typed draft: the amount itself,
+ * or in "replace" mode the new total minus what is counted. Null when
+ * nothing valid is typed. */
+export function draftAmount(text: string, line: CountedLine): number | null {
+  if (!isReplace(text)) return parseCount(text, line);
+  const rest = replaceNumber(text);
+  if (rest === "" || rest.startsWith("-") || rest.startsWith("\u2212")) return null;
+  const total = parseQuantity(rest, line, true);
+  return total === null ? null : roundQuantity(total - (line.counted ?? 0));
+}
+
+/** The entry that saves one line's draft (Enter on the line), or null
+ * when nothing would change. */
+export function lineEntry(drafts: CountDrafts, line: CountedLine): StockCountEntryCreate | null {
+  if (draftProblem(drafts, line) !== "") return null;
+  return pendingEntries([line], pendingFromDrafts(drafts, [line]))[0] ?? null;
+}
+
+type Deviating = Pick<StockCountLine, "counted" | "expected" | "difference" | "unit">;
+
+/** Counted minus expected, when both are known. */
+export function deviation(line: Deviating): number | null {
+  if (line.counted === null || line.expected === null) return null;
+  return line.difference ?? roundQuantity(line.counted - line.expected);
+}
+
+/** The prompt shown on a line just saved when it differs noticeably from
+ * the stock, or "". Counting blind, every difference is worth a second
+ * look (the counter did not see the stock); otherwise one of at least a
+ * tenth of the stock, and at least one unit. */
+export function deviationNote(line: Deviating, blind: boolean): string {
+  const diff = deviation(line);
+  if (diff === null || diff === 0) return "";
+  const noticeable = blind || Math.abs(diff) >= Math.max(1, Math.abs(line.expected ?? 0) * 0.1);
+  if (!noticeable) return "";
+  return `Avvikelse: ${formatSigned(diff)} ${line.unit} mot saldo – stämmer det eller vill du kontrollräkna?`;
+}
+
+/** Codes like A2 before A10: numbers in a code are read as numbers. */
+export function naturalCompare(a: string, b: string): number {
+  return a.localeCompare(b, "sv", { numeric: true, sensitivity: "base" });
+}
+
+type Walked = Pick<StockCountLine, "location_code" | "article_number" | "part_name" | "lot_number">;
+
+/** The order to walk the warehouse in: by shelf (bin) code, then article
+ * number, name and lot. */
+export function walkOrder<T extends Walked>(lines: T[]): T[] {
+  return [...lines].sort(
+    (a, b) =>
+      naturalCompare(a.location_code, b.location_code) ||
+      naturalCompare(a.article_number, b.article_number) ||
+      a.part_name.localeCompare(b.part_name, "sv") ||
+      naturalCompare(a.lot_number ?? "", b.lot_number ?? ""),
+  );
+}
+
+export type CountFilter = "all" | "uncounted" | "deviations" | "unknowns";
+
+export const COUNT_FILTER_LABELS: Record<CountFilter, string> = {
+  all: "Alla",
+  uncounted: "Oräknade",
+  deviations: "Avvikelser",
+  unknowns: "Okända",
+};
+
+type Filtered = Pick<StockCountLine, "id" | "counted" | "difference" | "found">;
+
+/** Counted and not what the system expected, or found where it was not
+ * expected. */
+export function isDeviation(line: Filtered): boolean {
+  return line.counted !== null && (line.found || hasDifference(line));
+}
+
+/** The lines the filter shows. `keep` (the lines worked on since the
+ * filter was picked) stay, so a line does not vanish under the thumb the
+ * moment it is saved. "Okända" shows no lines: it lists the unknown goods. */
+export function filterLines<T extends Filtered>(lines: T[], filter: CountFilter, keep: ReadonlySet<string> = new Set()): T[] {
+  if (filter === "unknowns") return [];
+  if (filter === "all") return lines;
+  const test = filter === "uncounted" ? (line: T) => line.counted === null : isDeviation;
+  return lines.filter((line) => test(line) || keep.has(line.id));
+}
+
+/** How many each filter shows, for the chips. */
+export function filterCounts(
+  count: { lines: Filtered[]; unknowns: unknown[] },
+): Record<CountFilter, number> {
+  return {
+    all: count.lines.length,
+    uncounted: count.lines.filter((line) => line.counted === null).length,
+    deviations: count.lines.filter(isDeviation).length,
+    unknowns: count.unknowns.length,
+  };
+}
+
+/** Lines in walk order, split where the shelf changes. */
+export function groupByPlace<T extends Pick<StockCountLine, "location_id" | "location_code">>(
+  lines: T[],
+): { location_id: string; location_code: string; lines: T[] }[] {
+  const groups: { location_id: string; location_code: string; lines: T[] }[] = [];
+  for (const line of lines) {
+    const last = groups[groups.length - 1];
+    if (last && last.location_id === line.location_id) last.lines.push(line);
+    else groups.push({ location_id: line.location_id, location_code: line.location_code, lines: [line] });
+  }
+  return groups;
+}
+
+/** "Räknade 4 av 10" and the share counted, 0–1. */
+export function countedProgress(count: Pick<StockCountSummary, "line_count" | "counted_count">): {
+  text: string;
+  share: number;
+} {
+  return {
+    text: `Räknade ${count.counted_count} av ${count.line_count}`,
+    share: count.line_count === 0 ? 0 : count.counted_count / count.line_count,
+  };
 }

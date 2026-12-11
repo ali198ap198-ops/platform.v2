@@ -8,6 +8,8 @@ import { personName } from "../shared/utils";
 
 type Props = {
   count: StockCountDetail;
+  /** The counter counts blind on this device: expected stock is hidden. */
+  hideExpected?: boolean;
   /** May give reasons and notes (COUNT_STOCK, count open). */
   canEdit: boolean;
   /** Lines can be picked for a recount (an approver, count in review). */
@@ -26,11 +28,11 @@ const LOT_WORD = { serial: "Serienr", batch: "Batch", none: "" } as const;
  * hidden in a blind count), what was counted and by whom, the difference
  * in quantity and in kronor by purchase price, and the reason.
  */
-function StockCountLines({ count, canEdit, selectable, selected, onSelect, onUpdate, busy }: Props) {
+function StockCountLines({ count, hideExpected = false, canEdit, selectable, selected, onSelect, onUpdate, busy }: Props) {
   const [onlyDifferences, setOnlyDifferences] = useState(false);
   const [onlyUncounted, setOnlyUncounted] = useState(false);
   const [error, setError] = useState("");
-  const shows = count.shows_expected;
+  const shows = count.shows_expected && !hideExpected;
   const today = todayIso();
 
   const lines = [...count.lines]
@@ -73,7 +75,9 @@ function StockCountLines({ count, canEdit, selectable, selected, onSelect, onUpd
       </div>
       {!shows && (
         <p className="part-picker-hint">
-          Blindräkning: förväntade saldon och differenser visas för granskaren när inventeringen har skickats.
+          {count.shows_expected
+            ? "Förväntade saldon är dolda medan du räknar (blindräkning)."
+            : "Blindräkning: förväntade saldon och differenser visas för granskaren när inventeringen har skickats."}
         </p>
       )}
       {error && <div className="document-error workshop-form-message">{error}</div>}

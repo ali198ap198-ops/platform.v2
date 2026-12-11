@@ -20,31 +20,25 @@ test('lagret inventerar zon A och administratören godkänner', async ({ browser
 
   const panel = page.locator('.count-panel')
   await expect(panel).toBeVisible()
-  const places = await panel.locator('select').first().locator('option').evaluateAll((options) =>
-    options.map((option) => (option as HTMLOptionElement).value),
-  )
-  expect(places.length).toBeGreaterThan(1)
+  // Every line in the zone, shelf by shelf, in the order you walk them.
+  await expect(panel.locator('.count-place').first()).toBeVisible()
+  const rows = panel.locator('li.count-line')
+  const count = await rows.count()
+  expect(count).toBeGreaterThan(1)
 
-  // Three of the first article are found; everything else is not there.
-  let first = true
-  for (const place of places) {
-    await panel.locator('select').first().selectOption(place)
-    const rows = panel.locator('li.count-line')
-    const count = await rows.count()
-    // The zone itself holds nothing; its shelves do.
-    if (count === 0) continue
-    for (let index = 0; index < count; index++) {
-      const row = rows.nth(index)
-      if (first) {
-        await row.locator('input').fill('3')
-        first = false
-      } else {
-        await row.getByRole('button', { name: '0 här' }).click()
-      }
-    }
-    await panel.getByRole('button', { name: /Spara räkning/ }).click()
-    await expect(panel.getByText(/^Sparat/)).toBeVisible()
+  // Three of the first article are found: typed, and Enter saves the line
+  // and hands the focus back to the scanner field. Every other bin is
+  // empty: one tap each.
+  const amount = rows.nth(0).locator('input.count-amount')
+  await amount.fill('3')
+  await amount.press('Enter')
+  await expect(panel.getByText(/^Sparat: .*totalt 3 st/)).toBeVisible()
+  await expect(panel.getByLabel('Skanna hylla eller artikel')).toBeFocused()
+  for (let index = 1; index < count; index++) {
+    await rows.nth(index).getByRole('button', { name: '0 st (Tom hylla)' }).click()
+    await expect(rows.nth(index)).toHaveClass(/counted/)
   }
+  await expect(panel.getByText(`Räknade ${count} av ${count}`)).toBeVisible()
 
   await page.getByRole('button', { name: 'Skicka till granskning' }).click()
   await expect(page.locator('.count-status.review').first()).toBeVisible()
