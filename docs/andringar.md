@@ -55,8 +55,9 @@ varje pull request och i [`PROJECT_GUIDE.md`](../PROJECT_GUIDE.md).
 | [#32](https://github.com/ali198ap198-ops/platform.v2/pull/32) | Inköp: leverantörer, beställningsförslag (under min, det som är på väg räknas med, fyll upp till max), inköpsorder som utkast, beställd, mottagen eller makulerad, beställningen som mejl eller text, inleverans per följesedel mot ordern. |
 | [#33](https://github.com/ali198ap198-ops/platform.v2/pull/33) | Inventering: skanna hyllans etikett och artiklarna när man räknar, även med kameran. |
 | [#34](https://github.com/ali198ap198-ops/platform.v2/pull/34) | Etiketter (artiklar och hyllor, PDF) och rapporter: lagerhändelser för en period och artiklar utan uttag. |
-| #35 | Fyll på bilar (min/max per servicebil, fyll på med ett klick), planerat material på jobben och plocklista per dag, kassera via avstämning. |
-| Denna | Inloggning: visa lösenord, "Glömt lösenordet?", länk till Kom igång; formulär från webbplatsen sparas på servern och syns för plattformsadministratören. |
+| [#35](https://github.com/ali198ap198-ops/platform.v2/pull/35) | Fyll på bilar (min/max per servicebil, fyll på med ett klick), planerat material på jobben och plocklista per dag, kassera via avstämning. |
+| [#36](https://github.com/ali198ap198-ops/platform.v2/pull/36) | Inloggning: visa lösenord, "Glömt lösenordet?", länk till Kom igång; formulär från webbplatsen sparas på servern och syns för plattformsadministratören. |
+| Denna | "Skicka feedback" heter nu "Rapportera ett problem", och administratörens sida "Rapporterade problem". |
 
 ## Databasen
 

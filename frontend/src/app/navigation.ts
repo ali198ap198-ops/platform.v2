@@ -62,8 +62,8 @@ export function navigationFor(role: UserRole): NavItem[] {
     items.push(
       { key: "users", label: "Användare", path: PATHS.users },
       { key: "audit", label: "Ändringslogg", path: PATHS.audit },
-      // What users sent with "Skicka feedback".
-      { key: "feedback", label: "Feedback", path: PATHS.feedback },
+      // What users sent with "Rapportera ett problem".
+      { key: "feedback", label: "Rapporterade problem", path: PATHS.feedback },
     );
   }
   return items;
