@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  basisGroups,
   basisText,
   chargeChange,
   decimalInput,
@@ -125,7 +126,8 @@ describe("basisText", () => {
         "Maskin: MK-0877 Scania R450",
         "Utfört arbete: Bytt olja.",
         "Arbete 1,25 h à 895 kr = 1 118,75 kr",
-        "Olja 4,5 l à 100 kr, rabatt 10 % = 405 kr",
+        "Material: 405 kr",
+        "  Olja 4,5 l à 100 kr, rabatt 10 % = 405 kr",
         "Summa exkl. moms: 1 523,75 kr",
         "Moms 25 %: 380,94 kr",
         "Att betala: 1 904,69 kr",
@@ -194,5 +196,31 @@ describe("prices", () => {
     assert.deepEqual(pricesPayload({ ...form, hourly_rate: "" }), { problem: "Timpris måste anges." });
     assert.deepEqual(pricesPayload({ ...form, vat_percent: "" }), { problem: "Moms måste anges." });
     assert.deepEqual(pricesPayload({ ...form, vat_percent: "120" }), { problem: "Moms: Högst 100 %." });
+  });
+});
+
+describe("basisGroups", () => {
+  it("puts the work, travel and material under their own category, with subtotals", () => {
+    const groups = basisGroups([
+      line({ kind: "part", ref_id: "p1", description: "Olja", amount: "0.10" }),
+      line({ kind: "mileage", ref_id: "c1", description: "Milersättning", amount: "312.00" }),
+      line({ kind: "labor", ref_id: null, description: "Arbete", amount: "950.00" }),
+      line({ kind: "part", ref_id: "p2", description: "Filter", amount: "0.20" }),
+      line({ kind: "callout", ref_id: "c2", description: "Framkörning", amount: "495.00" }),
+      line({ kind: "part", ref_id: "p3", description: "Okänd", unit_price: null, amount: null }),
+    ]);
+    assert.deepEqual(
+      groups.map((group) => [group.title, group.lines.map((row) => row.description), group.subtotal, group.unpriced]),
+      [
+        ["Arbete", ["Arbete"], "950.00", 0],
+        ["Resor", ["Milersättning", "Framkörning"], "807.00", 0],
+        ["Material", ["Olja", "Filter", "Okänd"], "0.30", 1],
+      ],
+    );
+  });
+
+  it("leaves out a category with no rows", () => {
+    const groups = basisGroups([line({ kind: "labor", ref_id: null, description: "Arbete" })]);
+    assert.deepEqual(groups.map((group) => group.category), ["labor"]);
   });
 });

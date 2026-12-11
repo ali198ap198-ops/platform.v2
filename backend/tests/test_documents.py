@@ -157,6 +157,9 @@ def test_the_invoice_basis_has_every_row_and_the_vat_specification(shop, storage
         documents.money(Decimal(basis["total_amount"])).replace(" ", " "),
     ):
         assert expected in text, expected
+    # Travel and material each under their own category, in that order.
+    assert text.index("Resor") < text.index("Restid, Enköping t/r") < text.index("Material")
+    assert text.index("Material") < text.index("Bromsskiva fram (10-4410)")
 
 
 def test_an_invoiced_basis_shows_the_customer_as_invoiced(shop, storage):

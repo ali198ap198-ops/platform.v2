@@ -52,6 +52,30 @@ LINE_TEXT = {
 }
 LINE_UNIT = {"labor": "h", "travel_time": "h", "callout": "st", "mileage": "km"}
 
+# The categories of the invoice basis, in the order they are shown: the
+# work, travel (restid, framkörning, mil) and material (the parts used).
+CATEGORY_TEXT = {"labor": "Arbete", "travel": "Resor", "material": "Material"}
+
+
+def line_category(kind: str) -> str:
+    if kind == "labor":
+        return "labor"
+    if kind == "part":
+        return "material"
+    return "travel"
+
+
+def grouped_lines(lines: list[dict]) -> list[dict]:
+    """The basis rows per category, in a fixed order, with the sum of the
+    priced rows; empty categories are left out."""
+    groups = []
+    for category, title in CATEGORY_TEXT.items():
+        rows = [line for line in lines if line_category(line["kind"]) == category]
+        if rows:
+            subtotal = sum((Decimal(line["amount"]) for line in rows if line["amount"] is not None), Decimal("0"))
+            groups.append({"category": category, "title": title, "lines": rows, "subtotal": money(subtotal)})
+    return groups
+
 
 def money(value: Decimal) -> Decimal:
     """Rounded to whole öre, halves up, as on an invoice."""
