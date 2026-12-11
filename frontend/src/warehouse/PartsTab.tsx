@@ -1,6 +1,8 @@
 import { useMemo, useState, type FormEvent } from "react";
+import LotSearchResults from "./LotSearchResults";
+import LotTracePanel from "./LotTracePanel";
 import { useSearchParams } from "react-router";
-import type { Part, PartCreate, StockLocation, WorkshopUser } from "../shared/types";
+import type { Part, PartCreate, StockLocation, StockLot, WorkshopUser } from "../shared/types";
 import { workshopErrorMessage } from "../shared/messages";
 import { buildPartSearchIndex, searchParts } from "./partSearch";
 import { formatDateTime } from "../shared/utils";
@@ -63,6 +65,8 @@ function PartsTab({
   // The list is what is used every day; creating a part is rare, so the
   // form opens from a button instead of standing above the list.
   const [creating, setCreating] = useState(false);
+  // A batch or serial number found by the search, being traced.
+  const [tracing, setTracing] = useState<StockLot | null>(null);
 
   const unitInfo = { unit: draft.unit.trim() || "st", whole_units: !draft.decimals };
   const tracked = draft.tracking !== "none";
@@ -296,7 +300,7 @@ function PartsTab({
             className="panel-select workshop-search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Sök artikelnummer, alias eller namn"
+            placeholder="Sök artikel, alias, batch- eller serienummer"
             aria-label="Sök artiklar"
           />
           {canManage && !creating && (
@@ -305,6 +309,17 @@ function PartsTab({
             </button>
           )}
         </div>
+
+        <LotSearchResults query={query} onTrace={setTracing} />
+        {tracing && (
+          <LotTracePanel
+            key={tracing.id}
+            lotId={tracing.id}
+            unit={partsById.get(tracing.part_id)?.unit ?? "st"}
+            currentUser={currentUser}
+            onClose={() => setTracing(null)}
+          />
+        )}
 
         {openPart && open?.kind === "numbers" && (
           <PartNumbersPanel

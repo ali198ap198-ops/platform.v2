@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Plus, Trash2 } from "lucide-react";
-import type { Part, PartTrackingChange, StockLocation, Tracking } from "../shared/types";
+import type { Part, PartTrackingChange, StockLocation, Tracking, WorkshopUser } from "../shared/types";
+import LotTracePanel from "./LotTracePanel";
 import { workshopErrorMessage } from "../shared/messages";
 import {
   TRACKING_LABELS,
@@ -26,6 +27,7 @@ type Props = {
   locationsById: Map<string, StockLocation>;
   canManage: boolean;
   actions: LotActions;
+  currentUser: WorkshopUser;
 };
 
 const EXPIRY_CLASS = { expired: "danger", soon: "warn", ok: "", none: "" } as const;
@@ -35,8 +37,10 @@ const EXPIRY_CLASS = { expired: "danger", soon: "warn", ok: "", none: "" } as co
  * best-before dates; for parts managers, correcting a date and changing
  * how the part is traced.
  */
-function PartLotsSection({ part, locationsById, canManage, actions }: Props) {
+function PartLotsSection({ part, locationsById, canManage, actions, currentUser }: Props) {
   const tracking = trackingOf(part);
+  // The lot whose history (receipt, jobs, customers) is shown.
+  const [tracingId, setTracingId] = useState<string | null>(null);
   const { lots, error: loadError } = usePartLots(part);
   const [form, setForm] = useState<TrackingForm | null>(null);
   // The lot whose date is being corrected, and the date typed.
@@ -142,7 +146,15 @@ function PartLotsSection({ part, locationsById, canManage, actions }: Props) {
                   return (
                     <tr key={lot.id}>
                       <td className="part-number-cell">
-                        <strong>{lot.number}</strong>
+                        <button
+                          type="button"
+                          className="link-button"
+                          title="Visa var numret kom ifrån och vart det har gått"
+                          aria-expanded={tracingId === lot.id}
+                          onClick={() => setTracingId(tracingId === lot.id ? null : lot.id)}
+                        >
+                          <strong>{lot.number}</strong>
+                        </button>
                       </td>
                       <td>
                         {isEditing ? (
@@ -207,6 +219,15 @@ function PartLotsSection({ part, locationsById, canManage, actions }: Props) {
               </tbody>
             </table>
           </div>
+          {tracingId && (
+            <LotTracePanel
+              key={tracingId}
+              lotId={tracingId}
+              unit={part.unit}
+              currentUser={currentUser}
+              onClose={() => setTracingId(null)}
+            />
+          )}
           {lots.some((lot) => expiryState(lot.best_before, today) === "expired") && (
             <p className="workshop-warning workshop-form-message">
               Utgångna batcher tas inte automatiskt vid uttag. Kassera dem med en inventering, eller välj dem

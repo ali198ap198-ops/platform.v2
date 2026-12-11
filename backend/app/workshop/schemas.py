@@ -1107,6 +1107,34 @@ class StockLotResponse(BaseModel):
     balances: list[LotLocationBalance]
 
 
+class LotTraceEvent(BaseModel):
+    """One movement of a lot, with the job and customer it went to."""
+
+    id: uuid.UUID
+    created_at: datetime
+    kind: str
+    # Signed: positive in, negative out.
+    quantity: QuantityOut
+    location_id: uuid.UUID
+    location_code: str
+    location_name: str
+    user_id: uuid.UUID | None
+    # The receipt's reference (delivery note, purchase order).
+    reference: str | None
+    work_order_id: uuid.UUID | None
+    order_number: str | None
+    order_status: str | None
+    customer_name: str | None
+    machine_number: str | None
+    machine_model: str | None
+
+
+class LotTraceResponse(BaseModel):
+    lot: StockLotResponse
+    # Oldest first.
+    events: list[LotTraceEvent]
+
+
 class StockLotUpdate(BaseModel):
     """Correct a lot's best-before date (null: not known)."""
 
