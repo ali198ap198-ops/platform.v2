@@ -76,6 +76,25 @@ type Props = {
 type Loaded = { detail: StockCountDetail | null; error: string };
 type Confirming = "approve" | "cancel" | null;
 
+const HIDE_EXPECTED_KEY = "faltkoll.count.hideExpected";
+
+function readHideExpected(): boolean {
+  try {
+    return localStorage.getItem(HIDE_EXPECTED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeHideExpected(hide: boolean) {
+  try {
+    if (hide) localStorage.setItem(HIDE_EXPECTED_KEY, "1");
+    else localStorage.removeItem(HIDE_EXPECTED_KEY);
+  } catch {
+    // Private browsing: the choice lasts while the page is open.
+  }
+}
+
 /** One stock count: counting it, reviewing it, or reading it once closed. */
 function StockCountView({
   countId,
@@ -91,6 +110,8 @@ function StockCountView({
   const userDirectory = useUserDirectory();
   const [loaded, setLoaded] = useState<Loaded>({ detail: null, error: "" });
   const [drafts, setDrafts] = useState<CountDrafts>({});
+  // The counter's own choice to count blind; kept on the device.
+  const [hideExpected, setHideExpected] = useState(readHideExpected);
   const [recountIds, setRecountIds] = useState<ReadonlySet<string>>(new Set());
   const [confirming, setConfirming] = useState<Confirming>(null);
   const [busy, setBusy] = useState(false);
@@ -329,12 +350,18 @@ function StockCountView({
           onDraftsChange={setDrafts}
           onSave={saveEntries}
           onUnknown={addUnknown}
+          hideExpected={hideExpected}
+          onHideExpectedChange={(hide) => {
+            setHideExpected(hide);
+            writeHideExpected(hide);
+          }}
           busy={busy}
         />
       )}
 
       <StockCountLines
         count={count}
+        hideExpected={counting && hideExpected}
         canEdit={open && canCount}
         selectable={count.status === "review" && canApprove}
         selected={recountIds}
@@ -374,8 +401,8 @@ function StockCountView({
               {unsaved > 0 && <p className="part-picker-hint">Spara räkningen först.</p>}
               {unsaved === 0 && uncounted > 0 && (
                 <p className="part-picker-hint">
-                  {uncounted} {uncounted === 1 ? "rad är" : "rader är"} inte räknade. Räkna dem, med "0 här" om inget
-                  finns.
+                  {uncounted} {uncounted === 1 ? "rad är" : "rader är"} inte räknade. Räkna dem, med "0 st (Tom hylla)" om
+                  inget finns.
                 </p>
               )}
             </>

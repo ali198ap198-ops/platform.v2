@@ -3,7 +3,21 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  addToDraft,
   approvalBlock,
+  countedProgress,
+  deviation,
+  deviationNote,
+  draftAmount,
+  draftMode,
+  draftNumber,
+  filterCounts,
+  filterLines,
+  groupByPlace,
+  isDeviation,
+  lineEntry,
+  walkOrder,
+  withDraftMode,
   approvalConfirmation,
   countLocations,
   countedBy,
@@ -326,5 +340,155 @@ describe("stock counts in the audit log", () => {
       "Skickade 2 rader i inventeringen Vår på omräkning",
     );
     assert.equal(describeEntry(audit("stock_count.cancelled", { name: "Vår" })), "Avbröt inventeringen Vår");
+  });
+});
+
+describe("adding to or replacing what is already counted", () => {
+  const counted = line("a", { counted: 5 });
+  const fresh = line("b");
+  const serial = line("s", { tracking: "serial", counted: 1 });
+
+  it("adds by default: a second box of the same part adds to the count", () => {
+    assert.equal(draftMode({ a: "3" }, "a"), "add");
+    assert.equal(draftMode({}, "a"), "add");
+    assert.equal(draftAmount("3", counted), 3);
+    assert.deepEqual(lineEntry({ a: "3" }, counted), { line_id: "a", quantity: 3 });
+    assert.deepEqual(pendingEntries([counted], pendingFromDrafts({ a: "3" }, [counted])), [{ line_id: "a", quantity: 3 }]);
+  });
+
+  it("replaces the total: saves the difference to what is counted", () => {
+    const drafts = withDraftMode({ a: "8" }, counted, "replace");
+    assert.equal(draftMode(drafts, "a"), "replace");
+    assert.equal(draftNumber(drafts.a), "8");
+    assert.equal(draftAmount(drafts.a ?? "", counted), 3);
+    assert.deepEqual(lineEntry(drafts, counted), { line_id: "a", quantity: 3 });
+    assert.equal(totalWithPending(counted, pendingFromDrafts(drafts, [counted])), 8);
+    // A lower total corrects downwards; zero empties it.
+    assert.deepEqual(lineEntry(withDraftMode({ a: "2" }, counted, "replace"), counted), { line_id: "a", quantity: -3 });
+    assert.deepEqual(lineEntry(withDraftMode({ a: "0" }, counted, "replace"), counted), { line_id: "a", quantity: -5 });
+  });
+
+  it("switches back to adding and keeps the typed number", () => {
+    const back = withDraftMode(withDraftMode({ a: "4" }, counted, "replace"), counted, "add");
+    assert.deepEqual(back, { a: "4" });
+    // Nothing typed: the mode alone is kept, and nothing is saved yet.
+    const empty = withDraftMode({}, counted, "replace");
+    assert.equal(draftMode(empty, "a"), "replace");
+    assert.equal(lineEntry(empty, counted), null);
+    assert.equal(draftProblem(empty, counted), "");
+    assert.deepEqual(withDraftMode(empty, counted, "add"), {});
+  });
+
+  it("cannot replace on a line not counted yet", () => {
+    assert.deepEqual(withDraftMode({ b: "2" }, fresh, "replace"), { b: "2" });
+  });
+
+  it("saves nothing when the new total is what is counted", () => {
+    assert.equal(lineEntry(withDraftMode({ a: "5" }, counted, "replace"), counted), null);
+  });
+
+  it("refuses a negative total and a serial number above one", () => {
+    assert.match(draftProblem({ a: "=-2" }, counted), /minst 0/);
+    assert.equal(lineEntry({ a: "=-2" }, counted), null);
+    assert.match(draftProblem({ s: "=2" }, serial), /serienummer/);
+    assert.equal(draftProblem({ s: "=0" }, serial), "");
+  });
+
+  it("steps the typed total in replace mode, from what is counted", () => {
+    assert.deepEqual(stepDraft({ a: "=" }, counted, 1), { a: "=6" });
+    assert.deepEqual(stepDraft({ a: "=6" }, counted, -1), { a: "=5" });
+    assert.deepEqual(stepDraft({ a: "=0" }, counted, -1), { a: "=0" });
+    assert.deepEqual(addToDraft({ a: "=" }, counted, 12), { a: "=17" });
+    // Adding mode is unchanged.
+    assert.deepEqual(addToDraft({}, counted, 2), { a: "2" });
+  });
+});
+
+describe("blind counting and deviations at the shelf", () => {
+  it("knows the deviation only when both counted and expected are known", () => {
+    assert.equal(deviation(line("a", { counted: 2, expected: 10, difference: -8 })), -8);
+    assert.equal(deviation(line("a", { counted: 2, expected: 10 })), -8);
+    assert.equal(deviation(line("a", { counted: 2 })), null);
+    assert.equal(deviation(line("a", { expected: 2 })), null);
+  });
+
+  it("prompts on a noticeable deviation", () => {
+    assert.equal(
+      deviationNote(line("a", { counted: 2, expected: 10, difference: -8 }), false),
+      "Avvikelse: -8 st mot saldo – stämmer det eller vill du kontrollräkna?",
+    );
+    assert.equal(deviationNote(line("a", { counted: 0, expected: 1, difference: -1 }), false).startsWith("Avvikelse: -1 st"), true);
+    // Small against a large stock: no prompt when the stock was seen.
+    assert.equal(deviationNote(line("a", { counted: 98, expected: 100, difference: -2 }), false), "");
+    assert.equal(deviationNote(line("a", { counted: 10, expected: 10, difference: 0 }), false), "");
+  });
+
+  it("prompts on every deviation when counting blind", () => {
+    assert.match(deviationNote(line("a", { counted: 98, expected: 100, difference: -2 }), true), /^Avvikelse: -2 st/);
+    assert.equal(deviationNote(line("a", { counted: 100, expected: 100, difference: 0 }), true), "");
+    // A count blind on the server hides the stock: nothing to compare.
+    assert.equal(deviationNote(line("a", { counted: 98 }), true), "");
+  });
+});
+
+describe("walking the warehouse", () => {
+  it("sorts by shelf first, numbers as numbers, then article", () => {
+    const lines = [
+      line("a", { location_id: "a10", location_code: "A10", article_number: "100" }),
+      line("b", { location_id: "a2", location_code: "A2", article_number: "200" }),
+      line("c", { location_id: "a2", location_code: "A2", article_number: "100" }),
+      line("d", { location_id: "a1", location_code: "A1", article_number: "900" }),
+      line("e", { location_id: "a2", location_code: "A2", article_number: "100", lot_number: "L2" }),
+      line("f", { location_id: "a2", location_code: "A2", article_number: "100", lot_number: "L10" }),
+    ];
+    assert.deepEqual(walkOrder(lines).map((l) => l.id), ["d", "c", "e", "f", "b", "a"]);
+    assert.deepEqual(
+      groupByPlace(walkOrder(lines)).map((group) => [group.location_code, group.lines.length]),
+      [["A1", 1], ["A2", 4], ["A10", 1]],
+    );
+  });
+
+  it("orders the places the same way", () => {
+    const lines = [line("a", { location_id: "a10", location_code: "A10" }), line("b", { location_id: "a2", location_code: "A2" })];
+    assert.deepEqual(countLocations(lines).map((place) => place.location_code), ["A2", "A10"]);
+  });
+
+  it("shows progress as counted of all", () => {
+    assert.deepEqual(countedProgress({ line_count: 10, counted_count: 4 }), { text: "Räknade 4 av 10", share: 0.4 });
+    assert.deepEqual(countedProgress({ line_count: 0, counted_count: 0 }), { text: "Räknade 0 av 0", share: 0 });
+  });
+});
+
+describe("filtering what is left", () => {
+  const lines = [
+    line("open"),
+    line("same", { counted: 4, expected: 4, difference: 0 }),
+    line("less", { counted: 1, expected: 4, difference: -3 }),
+    line("found", { counted: 2, found: true }),
+    line("blind", { counted: 3 }),
+  ];
+
+  it("finds deviations: a difference, or goods found where not expected", () => {
+    assert.deepEqual(lines.filter(isDeviation).map((l) => l.id), ["less", "found"]);
+  });
+
+  it("filters all, uncounted, deviations and unknowns", () => {
+    assert.equal(filterLines(lines, "all").length, 5);
+    assert.deepEqual(filterLines(lines, "uncounted").map((l) => l.id), ["open"]);
+    assert.deepEqual(filterLines(lines, "deviations").map((l) => l.id), ["less", "found"]);
+    assert.deepEqual(filterLines(lines, "unknowns"), []);
+  });
+
+  it("keeps a line worked on in view though it no longer matches", () => {
+    assert.deepEqual(filterLines(lines, "uncounted", new Set(["same"])).map((l) => l.id), ["open", "same"]);
+  });
+
+  it("counts for the filter chips", () => {
+    assert.deepEqual(filterCounts({ lines, unknowns: [{}, {}] }), {
+      all: 5,
+      uncounted: 1,
+      deviations: 2,
+      unknowns: 2,
+    });
   });
 });
