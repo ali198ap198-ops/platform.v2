@@ -603,7 +603,6 @@ function WarehousePage({ apiRequest, currentUser, tab, onTab: setTab }: Warehous
               expiringLots={data.expiringLots}
               currentUser={currentUser}
               onNavigate={setTab}
-              stockValue={(format) => apiRequest(`/workshop/reports/stock-value.${format}`)}
             />
           </div>
 

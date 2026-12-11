@@ -3,9 +3,12 @@ stock count. Written as CSV or Excel by tables.py."""
 
 import uuid
 
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
-from sqlalchemy import or_, select
+from fastapi import HTTPException, status
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.security.models import UserDB
@@ -13,7 +16,17 @@ from app.tenants.db_models import TenantDB
 from app.workshop import billing, tables
 from app.workshop.common import now
 from app.workshop.locations_service import path_names
-from app.workshop.models import PartDB, StockBalanceDB, StockLocationDB
+from app.core.config import settings
+from app.workshop.models import (
+    PartDB,
+    PartWithdrawalDB,
+    StockBalanceDB,
+    StockLocationDB,
+    StockLotDB,
+    StockMovementDB,
+    StockReceiptDB,
+    WorkOrderDB,
+)
 from app.workshop.stock_count_service import stock_count_service
 from app.workshop.tables import CSV_MEDIA_TYPE, XLSX_MEDIA_TYPE, Column, Table, to_csv, to_xlsx
 
@@ -261,6 +274,155 @@ def _emails(db: Session, user_ids: set[uuid.UUID]) -> dict[uuid.UUID, str]:
     if not user_ids:
         return {}
     return dict(db.execute(select(UserDB.id, UserDB.email).where(UserDB.id.in_(user_ids))).all())
+
+
+# -------------------------
+# Stock movements (the ledger) for a period
+# -------------------------
+
+MOVEMENT_TEXT = {
+    "opening_balance": "Ingående saldo", "receipt": "Inleverans", "withdrawal": "Uttag", "return": "Retur",
+    "transfer_in": "Flytt in", "transfer_out": "Flytt ut", "count_adjustment": "Avstämning",
+    "tracking_change": "Spårning ändrad", "stock_count": "Inventering",
+}
+MAX_PERIOD_DAYS = 366
+PERIOD_TOO_LONG = f"The period can be at most {MAX_PERIOD_DAYS} days"
+PERIOD_REVERSED = "The period ends before it starts"
+
+MOVEMENT_COLUMNS = [
+    Column("Tid", "datetime", width=17),
+    Column("Händelse", width=16),
+    Column("Artikelnummer", width=16),
+    Column("Benämning", width=32),
+    Column("Enhet", width=7),
+    Column("Plats", width=12),
+    Column("Batch/serienummer", width=18),
+    Column("Antal", "quantity", width=10),
+    Column("Saldo efter på platsen", "quantity", width=12),
+    Column("Inköpspris nu", "money", width=12),
+    Column("Värde (inköp)", "money", width=14, total=True),
+    Column("Arbetsorder", width=12),
+    Column("Referens", width=18),
+    Column("Användare", width=26),
+]
+
+
+def _day_start(day: date) -> datetime:
+    return datetime.combine(day, time.min, tzinfo=ZoneInfo(settings.WORKSHOP_TIMEZONE))
+
+
+def movements_table(db: Session, tenant_id: uuid.UUID, date_from: date, date_to: date) -> Table:
+    """Every change of stock from `date_from` to `date_to` (both included,
+    the workshop's days), oldest first: the ledger as it is, so the file
+    can be compared with any other system's."""
+    if date_to < date_from:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, PERIOD_REVERSED)
+    if (date_to - date_from).days >= MAX_PERIOD_DAYS:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, PERIOD_TOO_LONG)
+    rows = db.execute(
+        select(StockMovementDB, PartDB, StockLocationDB.code, StockLotDB.number, StockReceiptDB.reference,
+               WorkOrderDB.order_number, UserDB.email)
+        .join(PartDB, (PartDB.id == StockMovementDB.part_id) & (PartDB.tenant_id == StockMovementDB.tenant_id))
+        .join(StockLocationDB, (StockLocationDB.id == StockMovementDB.location_id)
+              & (StockLocationDB.tenant_id == StockMovementDB.tenant_id))
+        .outerjoin(StockLotDB, (StockLotDB.id == StockMovementDB.lot_id) & (StockLotDB.tenant_id == StockMovementDB.tenant_id))
+        .outerjoin(StockReceiptDB, (StockReceiptDB.id == StockMovementDB.receipt_id)
+                   & (StockReceiptDB.tenant_id == StockMovementDB.tenant_id))
+        .outerjoin(PartWithdrawalDB, (PartWithdrawalDB.id == StockMovementDB.withdrawal_id)
+                   & (PartWithdrawalDB.tenant_id == StockMovementDB.tenant_id))
+        .outerjoin(WorkOrderDB, (WorkOrderDB.id == PartWithdrawalDB.work_order_id)
+                   & (WorkOrderDB.tenant_id == StockMovementDB.tenant_id))
+        .outerjoin(UserDB, UserDB.id == StockMovementDB.user_id)
+        .where(
+            StockMovementDB.tenant_id == tenant_id,
+            StockMovementDB.created_at >= _day_start(date_from),
+            StockMovementDB.created_at < _day_start(date_to + timedelta(days=1)),
+        )
+        .order_by(StockMovementDB.sequence)
+    ).all()
+    return Table("Lagerhändelser", MOVEMENT_COLUMNS, [
+        [movement.created_at, MOVEMENT_TEXT.get(movement.kind, movement.kind), part.article_number, part.name,
+         part.unit, code, lot, movement.quantity, movement.balance_after, part.purchase_price,
+         _value(movement.quantity, part.purchase_price), order_number, reference, email]
+        for movement, part, code, lot, reference, order_number, email in rows
+    ])
+
+
+def movements_file(db: Session, tenant_id: uuid.UUID, date_from: date, date_to: date,
+                   file_format: str) -> tuple[bytes, str, str]:
+    table = movements_table(db, tenant_id, date_from, date_to)
+    name = f"lagerhandelser-{date_from.isoformat()}-{date_to.isoformat()}"
+    if file_format == "csv":
+        return to_csv(table), CSV_MEDIA_TYPE, f"{name}.csv"
+    info = [("Företag", tenant_name(db, tenant_id)), ("Från och med", date_from), ("Till och med", date_to),
+            ("Rader", len(table.rows))]
+    return to_xlsx([table], info), XLSX_MEDIA_TYPE, f"{name}.xlsx"
+
+
+# -------------------------
+# Slow movers: stock nobody has taken for a long time
+# -------------------------
+
+SLOW_COLUMNS = [
+    Column("Artikelnummer", width=16),
+    Column("Benämning", width=32),
+    Column("Enhet", width=7),
+    Column("Saldo", "quantity", width=10),
+    Column("Senaste uttag", "date", width=14),
+    Column("Senaste inleverans", "date", width=14),
+    Column("Inköpspris", "money", width=12),
+    Column("Lagervärde inköp", "money", width=16, total=True),
+]
+
+
+def slow_movers_table(db: Session, tenant_id: uuid.UUID, months: int) -> Table:
+    """Parts in stock that nobody has taken out for `months` months (or
+    ever), largest stock value first: candidates to return, sell off or
+    stop keeping."""
+    since = now() - timedelta(days=round(months * 30.44))
+    stock = (
+        select(StockBalanceDB.part_id, func.sum(StockBalanceDB.quantity).label("quantity"))
+        .where(StockBalanceDB.tenant_id == tenant_id)
+        .group_by(StockBalanceDB.part_id)
+        .subquery()
+    )
+    last = (
+        select(
+            StockMovementDB.part_id,
+            func.max(StockMovementDB.created_at).filter(StockMovementDB.kind == "withdrawal").label("taken"),
+            func.max(StockMovementDB.created_at).filter(StockMovementDB.kind == "receipt").label("received"),
+        )
+        .where(StockMovementDB.tenant_id == tenant_id)
+        .group_by(StockMovementDB.part_id)
+        .subquery()
+    )
+    rows = db.execute(
+        select(PartDB, stock.c.quantity, last.c.taken, last.c.received)
+        .join(stock, stock.c.part_id == PartDB.id)
+        .outerjoin(last, last.c.part_id == PartDB.id)
+        .where(PartDB.tenant_id == tenant_id, stock.c.quantity > 0,
+               or_(last.c.taken.is_(None), last.c.taken < since))
+    ).all()
+    def day(value: datetime | None) -> date | None:
+        return tables.local(value).date() if value else None
+
+    result = [
+        [part.article_number, part.name, part.unit, quantity, day(taken), day(received), part.purchase_price,
+         _value(quantity, part.purchase_price)]
+        for part, quantity, taken, received in rows
+    ]
+    result.sort(key=lambda row: (-(row[7] or Decimal("0")), row[0].upper()))
+    return Table("Utan uttag", SLOW_COLUMNS, result)
+
+
+def slow_movers_file(db: Session, tenant_id: uuid.UUID, months: int, file_format: str) -> tuple[bytes, str, str]:
+    table = slow_movers_table(db, tenant_id, months)
+    name = f"utan-uttag-{months}-man-{tables.local(now()).strftime('%Y-%m-%d')}"
+    if file_format == "csv":
+        return to_csv(table), CSV_MEDIA_TYPE, f"{name}.csv"
+    info = [("Företag", tenant_name(db, tenant_id)), ("Inget uttag på", f"{months} månader"),
+            ("Artiklar", len(table.rows))]
+    return to_xlsx([table], info), XLSX_MEDIA_TYPE, f"{name}.xlsx"
 
 
 # -------------------------

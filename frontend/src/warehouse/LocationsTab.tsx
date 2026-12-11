@@ -22,6 +22,7 @@ import {
 import { formatQuantity } from "../shared/quantities";
 import { formatDateTime, personName } from "../shared/utils";
 import StockHistory, { type LoadMovements } from "./StockHistory";
+import LabelsButton from "./LabelsButton";
 
 export type LocationActions = {
   create: (data: StockLocationCreate) => Promise<void>;
@@ -282,6 +283,12 @@ function LocationsTab({ locations, parts, partsById, technicians, currentUser, c
       <div className="list-section">
         <div className="workshop-list-heading">
           <h2>Platser</h2>
+          <LabelsButton
+            kind="locations"
+            ids={locations.filter((location) => isActive(location) && location.kind !== "warehouse").map((location) => location.id)}
+          >
+            Hylletiketter
+          </LabelsButton>
           {archivedCount > 0 && (
             <label className="checkbox-label">
               <input

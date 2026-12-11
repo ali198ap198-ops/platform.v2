@@ -16,6 +16,7 @@ import LocationSelect from "./LocationSelect";
 import StockHistory, { type LoadMovements } from "./StockHistory";
 import { KIND_LABELS, defaultLocation, locationLabel } from "../shared/locations";
 import PartLotsSection, { type LotActions } from "./PartLotsSection";
+import LabelsButton from "./LabelsButton";
 import { TRACKING_LABELS, trackingOf } from "../shared/lots";
 
 // The camera reader is large: loaded the first time someone scans here.
@@ -458,6 +459,11 @@ function PartCardPanel({
       )}
 
       <h3>Streckkoder</h3>
+      <div className="download-row">
+        <LabelsButton kind="parts" ids={[part.id]}>
+          Skriv ut etikett
+        </LabelsButton>
+      </div>
       {part.barcodes.length === 0 ? (
         <p className="part-picker-hint">
           Inga streckkoder. Artikeln hittas på artikelnummer{part.aliases?.length ? " och alias" : ""}.

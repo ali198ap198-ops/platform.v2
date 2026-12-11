@@ -5,6 +5,7 @@ import { useSearchParams } from "react-router";
 import type { Part, PartCreate, StockLocation, StockLot, WorkshopUser } from "../shared/types";
 import { workshopErrorMessage } from "../shared/messages";
 import { buildPartSearchIndex, searchParts } from "./partSearch";
+import LabelsButton from "./LabelsButton";
 import { formatDateTime } from "../shared/utils";
 import PartNumbersPanel, { type PartNumberActions } from "./PartNumbersPanel";
 import PartCardPanel, { type PartCardActions } from "./PartCardPanel";
@@ -316,6 +317,13 @@ function PartsTab({
           )}
         </div>
 
+        {matches.length > 0 && (
+          <div className="download-row">
+            <LabelsButton kind="parts" ids={matches.map((match) => match.part.id)}>
+              Etiketter för de {matches.length} som visas
+            </LabelsButton>
+          </div>
+        )}
         <LotSearchResults query={query} onTrace={setTracing} />
         {tracing && (
           <LotTracePanel
