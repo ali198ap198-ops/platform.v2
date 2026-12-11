@@ -110,7 +110,7 @@ function FeedbackDialog({ role, onClose }: Props) {
         onClick={(event) => event.stopPropagation()}
       >
         <div className="help-head">
-          <h2 id="feedback-title">Skicka feedback</h2>
+          <h2 id="feedback-title">Rapportera ett problem</h2>
           <button type="button" className="icon-button" aria-label="Stäng" onClick={onClose}>
             <X size={22} aria-hidden="true" />
           </button>

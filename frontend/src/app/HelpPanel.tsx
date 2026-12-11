@@ -59,7 +59,7 @@ function HelpPanel({ role, onClose, onFeedback }: Props) {
         <p className="help-feedback">
           Något som inte funkar, eller en idé?{" "}
           <button type="button" className="link-button" onClick={onFeedback}>
-            Skicka feedback
+            Rapportera ett problem
           </button>
         </p>
       </div>

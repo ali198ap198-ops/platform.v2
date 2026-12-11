@@ -137,7 +137,7 @@ function FeedbackPage({ role }: { role: UserRole }) {
       <div className="page-heading">
         <div>
           <h1>Feedback</h1>
-          <p>Fel, förslag och frågor som användarna skickat med knappen Skicka feedback.</p>
+          <p>Fel, förslag och frågor som användarna skickat med knappen Rapportera ett problem.</p>
         </div>
       </div>
 
