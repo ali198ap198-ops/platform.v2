@@ -1499,3 +1499,26 @@
 .delivery-note .panel-primary-button {
   margin-top: 12px;
 }
+
+/* Räkna: skanna hylla eller artikel */
+.count-scan {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-end;
+  margin: 12px 0;
+}
+.count-scan label {
+  display: grid;
+  gap: 4px;
+  flex: 1 1 14rem;
+}
+.count-scan .button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.count-line.scanned {
+  outline: 2px solid var(--color-accent-border, #2f6299);
+  outline-offset: -2px;
+}

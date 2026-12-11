@@ -324,3 +324,74 @@ export function locationsInScope<T extends { id: string; parent_id: string | nul
   }
   return locations.filter((location) => inScope.has(location.id));
 }
+
+/** `amount` more of the line (a scanned package can hold several), with
+ * the same limits as stepDraft. */
+export function addToDraft(drafts: CountDrafts, line: CountedLine, amount: number): CountDrafts {
+  const current = parseCount(drafts[line.id] ?? "", line) ?? 0;
+  const next = roundQuantity(current + amount);
+  const total = roundQuantity((line.counted ?? 0) + next);
+  if (total < 0 || (line.tracking === "serial" && total > 1)) return drafts;
+  return { ...drafts, [line.id]: draftText(next) };
+}
+
+type ScanPart = {
+  id: string;
+  article_number: string;
+  aliases?: string[];
+  barcodes: { code: string; factor: number }[];
+};
+type ScanLine = Pick<StockCountLine, "id" | "part_id" | "location_id" | "tracking">;
+
+export type ScanResult =
+  // A shelf (or van) label: count there.
+  | { kind: "place"; locationId: string }
+  // A part with one line here: add the package's units to it.
+  | { kind: "line"; lineId: string; amount: number }
+  // A part with several batches here: the counter picks the line.
+  | { kind: "lots"; partId: string }
+  // A part the count expects elsewhere, or nowhere.
+  | { kind: "elsewhere"; partId: string; locationIds: string[] }
+  | { kind: "not-here"; partId: string }
+  | { kind: "unknown" };
+
+const scanKey = (value: string) => value.trim().toUpperCase().replace(/\s+/g, "");
+
+/**
+ * What a scanned or typed code is while counting at `placeId`: a location
+ * label (its code) or a part (barcode, article number or alias). Location
+ * codes win, since shelves are labelled with them.
+ */
+export function resolveScan(
+  code: string,
+  placeId: string,
+  places: { id: string; code: string }[],
+  lines: ScanLine[],
+  parts: ScanPart[],
+): ScanResult {
+  const key = scanKey(code);
+  if (!key) return { kind: "unknown" };
+  const place = places.find((item) => scanKey(item.code) === key);
+  if (place) return { kind: "place", locationId: place.id };
+
+  let amount = 1;
+  let part = parts.find((item) =>
+    item.barcodes.some((barcode) => {
+      if (scanKey(barcode.code) !== key) return false;
+      amount = barcode.factor;
+      return true;
+    }),
+  );
+  part ??= parts.find(
+    (item) => scanKey(item.article_number) === key || (item.aliases ?? []).some((alias) => scanKey(alias) === key),
+  );
+  if (!part) return { kind: "unknown" };
+
+  const here = lines.filter((line) => line.part_id === part.id && line.location_id === placeId);
+  if (here.length === 1 && here[0]) {
+    return here[0].tracking === "none" ? { kind: "line", lineId: here[0].id, amount } : { kind: "lots", partId: part.id };
+  }
+  if (here.length > 1) return { kind: "lots", partId: part.id };
+  const elsewhere = [...new Set(lines.filter((line) => line.part_id === part.id).map((line) => line.location_id))];
+  return elsewhere.length ? { kind: "elsewhere", partId: part.id, locationIds: elsewhere } : { kind: "not-here", partId: part.id };
+}
