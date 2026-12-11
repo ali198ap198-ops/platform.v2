@@ -128,7 +128,7 @@ function Layout({ user, onLogout }: Props) {
             }}
           >
             <MessageSquarePlus size={20} aria-hidden="true" />
-            <span>Skicka feedback</span>
+            <span>Rapportera ett problem</span>
           </button>
           {confirmLogout && (
             <div className="logout-warning" role="alert">

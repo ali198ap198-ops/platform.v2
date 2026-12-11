@@ -123,7 +123,7 @@ function FeedbackItem({ item, showCompany, onChanged }: { item: Feedback; showCo
   );
 }
 
-// Administrators: what users have sent with "Skicka feedback". The
+// Administrators: what users have sent with "Rapportera ett problem". The
 // company's administrator sees their own company; the platform
 // administrator every company.
 function FeedbackPage({ role }: { role: UserRole }) {
@@ -136,8 +136,8 @@ function FeedbackPage({ role }: { role: UserRole }) {
     <div className="page">
       <div className="page-heading">
         <div>
-          <h1>Feedback</h1>
-          <p>Fel, förslag och frågor som användarna skickat med knappen Skicka feedback.</p>
+          <h1>Rapporterade problem</h1>
+          <p>Fel, förslag och frågor som användarna skickat med Rapportera ett problem.</p>
         </div>
       </div>
 
