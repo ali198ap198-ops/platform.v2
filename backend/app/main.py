@@ -11,6 +11,7 @@ from app.core.idempotency import IdempotencyMiddleware, Replay, idempotency_guar
 from app.core.logging import configure_logging
 from app.core.system_router import router as system_router
 from app.feedback.router import router as feedback_router
+from app.public.router import router as public_router
 from app.security.auth_router import router as auth_router
 from app.security.users_router import router as users_router
 from app.services.assistant.router import router as assistant_router
@@ -61,6 +62,7 @@ def create_app() -> FastAPI:
         knowledge_router,
         assistant_router,
         feedback_router,
+        public_router,
     ):
         app.include_router(router)
 

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useApiClient, useApiQuery } from "../api/query";
 import { roleLabel, type UserRole } from "../shared/roles";
 import { formatDateTime, personName } from "../shared/utils";
+import ContactRequests from "./ContactRequests";
 import {
   KIND_SHORT,
   STATUS_LABELS,
@@ -153,6 +154,8 @@ function FeedbackPage({ role }: { role: UserRole }) {
       {!query.loading && query.error == null && items.length === 0 && (
         <p className="muted">{filter === "new" ? "Inget nytt. Allt är åtgärdat." : "Ingen feedback ännu."}</p>
       )}
+
+      {platform && <ContactRequests />}
 
       <ul className="feedback-list">
         {items.map((item) => (

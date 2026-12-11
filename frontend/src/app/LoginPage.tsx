@@ -3,6 +3,13 @@ import { Wrench } from "lucide-react";
 import { CONNECTION_ERROR_MESSAGE, loginErrorMessage } from "../api/errors";
 import type { Session } from "../api/session";
 
+// Where someone without an account starts: the website's "Kom igång"
+// (demo, register the company, contact). The demo build points it at
+// the site it is published with.
+const SIGNUP_URL =
+  (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env?.VITE_SIGNUP_URL ||
+  "https://havra.se/kom-igang/";
+
 type Props = {
   session: Pick<Session, "login">;
   onSignedIn: (token: string) => void;
@@ -13,6 +20,7 @@ function LoginPage({ session, onSignedIn }: Props) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -62,13 +70,17 @@ function LoginPage({ session, onSignedIn }: Props) {
         <label htmlFor="password">Lösenord</label>
         <input
           id="password"
-          type="password"
+          type={showPassword ? "text" : "password"}
           autoComplete="current-password"
           value={password}
           onChange={(event) => setPassword(event.target.value)}
           placeholder="Ditt lösenord"
           required
         />
+        <label className="login-show">
+          <input type="checkbox" checked={showPassword} onChange={(event) => setShowPassword(event.target.checked)} />
+          Visa lösenordet
+        </label>
 
         {error && (
           <div className="login-error" role="alert">
@@ -79,6 +91,17 @@ function LoginPage({ session, onSignedIn }: Props) {
         <button type="submit" className="button primary" disabled={busy}>
           {busy ? "Loggar in..." : "Logga in"}
         </button>
+
+        <details className="login-help">
+          <summary>Glömt lösenordet?</summary>
+          <p>
+            Be den som är administratör hos er att sätta ett nytt lösenord under Användare. Är du själv administratör:
+            mejla <a href="mailto:kontakta@havra.se">kontakta@havra.se</a> från din registrerade adress så hjälper vi dig.
+          </p>
+        </details>
+        <p className="login-signup">
+          Har ni inget konto? <a href={SIGNUP_URL}>Kom igång</a>
+        </p>
       </form>
     </div>
   );

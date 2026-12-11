@@ -1497,3 +1497,72 @@ class PurchaseOrderResponse(BaseModel):
     closed_at: datetime | None
     closed_by: uuid.UUID | None
     lines: list[PurchaseOrderLineResponse]
+
+
+# -------------------------
+# Van levels, planned parts, pick list
+# -------------------------
+
+class LocationLevelUpdate(BaseModel):
+    """Both null removes the level."""
+
+    min_level: QuantityOrZero | None = None
+    max_level: QuantityOrZero | None = None
+
+
+class LocationLevelResponse(BaseModel):
+    part_id: uuid.UUID
+    article_number: str
+    name: str
+    unit: str
+    min_level: QuantityOut
+    max_level: QuantityOut
+    stock: QuantityOut
+    # Up to the maximum when below the minimum, else 0.
+    refill: QuantityOut
+    # Where a refill comes from (null: the location is the part's own).
+    source_location_id: uuid.UUID | None
+    source_stock: QuantityOut
+
+
+class PlannedPartIn(BaseModel):
+    part_id: uuid.UUID
+    quantity: Quantity
+
+
+class PlannedPartsUpdate(BaseModel):
+    lines: list[PlannedPartIn] = Field(max_length=100)
+
+
+class PlannedPartResponse(BaseModel):
+    part_id: uuid.UUID
+    article_number: str
+    name: str
+    unit: str
+    quantity: QuantityOut
+    # Withdrawn minus returned on the job so far.
+    on_job: QuantityOut
+
+
+class PickLine(BaseModel):
+    part_id: uuid.UUID
+    article_number: str
+    name: str
+    unit: str
+    planned: QuantityOut
+    on_job: QuantityOut
+    to_pick: QuantityOut
+    # Null when the technician has no van.
+    van_stock: QuantityOut | None
+    source_location_id: uuid.UUID
+    source_stock: QuantityOut
+
+
+class PickListJob(BaseModel):
+    work_order_id: uuid.UUID
+    order_number: str
+    description: str | None
+    customer_name: str | None
+    assigned_to: uuid.UUID | None
+    van_location_id: uuid.UUID | None
+    lines: list[PickLine]

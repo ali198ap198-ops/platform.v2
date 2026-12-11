@@ -19,7 +19,9 @@ x-backend-environment: &backend-environment
   JWT_SECRET_KEY: ${JWT_SECRET_KEY:?set JWT_SECRET_KEY in .env}
   COOKIE_SECURE: "true"
   API_ROOT_PATH: /api
-  CORS_ORIGINS: https://${SITE_DOMAIN:?set SITE_DOMAIN in .env}
+  # The app's own origin, plus WEBSITE_ORIGINS (the public website, whose
+  # forms post to /api/public/requests).
+  CORS_ORIGINS: https://${SITE_DOMAIN:?set SITE_DOMAIN in .env},${WEBSITE_ORIGINS:-}
   TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-1}
   API_DOCS: "false"
   LOG_FORMAT: json
