@@ -5,6 +5,10 @@ import { resetDemo } from "./install.ts";
 import { DEMO_USERS } from "./seed.ts";
 import "./demo.css";
 
+// VITE_DEMO_LOGINS=0 (the copy on the public website): the accounts and
+// their password are not shown to visitors.
+const SHOW_LOGINS = import.meta.env.VITE_DEMO_LOGINS !== "0";
+
 // Shown above the app in the demo build: what this is, how to sign in, and
 // a way back to the original demo data.
 function DemoBanner() {
@@ -19,24 +23,28 @@ function DemoBanner() {
 
   return (
     <div className="demo-banner" role="region" aria-label="Demo">
-      <details className="demo-banner-logins">
-        <summary>
-          <strong>Demo</strong> · Inloggningar
-        </summary>
-        <div className="demo-banner-popover">
-          <p>Påhittad data. Lösenord för alla:</p>
-          <p>
-            <code>{DEMO_PASSWORD}</code>
-          </p>
-          <ul>
-            {DEMO_USERS.map(([email, role]) => (
-              <li key={email}>
-                <code>{email}</code> {roleLabel(role).toLowerCase()}
-              </li>
-            ))}
-          </ul>
-        </div>
-      </details>
+      {SHOW_LOGINS ? (
+        <details className="demo-banner-logins">
+          <summary>
+            <strong>Demo</strong> · Inloggningar
+          </summary>
+          <div className="demo-banner-popover">
+            <p>Påhittad data. Lösenord för alla:</p>
+            <p>
+              <code>{DEMO_PASSWORD}</code>
+            </p>
+            <ul>
+              {DEMO_USERS.map(([email, role]) => (
+                <li key={email}>
+                  <code>{email}</code> {roleLabel(role).toLowerCase()}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </details>
+      ) : (
+        <strong>Demo</strong>
+      )}
       {confirming ? (
         <span className="demo-banner-actions">
           Börja om?

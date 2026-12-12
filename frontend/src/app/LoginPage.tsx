@@ -11,8 +11,10 @@ const SIGNUP_URL =
   "https://havra.se/kom-igang/";
 
 // Demo build: one tap signs in as a role, so a visitor need not know the
-// demo accounts (the banner above still lists them).
-const DEMO = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env?.VITE_DEMO === "1";
+// demo accounts (the banner above still lists them). A demo built with
+// VITE_DEMO_LOGINS=0 (the copy on the public website) shows neither: only
+// someone who has been given an account can sign in.
+const DEMO = import.meta.env.VITE_DEMO === "1" && import.meta.env.VITE_DEMO_LOGINS !== "0";
 const DEMO_ROLES: [string, string, string][] = [
   ["Tekniker", "patrik@demo.se", "Jobb, tid och delar i mobilen"],
   ["Kontor", "kontor@demo.se", "Arbetsordrar och fakturaunderlag"],
@@ -75,7 +77,13 @@ function LoginPage({ session, onSignedIn }: Props) {
             <p>Prova demon direkt som</p>
             <div className="login-demo-roles">
               {DEMO_ROLES.map(([label, account, hint]) => (
-                <button key={account} type="button" className="button" disabled={busy} onClick={() => void signIn(account, "Demo1234!")}>
+                <button
+                  key={account}
+                  type="button"
+                  className="button"
+                  disabled={busy}
+                  onClick={() => void signIn(account, "Demo1234!")}
+                >
                   <strong>{label}</strong>
                   <small>{hint}</small>
                 </button>
@@ -125,7 +133,8 @@ function LoginPage({ session, onSignedIn }: Props) {
           <summary>Glömt lösenordet?</summary>
           <p>
             Be den som är administratör hos er att sätta ett nytt lösenord under Användare. Är du själv administratör:
-            mejla <a href="mailto:kontakta@havra.se">kontakta@havra.se</a> från din registrerade adress så hjälper vi dig.
+            mejla <a href="mailto:kontakta@havra.se">kontakta@havra.se</a> från din registrerade adress så hjälper vi
+            dig.
           </p>
         </details>
         <p className="login-signup">
