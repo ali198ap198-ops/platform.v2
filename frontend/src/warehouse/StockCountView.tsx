@@ -356,6 +356,7 @@ function StockCountView({
             writeHideExpected(hide);
           }}
           busy={busy}
+          userId={currentUser.id}
         />
       )}
 

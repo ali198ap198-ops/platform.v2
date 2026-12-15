@@ -26,8 +26,10 @@ import { bestBeforeText, todayIso, trackingOf } from "../shared/lots";
 import type { Gs1 } from "../shared/gs1";
 import { EMPTY_WEDGE, feedKey, isTypingTarget } from "../shared/scannerInput";
 import { scanFeedback } from "../shared/scanFeedback";
+import { personName } from "../shared/utils";
 import {
   COUNT_FILTER_LABELS,
+  COUNT_SORT_LABELS,
   countLocations,
   countedProgress,
   deviationNote,
@@ -40,16 +42,20 @@ import {
   groupByPlace,
   lineEntry,
   locationsInScope,
+  otherCounters,
+  readQuickScan,
+  sortLines,
+  writeQuickScan,
   pendingEntries,
   pendingFromDrafts,
   stepDraft,
   totalWithPending,
   addToDraft,
   resolveScan,
-  walkOrder,
   withDraftMode,
   type CountDrafts,
   type CountFilter,
+  type CountSort,
   type DraftMode,
 } from "./stockCounts";
 
@@ -69,7 +75,11 @@ type Props = {
   hideExpected: boolean;
   onHideExpectedChange: (hide: boolean) => void;
   busy: boolean;
+  /** The counter: to see when someone else counted the same line. */
+  userId: string;
 };
+
+const localStore = () => (typeof window !== "undefined" ? window.localStorage : undefined);
 
 const LOT_WORD = { serial: "Serienr", batch: "Batch", none: "" } as const;
 const FILTERS = Object.keys(COUNT_FILTER_LABELS) as CountFilter[];
@@ -106,6 +116,7 @@ function StockCountCounting({
   hideExpected,
   onHideExpectedChange,
   busy,
+  userId,
 }: Props) {
   const places = useMemo(() => countLocations(count.lines), [count.lines]);
   const scope = useMemo(
@@ -136,7 +147,16 @@ function StockCountCounting({
   const [keep, setKeep] = useState<ReadonlySet<string>>(new Set());
   // Lines saved here, whose deviation is shown until answered.
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
-  const shown = useMemo(() => walkOrder(filterLines(count.lines, filter, keep)), [count.lines, filter, keep]);
+  // The order of the list; deviations are unknown while counting blind.
+  const [sortChoice, setSortChoice] = useState<CountSort>("shelf");
+  const sort: CountSort = blind && sortChoice === "deviation" ? "shelf" : sortChoice;
+  const shown = useMemo(() => sortLines(filterLines(count.lines, filter, keep), sort), [count.lines, filter, keep, sort]);
+  // "Snabbläge": each scan of an article is one more, saved at once.
+  const [quick, setQuick] = useState(() => readQuickScan(localStore()));
+  // Quick scans not yet saved, per line, and those being saved.
+  const quickQueue = useRef(new Map<string, number>());
+  const quickSending = useRef(new Map<string, number>());
+  const quickBusy = useRef(false);
   const groups = groupByPlace(shown);
   const counts = filterCounts(count);
   const progress = countedProgress(count);
@@ -213,6 +233,16 @@ function StockCountCounting({
       case "line": {
         const line = count.lines.find((item) => item.id === result.lineId);
         if (!line) break;
+        // Someone else has counted this line: adding to it would count the
+        // same boxes twice unless these are other ones.
+        const others = line.counted !== null ? otherCounters(line, userId, personName) : [];
+        const twice = others.length
+          ? ` Obs: ${others.join(" och ")} har redan räknat raden (${formatQuantity(line.counted ?? 0, line.unit)}). Är det samma hylla, välj Skriv över.`
+          : "";
+        if (quick && !twice && drafts[line.id] === undefined) {
+          quickAdd(line, result.amount);
+          return;
+        }
         const next = addToDraft(base, line, result.amount);
         if (next === base) {
           scanFeedback(false);
@@ -220,10 +250,10 @@ function StockCountCounting({
           activate(line, base);
           return;
         }
-        scanFeedback(true);
+        scanFeedback(!twice);
         setScanMessage({
-          text: `${line.article_number} ${line.part_name}: skriv antalet och tryck Enter.`,
-          ok: true,
+          text: `${line.article_number} ${line.part_name}: skriv antalet och tryck Enter.${twice}`,
+          ok: !twice,
         });
         activate(line, base, result.amount);
         return;
@@ -304,6 +334,58 @@ function StockCountCounting({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+
+  function quickAdd(line: StockCountLine, amount: number) {
+    const queue = quickQueue.current;
+    queue.set(line.id, (queue.get(line.id) ?? 0) + amount);
+    const total = (line.counted ?? 0) + (quickSending.current.get(line.id) ?? 0) + (queue.get(line.id) ?? 0);
+    scanFeedback(true);
+    setChosen(line.location_id);
+    setActiveLine(line.id);
+    remember(line.id);
+    setScanMessage({
+      text: `+${formatNumber(amount)} ${line.article_number} ${line.part_name}: totalt ${formatQuantity(total, line.unit)}.`,
+      ok: true,
+      action: { label: "Ångra senaste", run: () => quickUndo(line, amount) },
+    });
+    void quickFlush();
+    focusScan();
+  }
+
+  // A scan too many: one less, saved as its own entry.
+  function quickUndo(line: StockCountLine, amount: number) {
+    const queue = quickQueue.current;
+    queue.set(line.id, (queue.get(line.id) ?? 0) - amount);
+    setScanMessage({ text: `Ångrat: ${line.article_number} ${formatNumber(-amount)}.`, ok: true });
+    void quickFlush();
+    focusScan();
+  }
+
+  // One request at a time; scans made meanwhile go in the next one.
+  async function quickFlush() {
+    if (quickBusy.current) return;
+    quickBusy.current = true;
+    try {
+      while (quickQueue.current.size) {
+        const batch = [...quickQueue.current].filter(([, quantity]) => quantity !== 0);
+        quickQueue.current.clear();
+        if (!batch.length) continue;
+        quickSending.current = new Map(batch);
+        try {
+          await onSave(batch.map(([line_id, quantity]) => ({ line_id, quantity })));
+        } catch (err) {
+          scanFeedback(false);
+          setError(workshopErrorMessage(err, "Kunde inte spara skanningen. Räkna raden igen."));
+          quickQueue.current.clear();
+          break;
+        } finally {
+          quickSending.current = new Map();
+        }
+      }
+    } finally {
+      quickBusy.current = false;
+    }
+  }
 
   async function saveLine(line: StockCountLine) {
     const problem = draftProblem(drafts, line);
@@ -524,6 +606,30 @@ function StockCountCounting({
           />
           Dölj förväntat saldo (blindräkning)
         </label>
+        <label>
+          Ordning
+          <select className="panel-select" value={sort} onChange={(event) => setSortChoice(event.target.value as CountSort)}>
+            {(Object.keys(COUNT_SORT_LABELS) as CountSort[])
+              .filter((item) => !(blind && item === "deviation"))
+              .map((item) => (
+                <option key={item} value={item}>
+                  {COUNT_SORT_LABELS[item]}
+                </option>
+              ))}
+          </select>
+        </label>
+        <label className="workshop-checkbox count-quick">
+          <input
+            type="checkbox"
+            checked={quick}
+            onChange={(event) => {
+              setQuick(event.target.checked);
+              writeQuickScan(localStore(), event.target.checked);
+              focusScan();
+            }}
+          />
+          Snabbläge: varje skanning är +1 och sparas direkt
+        </label>
       </div>
       {!count.shows_expected && (
         <p className="part-picker-hint">Inventeringen är blind: saldot visas för granskaren när den har skickats.</p>
@@ -540,10 +646,16 @@ function StockCountCounting({
               : 'Inget att räkna enligt systemet. Finns det något, lägg till det under "Hittat på platsen".'}
         </p>
       ) : (
-        groups.map((group) => {
+        groups.map((group, index) => {
           const place = places.find((item) => item.location_id === group.location_id);
+          // Sorted by name or deviation, a shelf can come back further down.
+          const first = groups.findIndex((item) => item.location_id === group.location_id) === index;
           return (
-            <section key={group.location_id} className="count-place" id={`count-place-${group.location_id}`}>
+            <section
+              key={`${group.location_id}-${index}`}
+              className="count-place"
+              id={first ? `count-place-${group.location_id}` : undefined}
+            >
               <h3 className={group.location_id === placeId ? "current" : ""}>
                 {group.location_code}
                 {place && (
