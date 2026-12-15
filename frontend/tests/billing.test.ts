@@ -166,6 +166,20 @@ describe("basisText with the order's facts", () => {
     ]);
   });
 
+  it("puts the customer's reference right under the customer", () => {
+    const basis: InvoiceBasis = {
+      frozen: false, created_at: null, created_by: null, billed_to: null, lines: [],
+      hourly_rate: "895.00", rate_source: "company", parts_discount_percent: "0.00", vat_percent: "25.00",
+      net_amount: "0", vat_amount: "0", total_amount: "0", unpriced: 0,
+    };
+    const facts = {
+      customer_number: null, customer_reference: " Eva Ek, best 4471 ", order_text: null, work_from: null, work_to: null,
+      technicians: [], machine_number: null, registration_number: null,
+    };
+    const text = plain(basisText({ orderNumber: "1007", customer: { name: "Ekholms Åkeri", org_number: null, terms: null }, machine: "–", workText: null, basis, facts }));
+    assert.deepEqual(text.split("\n").slice(0, 3), ["Arbetsorder 1007", "Kund: Ekholms Åkeri", "Er referens: Eva Ek, best 4471"]);
+  });
+
   it("says what is known of when and by whom", () => {
     assert.equal(workDoneText({ work_from: "2026-12-14", work_to: "2026-12-14", technicians: ["Patrik"] }), "2026-12-14 av Patrik");
     assert.equal(workDoneText({ work_from: null, work_to: null, technicians: ["A", "B", "C"] }), "av A, B och C");

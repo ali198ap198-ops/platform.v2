@@ -565,3 +565,21 @@ def test_the_person_name_of_an_address():
     assert person_name("patrik@demo.se") == "Patrik"
     assert person_name("anna.berg@verkstad.se") == "Anna Berg"
     assert person_name("tekniker2@verkstad.se") == "tekniker2@verkstad.se"
+
+
+def test_the_customers_reference_goes_with_the_exported_invoice_basis(shop):
+    _, users, as_ = shop
+    customer, machine = make_machine(as_)
+    disc = make_part(as_, stock=5, price="1450.00", number="10-4410")
+    order = finished_job(as_, users, part=disc, quantity=1, machine_id=machine["id"])
+    ok(as_("office").patch(f"/workshop/work-orders/{order['id']}", json={"customer_reference": "  Inköp 4471 / Eva  "}))
+    ok(as_("office").post(f"/workshop/work-orders/{order['id']}/invoiced"))
+    ok(as_("office").patch(f"/workshop/customers/{customer['id']}", json={"customer_number": "K100"}))
+    ok(save(as_, start="2000-01-01"))
+
+    run = ok(as_("office").post("/workshop/integration/export/invoices"), 201)
+    lines = read_csv(as_("office").get(f"/workshop/integration/runs/{run['id']}/file").content)
+    assert {line["ErReferens"] for line in lines} == {"Inköp 4471 / Eva"}
+    # Invoiced: the reference is locked with the rest of the order.
+    locked = as_("office").patch(f"/workshop/work-orders/{order['id']}", json={"customer_reference": "Annan"})
+    assert locked.status_code == 409

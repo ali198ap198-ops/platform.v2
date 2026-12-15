@@ -199,6 +199,8 @@ class WorkOrderDB(Base):
     )
 
     planned_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # The customer's "Er referens": a name, requisition or PO number.
+    customer_reference: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
     # Hours to invoice, set when the job is completed (rounded up to a
     # started quarter) and adjustable by the office before invoicing.
