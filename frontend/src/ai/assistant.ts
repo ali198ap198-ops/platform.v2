@@ -19,7 +19,7 @@ export type BriefingItem = {
   source: Source | null;
 };
 
-export type LivePoint = Omit<BriefingItem, "source">;
+export type LivePoint = BriefingItem;
 
 export type LiveMachine = {
   id: string;
@@ -30,6 +30,12 @@ export type LiveMachine = {
   hours_12m: number;
   pickup: { hours: number; basis: "maskin" | "modell" | "schablon"; text: string };
   in_stock: { article_number: string; name: string; quantity: number; unit: string }[];
+  // The same fault description several times in 12 months.
+  recurring?: { text: string; times: number }[];
+  // Days to get a replacement: 0 when in stock, a registered lead time, or
+  // missing_data (never a guess). Null for machines that are OK.
+  procurement?: { days: number | null; missing_data: boolean; text: string } | null;
+  source?: Source;
   // Only for roles that see prices (never a technician).
   cost_12m?: number;
 };
@@ -40,7 +46,15 @@ export type LiveState = {
   today: LivePoint[];
   stock: {
     erp: { available: boolean; note: string };
-    counts: { negative: number; below_min: number; count_diffs: number; order_shortages: number; erp_diffs: number };
+    counts: {
+      negative: number;
+      below_min: number;
+      count_diffs: number;
+      order_shortages: number;
+      erp_diffs: number;
+      high_usage?: number;
+      shrinkage?: number;
+    };
     total: number;
     items: { kind: string; text: string; source: Source }[];
   };
@@ -50,13 +64,27 @@ export type LiveState = {
 
 export type Briefing = { generated_at: string; items: BriefingItem[]; live?: LiveState };
 
-/** The four quick questions on the assistant page, the same for every role. */
+/** The four live questions on the assistant page for an office or
+ * manager role. */
 export const LIVE_QUESTIONS = [
   "Vad ska jag ta tag i först idag?",
   "Vilka lageravvikelser har vi mot företagets saldo just nu?",
   "Vilka maskiner bör bytas ut snart?",
   "Hur lång tid tar det att hämta in och åtgärda mest kritiska maskinen?",
 ] as const;
+
+/** The live questions for the role, most useful first: the office and the
+ * manager get money and machines, the warehouse stock, the technician the
+ * day's jobs and the van. Never a question about prices to a technician. */
+export function liveQuestions(role: UserRole): string[] {
+  if (can(role, "invoice")) {
+    return [LIVE_QUESTIONS[0], "Vilka jobb väntar på fakturering?", LIVE_QUESTIONS[1], LIVE_QUESTIONS[2], LIVE_QUESTIONS[3]];
+  }
+  if (can(role, "manage_parts")) {
+    return [LIVE_QUESTIONS[0], LIVE_QUESTIONS[1], "Vad behöver beställas?", "Vilka artiklar har ovanligt högt uttag eller svinn?"];
+  }
+  return [LIVE_QUESTIONS[0], "Vad saknas i min servicebil?", LIVE_QUESTIONS[2], LIVE_QUESTIONS[3]];
+}
 
 export type LiveFigure = { key: string; label: string; value: number; alert: boolean };
 
@@ -67,6 +95,7 @@ export function liveFigures(live: LiveState): LiveFigure[] {
     { key: "stock", label: "Lageravvikelser", value: live.stock.total, alert: live.stock.total > 0 },
     { key: "negative", label: "Negativa saldon", value: c.negative, alert: c.negative > 0 },
     { key: "shortage", label: "Brist mot ordrar", value: c.order_shortages, alert: c.order_shortages > 0 },
+    { key: "usage", label: "Ovanligt uttag/svinn", value: (c.high_usage ?? 0) + (c.shrinkage ?? 0), alert: (c.high_usage ?? 0) + (c.shrinkage ?? 0) > 0 },
     { key: "replace", label: "Maskiner att byta", value: live.machines.counts.byt_snart, alert: live.machines.counts.byt_snart > 0 },
     { key: "watch", label: "Att bevaka", value: live.machines.counts.bevaka, alert: false },
   ];

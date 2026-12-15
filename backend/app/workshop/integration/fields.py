@@ -44,6 +44,13 @@ PART_FIELDS = (
     Field("purchase_price", "money"),
 )
 
+# The ERP's stock balance per article, read to compare with Fältkoll's
+# (main store and vans together). Nothing is changed by it.
+STOCK_FIELDS = (
+    Field("article_number", max_length=100, key=True),
+    Field("quantity", "quantity", required=True),
+)
+
 # An exported invoice basis: the order (repeated on every row of a CSV
 # file) and its rows.
 INVOICE_ORDER_FIELDS = (
@@ -51,13 +58,21 @@ INVOICE_ORDER_FIELDS = (
     Field("customer_number", required=True),
     Field("invoice_date", "date"),
     Field("completed_date", "date"),
+    # The first and last day work was done, from the work sessions.
+    Field("work_from_date", "date"),
+    Field("work_to_date", "date"),
     Field("customer_name"),
     Field("org_number"),
     Field("address"),
     Field("email"),
     Field("terms"),
     Field("machine"),
+    Field("machine_number"),
+    Field("registration_number"),
+    # What the customer ordered, and what was done.
+    Field("order_text"),
     Field("work_text"),
+    Field("technicians"),
     Field("net_amount", "money"),
     Field("vat_percent", "percent"),
     Field("vat_amount", "money"),
@@ -66,6 +81,8 @@ INVOICE_ORDER_FIELDS = (
 
 INVOICE_LINE_FIELDS = (
     Field("line_number", "quantity"),
+    # Arbete, Resor or Material: what the row is, for the ERP's accounts.
+    Field("line_type"),
     Field("article_number", required=True),
     Field("description"),
     Field("quantity", "quantity", required=True),
@@ -78,6 +95,7 @@ INVOICE_LINE_FIELDS = (
 FIELDS = {
     "customers": CUSTOMER_FIELDS,
     "parts": PART_FIELDS,
+    "stock": STOCK_FIELDS,
     "invoice_orders": INVOICE_ORDER_FIELDS,
     "invoice_lines": INVOICE_LINE_FIELDS,
 }

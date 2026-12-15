@@ -90,11 +90,15 @@ class IntegrationConfig(BaseModel):
     customers: EntityMapping
     parts: EntityMapping
     invoices: InvoiceMapping
+    # The ERP's stock balances, for comparison only. Settings saved before
+    # it existed get the default.
+    stock: EntityMapping = PydanticField(default_factory=lambda: default_stock_mapping())
 
     @model_validator(mode="after")
     def check_mappings(self):
         _check(self, "customers", self.customers.columns)
         _check(self, "parts", self.parts.columns)
+        _check(self, "stock", self.stock.columns)
         _check(self, "invoice_orders", self.invoices.order_columns)
         _check(self, "invoice_lines", self.invoices.line_columns)
         if self.file_format == "csv":
@@ -104,7 +108,7 @@ class IntegrationConfig(BaseModel):
             if len(set(columns)) != len(columns):
                 raise ValueError("invoices: an order field and a row field have the same column")
         for name in (self.customers.xml_root, self.customers.xml_record, self.parts.xml_root,
-                     self.parts.xml_record, self.invoices.xml_root, self.invoices.xml_order,
+                     self.parts.xml_record, self.stock.xml_root, self.stock.xml_record, self.invoices.xml_root, self.invoices.xml_order,
                      self.invoices.xml_lines, self.invoices.xml_line):
             _xml_name(name)
         self.decimal_units = sorted({unit.lower() for unit in self.decimal_units})
@@ -141,6 +145,11 @@ def _columns(pairs: list[tuple[str, str]]) -> list[ColumnMap]:
     return [ColumnMap(field=field, column=column) for field, column in pairs]
 
 
+def default_stock_mapping() -> EntityMapping:
+    return EntityMapping(columns=_columns([("article_number", "Artikelnr"), ("quantity", "Saldo")]),
+                         xml_root="Saldon", xml_record="Saldo")
+
+
 def default_config() -> IntegrationConfig:
     """A starting point with Swedish column names. Pyramid's own names are
     set by the company once its import format is known."""
@@ -163,12 +172,15 @@ def default_config() -> IntegrationConfig:
         invoices=InvoiceMapping(
             order_columns=_columns([
                 ("order_number", "Ordernr"), ("invoice_date", "Fakturadatum"), ("customer_number", "Kundnr"),
-                ("customer_name", "Kundnamn"), ("org_number", "Orgnr"), ("machine", "Maskin"),
-                ("work_text", "Arbetsbeskrivning"), ("net_amount", "Netto"), ("vat_amount", "Moms"),
-                ("total_amount", "Totalt"),
+                ("customer_name", "Kundnamn"), ("org_number", "Orgnr"), ("address", "Adress"),
+                ("terms", "Villkor"), ("work_from_date", "Arbetsdatum"), ("completed_date", "Klardatum"),
+                ("technicians", "Tekniker"), ("machine", "Maskin"), ("registration_number", "Regnr"),
+                ("order_text", "Bestallning"), ("work_text", "Arbetsbeskrivning"), ("net_amount", "Netto"),
+                ("vat_percent", "Momssats"), ("vat_amount", "Moms"), ("total_amount", "Totalt"),
             ]),
             line_columns=_columns([
-                ("line_number", "Radnr"), ("article_number", "Artikelnr"), ("description", "Benamning"),
+                ("line_number", "Radnr"), ("line_type", "Radtyp"), ("article_number", "Artikelnr"),
+                ("description", "Benamning"),
                 ("quantity", "Antal"), ("unit", "Enhet"), ("unit_price", "Apris"),
                 ("discount_percent", "Rabatt"), ("amount", "Belopp"),
             ]),
@@ -176,3 +188,40 @@ def default_config() -> IntegrationConfig:
             labor_article="ARB", travel_article="RES", callout_article="FRAM", mileage_article="MIL",
         ),
     )
+
+
+# Ready-made starting points for the settings. None of them is the ERP's
+# confirmed format: the office checks the column names against a file from
+# its own system and saves. They differ in encoding and in the column names
+# each system's exports commonly use.
+PROFILE_NOTE = ("En startpunkt, inte ett bekräftat format: jämför kolumnnamnen med en exportfil från ert "
+                "system innan ni sparar.")
+
+
+def _renamed(config: IntegrationConfig, names: dict[str, dict[str, str]], **changes) -> IntegrationConfig:
+    value = config.model_dump()
+    value.update(changes)
+    for entity, renames in names.items():
+        for item in value[entity]["columns"]:
+            item["column"] = renames.get(item["field"], item["column"])
+    return IntegrationConfig.model_validate(value)
+
+
+def profiles() -> list[dict]:
+    base = default_config()
+    winbas = _renamed(base, {
+        "customers": {"customer_number": "Kundnummer", "name": "Kundnamn", "org_number": "Organisationsnummer",
+                      "email": "E-post"},
+        "parts": {"article_number": "Artikelnummer", "name": "Benämning", "unit_price": "Utpris",
+                  "purchase_price": "Inpris"},
+        "stock": {"article_number": "Artikelnummer", "quantity": "Lagersaldo"},
+    })
+    generic = _renamed(base, {
+        "parts": {"name": "Benämning"},
+    }, encoding="utf-8")
+    return [
+        {"key": "pyramid", "label": "Pyramid", "note": PROFILE_NOTE, "config": base},
+        {"key": "winbas", "label": "Winbas", "note": PROFILE_NOTE, "config": winbas},
+        {"key": "generic", "label": "Generisk CSV (UTF-8, semikolon, decimalkomma)",
+         "note": "Fungerar med Excel: spara som CSV UTF-8 med semikolon.", "config": generic},
+    ]

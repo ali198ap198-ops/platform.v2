@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.workshop import ledger, lots
 from app.workshop.common import (
+    internal_order,
     CONFLICTS_WITH_EXISTING,
     check_quantity,
     commit,
@@ -249,7 +250,10 @@ class StockService:
         try:
             part = lock_part(db, tenant_id, data.part_id)
             check_quantity(part, data.quantity)
-            work_order = get_open_work_order(db, tenant_id, data.work_order_id)
+            if data.purpose == "work_order":
+                work_order = get_open_work_order(db, tenant_id, data.work_order_id)
+            else:
+                work_order = internal_order(db, tenant_id, data.purpose)
             location = location_for_taking(db, tenant_id, user_id, part, data.location_id)
 
             # The technician is never blocked: if the location shows less

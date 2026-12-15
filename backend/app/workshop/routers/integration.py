@@ -10,11 +10,12 @@ from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.security.permissions import Permission
+from app.security.permissions import Permission, has_permission
 from app.workshop.dependencies import WorkshopActor, require_workshop_permission
 from app.workshop.downloads import attachment
 from app.workshop.integration import service
 from app.workshop.integration.files import MAX_FILE_BYTES
+from app.workshop.integration.settings import profiles
 from app.workshop.integration.schemas import (
     IntegrationRun,
     IntegrationRunDetail,
@@ -28,6 +29,7 @@ from app.workshop.models import IntegrationRunDB
 router = APIRouter(prefix="/integration")
 
 integrator = require_workshop_permission(Permission.MANAGE_INTEGRATIONS)
+stock_keeper = require_workshop_permission(Permission.MANAGE_PARTS, Permission.MANAGE_INTEGRATIONS)
 
 
 def _run(run: IntegrationRunDB) -> dict:
@@ -64,6 +66,13 @@ def save_settings(
     return service.save_settings(db, actor.tenant_id, actor.user_id, data.config, data.export_invoices_from)
 
 
+@router.get("/profiles")
+def get_profiles(actor: WorkshopActor = Depends(integrator)):
+    """Starting points for the settings: Pyramid, Winbas and generic CSV.
+    Nothing is saved until the office saves the settings."""
+    return [{**profile, "config": profile["config"].model_dump(mode="json")} for profile in profiles()]
+
+
 @router.post("/import/{entity}", response_model=IntegrationRunDetail, status_code=status.HTTP_201_CREATED)
 def import_file(
     entity: Literal["customers", "parts"],
@@ -78,6 +87,26 @@ def import_file(
     content = file.file.read(MAX_FILE_BYTES + 1)
     run = service.import_file(db, actor.tenant_id, actor.user_id, entity, file.filename, content, dry_run)
     return _detail(db, actor, run)
+
+
+@router.post("/import-stock", response_model=IntegrationRunDetail, status_code=status.HTTP_201_CREATED)
+def import_stock(
+    file: UploadFile = File(description="The ERP's stock balances as CSV or XML, at most 5 MB"),
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(integrator),
+):
+    """The ERP's stock balances, to compare with Fältkoll's. Nothing in
+    Fältkoll changes; the latest file is what the comparison uses."""
+    content = file.file.read(MAX_FILE_BYTES + 1)
+    return _detail(db, actor, service.import_stock(db, actor.tenant_id, actor.user_id, file.filename, content))
+
+
+@router.get("/stock-comparison")
+def stock_comparison(db: Session = Depends(get_db), actor: WorkshopActor = Depends(stock_keeper)):
+    """Fältkoll's balance per article against the latest ERP file, largest
+    difference first. Values only for roles that see prices."""
+    result = service.stock_comparison(db, actor.tenant_id, has_permission(actor.role, Permission.INVOICE))
+    return result or {"run_id": None, "file_name": None, "read_at": None, "articles": 0, "unknown": 0, "diffs": []}
 
 
 @router.post("/export/{entity}", response_model=IntegrationRunDetail, status_code=status.HTTP_201_CREATED)

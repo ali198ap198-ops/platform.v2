@@ -20,6 +20,7 @@ from app.security.permissions import Permission, has_permission
 from app.services.assistant import tools
 from app.services.assistant.facts import Source, ToolResult, kronor, number
 from app.workshop.billing import company_prices, order_rate
+from app.workshop.integration import service as integration_service
 from app.workshop.common import CLOSED_STATUSES, now
 from app.workshop.dependencies import WorkshopActor
 from app.workshop.lots import today as today_date
@@ -32,7 +33,9 @@ from app.workshop.models import (
     ReconciliationDB,
     StockBalanceDB,
     StockLocationDB,
+    StockMovementDB,
     WorkOrderDB,
+    WorkOrderPlannedPartDB,
     WorkSessionDB,
 )
 from app.workshop.work_order_service import billable_hours
@@ -45,13 +48,22 @@ WATCH_JOBS, WATCH_HOURS = 3, Decimal("15")
 STANDARD_HOURS = Decimal("3")
 STANDARD_TEXT = "schablon 3 h (ingen jobbhistorik finns)"
 
+# Ovanligt högt uttag: senaste 30 dagarna mot snittet per 30 dagar under
+# de 90 dagarna innan; minst dubbelt så mycket och minst 3 enheter mer.
+USAGE_DAYS, USAGE_BASE_DAYS = 30, 90
+USAGE_FACTOR, USAGE_MIN_EXTRA = Decimal("2"), Decimal("3")
+# Ett fel räknas som återkommande när samma beskrivning finns minst så här
+# många gånger på maskinen de senaste 12 månaderna.
+RECURRING_MIN = 2
+
 STATUS_TEXT = {"ok": "OK", "bevaka": "Bevaka", "byt_snart": "Byt snart"}
 STATUS_ORDER = {"byt_snart": 0, "bevaka": 1, "ok": 2}
 MAX_POINTS = 5
 LIST_LIMIT = 8
 
-ERP_MISSING = ("Inget företagssaldo från ERP finns ännu: Pyramid-importen tar artiklar och priser men "
-               "inga saldon. Avvikelserna nedan jämför därför systemets saldo med senast räknade saldo.")
+ERP_MISSING = ("Inget företagssaldo från affärssystemet är inläst ännu. Läs in en saldofil från Pyramid "
+               "eller Winbas under Affärssystem → Saldon för att jämföra. Avvikelserna nedan jämför "
+               "systemets saldo med senast räknade saldo.")
 
 
 def sees_prices(actor: WorkshopActor) -> bool:
@@ -67,8 +79,20 @@ def _hours(seconds: int) -> Decimal:
 # Lager och realtidsavvikelser
 # ---------------------------------------------------------------------------
 
-def _erp_status(db: Session, tenant_id: uuid.UUID) -> dict:
-    """Senaste lyckade artikelimport från ERP; den bär inga saldon."""
+def _erp_status(db: Session, tenant_id: uuid.UUID, finance: bool = False) -> dict:
+    """Jämförelse mot senast inlästa saldofil från affärssystemet, om en
+    finns; annars senaste artikelimport (som inte bär saldon)."""
+    compared = integration_service.stock_comparison(db, tenant_id, finance)
+    if compared is not None:
+        day = compared["read_at"].astimezone().strftime("%Y-%m-%d")
+        return {
+            "available": True, "last_parts_import": None, "system_label": "affärssystemet",
+            "note": (f"Jämfört med affärssystemets saldon i {compared['file_name']} (inläst {day}), "
+                     f"{compared['articles']} artiklar. Fältkolls saldo = huvudlager + servicebilar."),
+            "diffs": [{**each, "source": Source("part", each["part_id"],
+                                                f"{each['article_number']} {each['name']}")}
+                      for each in compared["diffs"]],
+        }
     last = db.scalar(
         select(IntegrationRunDB.created_at)
         .where(IntegrationRunDB.tenant_id == tenant_id, IntegrationRunDB.direction == "import",
@@ -123,6 +147,92 @@ def _order_shortages(db: Session, tenant_id: uuid.UUID) -> list[tuple[PartDB, Wo
     ]
 
 
+def _planned_shortages(db: Session, tenant_id: uuid.UUID) -> list[dict]:
+    """Planerat material på öppna ordrar (minus det som redan tagits ut till
+    dem) som är mer än hela lagret har, huvudlager och bilar ihop."""
+    planned = db.execute(
+        select(WorkOrderPlannedPartDB.part_id, WorkOrderPlannedPartDB.work_order_id, WorkOrderPlannedPartDB.quantity)
+        .join(WorkOrderDB, (WorkOrderDB.id == WorkOrderPlannedPartDB.work_order_id) & (WorkOrderDB.tenant_id == tenant_id))
+        .where(WorkOrderPlannedPartDB.tenant_id == tenant_id, WorkOrderDB.status.not_in(CLOSED_STATUSES))
+    ).all()
+    if not planned:
+        return []
+    taken = dict(
+        ((part_id, order_id), Decimal(total))
+        for part_id, order_id, total in db.execute(
+            select(PartWithdrawalDB.part_id, PartWithdrawalDB.work_order_id, func.sum(PartWithdrawalDB.quantity))
+            .where(PartWithdrawalDB.tenant_id == tenant_id,
+                   PartWithdrawalDB.work_order_id.in_({order_id for _, order_id, _ in planned}))
+            .group_by(PartWithdrawalDB.part_id, PartWithdrawalDB.work_order_id)
+        ).all()
+    )
+    needed: dict[uuid.UUID, Decimal] = defaultdict(Decimal)
+    orders: dict[uuid.UUID, int] = defaultdict(int)
+    for part_id, order_id, quantity in planned:
+        rest = Decimal(quantity) - taken.get((part_id, order_id), Decimal("0"))
+        if rest > 0:
+            needed[part_id] += rest
+            orders[part_id] += 1
+    if not needed:
+        return []
+    stock = dict(db.execute(
+        select(StockBalanceDB.part_id, func.sum(StockBalanceDB.quantity))
+        .where(StockBalanceDB.tenant_id == tenant_id, StockBalanceDB.part_id.in_(set(needed)))
+        .group_by(StockBalanceDB.part_id)
+    ).all())
+    parts = {p.id: p for p in db.scalars(select(PartDB).where(PartDB.tenant_id == tenant_id,
+                                                                 PartDB.id.in_(set(needed))))}
+    found = []
+    for part_id, quantity in needed.items():
+        have = max(Decimal(stock.get(part_id) or 0), Decimal("0"))
+        if quantity > have:
+            found.append({"part": parts[part_id], "needed": quantity, "have": have,
+                          "missing": quantity - have, "orders": orders[part_id]})
+    return sorted(found, key=lambda each: (-each["missing"], each["part"].article_number))
+
+
+def _high_usage(db: Session, tenant_id: uuid.UUID) -> list[dict]:
+    """Artiklar som tagits ut ovanligt mycket de senaste 30 dagarna."""
+    current = now()
+    recent_from = current - timedelta(days=USAGE_DAYS)
+    base_from = recent_from - timedelta(days=USAGE_BASE_DAYS)
+    rows = db.execute(
+        select(PartWithdrawalDB.part_id,
+               func.sum(PartWithdrawalDB.quantity).filter(PartWithdrawalDB.created_at >= recent_from),
+               func.sum(PartWithdrawalDB.quantity).filter(PartWithdrawalDB.created_at < recent_from))
+        .where(PartWithdrawalDB.tenant_id == tenant_id, PartWithdrawalDB.created_at >= base_from)
+        .group_by(PartWithdrawalDB.part_id)
+    ).all()
+    flagged = {}
+    for part_id, recent, before in rows:
+        recent = Decimal(recent or 0)
+        baseline = (Decimal(before or 0) * USAGE_DAYS / USAGE_BASE_DAYS).quantize(Decimal("0.01"))
+        if baseline > 0 and recent >= baseline * USAGE_FACTOR and recent - baseline >= USAGE_MIN_EXTRA:
+            flagged[part_id] = (recent, baseline)
+    if not flagged:
+        return []
+    parts = db.scalars(select(PartDB).where(PartDB.tenant_id == tenant_id, PartDB.id.in_(flagged)))
+    return sorted(
+        ({"part": part, "recent": flagged[part.id][0], "baseline": flagged[part.id][1]} for part in parts),
+        key=lambda each: (-(each["recent"] - each["baseline"]), each["part"].article_number),
+    )
+
+
+def _shrinkage(db: Session, tenant_id: uuid.UUID) -> list[dict]:
+    """Svinn: saldo som inventering eller avstämning skrivit ned de senaste
+    30 dagarna, per artikel."""
+    since = now() - timedelta(days=USAGE_DAYS)
+    rows = db.execute(
+        select(PartDB, func.sum(StockMovementDB.quantity))
+        .join(StockMovementDB, (StockMovementDB.part_id == PartDB.id) & (StockMovementDB.tenant_id == tenant_id))
+        .where(PartDB.tenant_id == tenant_id, StockMovementDB.created_at >= since,
+               StockMovementDB.kind.in_(("count_adjustment", "stock_count")), StockMovementDB.quantity < 0)
+        .group_by(PartDB.id)
+        .order_by(func.sum(StockMovementDB.quantity), PartDB.article_number)
+    ).all()
+    return [{"part": part, "quantity": -Decimal(total)} for part, total in rows]
+
+
 def stock_deviations(db: Session, actor: WorkshopActor) -> dict:
     """Alla lageravvikelser just nu, med källor."""
     tenant_id = actor.tenant_id
@@ -130,7 +240,11 @@ def stock_deviations(db: Session, actor: WorkshopActor) -> dict:
     low = tools.below_minimum(db, tenant_id)
     counted = _count_diffs(db, tenant_id)
     short = _order_shortages(db, tenant_id)
-    erp = _erp_status(db, tenant_id)
+    booked = _planned_shortages(db, tenant_id)
+    usage = _high_usage(db, tenant_id)
+    shrink = _shrinkage(db, tenant_id)
+    finance = sees_prices(actor)
+    erp = _erp_status(db, tenant_id, finance)
     items = []
     for part, location, quantity in negative:
         items.append({"kind": "negative", "text": f"{part.article_number} {part.name}: {number(quantity)} {part.unit} "
@@ -147,14 +261,40 @@ def stock_deviations(db: Session, actor: WorkshopActor) -> dict:
         items.append({"kind": "order_shortage", "text": f"{part.article_number} {part.name}: {number(shortfall)} "
                       f"{part.unit} saknades vid uttag till öppen order {order.order_number}",
                       "source": tools.order_source(order)})
+    for each in booked:
+        part = each["part"]
+        items.append({"kind": "booked_shortage", "text": f"{part.article_number} {part.name}: {number(each['needed'])} "
+                      f"{part.unit} planerat på {each['orders']} öppna ordrar, {number(each['have'])} i lager "
+                      f"(saknas {number(each['missing'])})", "source": tools.part_source(part)})
+    for each in usage:
+        part = each["part"]
+        items.append({"kind": "high_usage", "text": f"{part.article_number} {part.name}: {number(each['recent'])} "
+                      f"{part.unit} uttaget senaste {USAGE_DAYS} dagarna, normalt cirka {number(each['baseline'])} "
+                      f"(ovanligt högt uttag)", "source": tools.part_source(part)})
+    for each in shrink:
+        part = each["part"]
+        text = (f"{part.article_number} {part.name}: {number(each['quantity'])} {part.unit} nedskrivet vid "
+                f"inventering senaste {USAGE_DAYS} dagarna (svinn)")
+        if finance:
+            text += f", värde {kronor(each['quantity'] * (part.purchase_price or part.unit_price))}"
+        items.append({"kind": "shrinkage", "text": text, "source": tools.part_source(part)})
     for part, quantity in low:
         items.append({"kind": "below_min", "text": f"{part.article_number} {part.name}: {number(quantity)} av minst "
                       f"{number(part.min_level)} {part.unit}", "source": tools.part_source(part)})
+    for each in erp.get("diffs", []):
+        text = (f"{each['article_number']} {each['name']}: Fältkoll {number(each['ours'])}, "
+                f"{erp['system_label']} {number(each['theirs'])} ({'+' if each['diff'] > 0 else ''}"
+                f"{number(each['diff'])} {each['unit']})")
+        if finance and each.get("value") is not None:
+            text += f", värde {kronor(each['value'])}"
+        items.append({"kind": "erp_diff", "text": text, "source": each["source"]})
+    erp_diffs = len(erp.get("diffs", []))
     return {
-        "erp": erp,
+        "erp": {key: value for key, value in erp.items() if key != "diffs"},
         "counts": {"negative": len(negative), "below_min": len(low), "count_diffs": len(counted),
-                   "order_shortages": len(short), "erp_diffs": 0},
-        "total": len(negative) + len(low) + len(counted) + len(short),
+                   "order_shortages": len(short) + len(booked), "high_usage": len(usage), "shrinkage": len(shrink),
+                   "erp_diffs": erp_diffs},
+        "total": len(negative) + len(low) + len(counted) + len(short) + len(booked) + len(usage) + len(shrink) + erp_diffs,
         "items": items,
     }
 
@@ -217,6 +357,39 @@ def replacement_in_stock(db: Session, tenant_id: uuid.UUID, machine: MachineDB) 
     ]
 
 
+def recurring_faults(orders: list[WorkOrderDB]) -> list[dict]:
+    """Samma felbeskrivning flera gånger, t.ex. "Hydraulläckage" 3 gånger."""
+    seen: dict[str, list[str]] = defaultdict(list)
+    for order in orders:
+        text = " ".join((order.description or "").lower().replace(",", " ").replace(".", " ").split())
+        if text:
+            seen[text].append(order.description.strip())
+    return sorted(
+        ({"text": texts[0], "times": len(texts)} for texts in seen.values() if len(texts) >= RECURRING_MIN),
+        key=lambda each: (-each["times"], each["text"]),
+    )
+
+
+def procurement(db: Session, tenant_id: uuid.UUID, machine: MachineDB, in_stock: list[dict]) -> dict:
+    """Anskaffning: 0 dagar om ersättning finns i eget lager, annars den
+    kortaste registrerade ledtiden på en artikel för modellen. Saknas den
+    flaggas det; ingen siffra gissas."""
+    if in_stock:
+        return {"days": 0, "missing_data": False, "text": "0 dagar (finns i eget lager)"}
+    words = [word for word in (machine.model, machine.machine_number) if word and len(word) >= 3]
+    if words:
+        matches = or_(*(column.ilike(f"%{word}%") for word in words for column in (PartDB.name, PartDB.description)))
+        part = db.scalar(
+            select(PartDB).where(PartDB.tenant_id == tenant_id, matches, PartDB.lead_time_days.is_not(None))
+            .order_by(PartDB.lead_time_days, PartDB.article_number).limit(1)
+        )
+        if part is not None:
+            return {"days": part.lead_time_days, "missing_data": False,
+                    "text": f"{part.lead_time_days} dagar (registrerad ledtid för {part.article_number} {part.name})"}
+    return {"days": None, "missing_data": True,
+            "text": "ledtid saknas: registrera ledtid på ersättningsartikeln för modellen"}
+
+
 def machines(db: Session, actor: WorkshopActor) -> list[dict]:
     """Alla aktiva maskiner, mest kritiska först."""
     tenant_id = actor.tenant_id
@@ -245,6 +418,9 @@ def machines(db: Session, actor: WorkshopActor) -> list[dict]:
         worked = sum(seconds.get(o.id, 0) for o in recent)
         hours = _hours(worked)
         status, reason = classify(len(recent), hours)
+        repeated = recurring_faults(recent)
+        if repeated:
+            reason += " Återkommande fel: " + ", ".join(f"{r['text']} ({r['times']} ggr)" for r in repeated[:3]) + "."
         entry = {
             "machine": machine,
             "id": str(machine.id),
@@ -255,7 +431,9 @@ def machines(db: Session, actor: WorkshopActor) -> list[dict]:
             "hours_12m": hours,
             "open_orders": sum(1 for o in per_machine[machine.id] if o.status not in CLOSED_STATUSES),
             "pickup": pickup_estimate(machine, per_machine[machine.id], seconds, per_model[machine.model.lower()]),
+            "recurring": repeated,
             "in_stock": [],
+            "procurement": None,
         }
         if finance:
             cost = Decimal("0")
@@ -273,6 +451,7 @@ def machines(db: Session, actor: WorkshopActor) -> list[dict]:
                  "quantity": f["quantity"], "unit": f["part"].unit}
                 for f in replacement_in_stock(db, tenant_id, entry["machine"])
             ]
+            entry["procurement"] = procurement(db, tenant_id, entry["machine"], entry["in_stock"])
     return result
 
 
@@ -280,7 +459,9 @@ def _machine_line(entry: dict, finance: bool) -> str:
     line = f"{entry['label']}: {STATUS_TEXT[entry['status']]}. {entry['reason']}"
     if finance and "cost_12m" in entry:
         line += f" Arbetskostnad 12 mån: {kronor(entry['cost_12m'])}."
-    line += f" Inhämtning/åtgärd: {entry['pickup']['text']}."
+    line += f" Inhämtning/byte i fält: {entry['pickup']['text']}."
+    if entry.get("procurement"):
+        line += f" Anskaffning: {entry['procurement']['text']}."
     if entry["status"] != "ok":
         stock = entry["in_stock"]
         line += (" I eget lager nu: " + ", ".join(
@@ -302,25 +483,27 @@ def today_points(db: Session, actor: WorkshopActor, stock: dict, fleet: list[dic
         points.append({"key": "urgent", "severity": "high",
                        "title": f"{len(urgent)} akuta/högprioriterade ordrar öppna",
                        "detail": ", ".join(f"{o.order_number} {o.description or ''}".strip() for o in urgent[:4]) + ".",
-                       "question": "Vad ska jag ta tag i först idag?"})
+                       "question": "Vad ska jag ta tag i först idag?", "source": tools.order_source(urgent[0])})
     late = [o for o in orders if o.planned_date is not None and o.planned_date < today_date()]
     if late:
         points.append({"key": "late", "severity": "high", "title": f"{len(late)} försenade ordrar",
                        "detail": ", ".join(o.order_number for o in late[:5]) + ".",
-                       "question": "Vilka ordrar är försenade eller otilldelade?"})
+                       "question": "Vilka ordrar är försenade eller otilldelade?", "source": tools.order_source(late[0])})
     if stock["total"]:
         c = stock["counts"]
         points.append({"key": "stock", "severity": "high" if c["negative"] or c["order_shortages"] else "normal",
                        "title": f"{stock['total']} lageravvikelser",
                        "detail": f"{c['negative']} negativa saldon, {c['count_diffs']} räkneavvikelser, "
                                  f"{c['order_shortages']} brister mot öppna ordrar, {c['below_min']} under miniminivå.",
-                       "question": "Vilka lageravvikelser har vi mot företagets saldo just nu?"})
+                       "question": "Vilka lageravvikelser har vi mot företagets saldo just nu?",
+                       "source": stock["items"][0]["source"] if stock["items"] else None})
     replace = [m for m in fleet if m["status"] == "byt_snart"]
     if replace:
         points.append({"key": "machines", "severity": "normal",
                        "title": f"{len(replace)} maskiner bör bytas snart",
                        "detail": ", ".join(m["label"] for m in replace[:4]) + ".",
-                       "question": "Vilka maskiner bör bytas ut snart?"})
+                       "question": "Vilka maskiner bör bytas ut snart?",
+                       "source": Source("machine", replace[0]["machine"].id, replace[0]["label"])})
     if sees_prices(actor):
         queue = tools.billing_queue(db, actor)
         if queue:
@@ -328,7 +511,8 @@ def today_points(db: Session, actor: WorkshopActor, stock: dict, fleet: list[dic
             points.append({"key": "billing", "severity": "normal",
                            "title": f"{len(queue)} ofakturerade jobb",
                            "detail": f"Totalt {kronor(total)} exkl. moms väntar på fakturering.",
-                           "question": "Vilka jobb väntar på fakturering?"})
+                           "question": "Vilka jobb väntar på fakturering?",
+                           "source": tools.order_source(queue[0][0])})
     points.sort(key=lambda p: 0 if p["severity"] == "high" else 1)
     if not points:
         points.append({"key": "calm", "severity": "info", "title": "Inget brådskande just nu",
@@ -344,7 +528,8 @@ def snapshot(db: Session, actor: WorkshopActor) -> dict:
     finance = sees_prices(actor)
     return {
         "generated_at": now(),
-        "today": today_points(db, actor, stock, fleet),
+        "today": [{**point, "source": point["source"].as_dict(actor.role) if point.get("source") else None}
+                  for point in today_points(db, actor, stock, fleet)],
         "stock": {
             "erp": stock["erp"],
             "counts": stock["counts"],
@@ -356,6 +541,7 @@ def snapshot(db: Session, actor: WorkshopActor) -> dict:
             "counts": {status: sum(1 for m in fleet if m["status"] == status) for status in STATUS_TEXT},
             "items": [
                 {k: v for k, v in m.items() if k != "machine" and (finance or k != "cost_12m")}
+                | {"source": Source("machine", m["machine"].id, m["label"]).as_dict(actor.role)}
                 for m in fleet if m["status"] != "ok"
             ][:LIST_LIMIT],
         },
@@ -404,7 +590,7 @@ def wants(question: str) -> set[str]:
     """Vilka delar av läget frågan gäller; alla när inget sticker ut."""
     text = question.lower()
     found = set()
-    if any(w in text for w in ("lager", "saldo", "avvik", "erp", "pyramid", "brist", "inventer")):
+    if any(w in text for w in ("lager", "saldo", "avvik", "erp", "pyramid", "winbas", "brist", "inventer", "uttag", "svinn", "beställ")):
         found.add("stock")
     if any(w in text for w in ("maskin", "byt", "utbyte", "hämta in", "inhämt", "kritisk")):
         found.add("machines")

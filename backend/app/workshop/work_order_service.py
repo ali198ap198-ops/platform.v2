@@ -20,6 +20,8 @@ from app.audit.service import AuditAction, record
 from app.security.models import UserDB
 from app.security.permissions import ASSIGNABLE_ROLES, Permission, has_permission
 from app.workshop.common import (
+    INTERNAL_ORDER_NOT_COMPLETED,
+    INTERNAL_ORDER_NUMBERS,
     CLOSED_STATUSES,
     WORK_ORDER_CLOSED,
     check_may_work_on,
@@ -425,6 +427,8 @@ class WorkOrderService:
             pressed = action_time(data.at)
             work_order = get_work_order(db, tenant_id, work_order_id, lock=True)
             check_may_work_on(work_order, user_id, role)
+            if work_order.order_number in INTERNAL_ORDER_NUMBERS:
+                raise conflict(INTERNAL_ORDER_NOT_COMPLETED)
             if work_order.status in CLOSED_STATUSES:
                 raise conflict("The work order is already completed")
 
@@ -582,6 +586,7 @@ class WorkOrderService:
             "unpriced_charges": basis["unpriced"],
             "total_amount": basis["net_amount"],
             "basis": basis,
+            "invoice_facts": billing.work_facts(db, tenant_id, work_order),
         }
 
 
@@ -681,3 +686,57 @@ def priced_basis(db: Session, tenant_id: uuid.UUID, work_order: WorkOrderDB) -> 
     """The order's invoice basis as the office sees it: frozen once
     invoiced, else at today's prices. Read-only."""
     return _priced_order(db, tenant_id, work_order)["basis"]
+
+
+# -------------------------
+# Billing check: suspected leakage before invoicing
+# -------------------------
+
+# Many hours with no parts usually means parts were taken but not booked.
+MANY_HOURS = Decimal("3")
+# Parts sold for less than purchase price × this are flagged.
+LOW_MARGIN = Decimal("1.15")
+# Billed hours this much under the clock are flagged.
+HOURS_SHORTFALL = Decimal("0.75")
+
+
+def billing_check(db: Session, tenant_id: uuid.UUID, work_order_id: uuid.UUID) -> list[dict]:
+    """What may make the invoice too low, for the office before invoicing:
+    many hours without material, rows at 0 kr, parts with low margin, and
+    billed hours well under the clock. Internal: shows purchase prices."""
+    work_order = get_work_order(db, tenant_id, work_order_id)
+    priced = _priced_order(db, tenant_id, work_order)
+    lines = priced["basis"]["lines"]
+    warnings: list[dict] = []
+    labor = next(line for line in lines if line["kind"] == "labor")
+    parts = [line for line in lines if line["kind"] == "part"]
+    hours = Decimal(labor["quantity"])
+    if hours >= MANY_HOURS and not parts:
+        warnings.append({"code": "hours_without_parts",
+                         "text": f"{hours.normalize():f} h arbete men inget material. Har delar tagits utan att "
+                                 "registreras?".replace(".", ",", 1)})
+    for line in lines:
+        if line["unit_price"] is not None and Decimal(line["unit_price"]) == 0:
+            warnings.append({"code": "zero_price", "text": f"{line['description']} står på 0 kr."})
+    if parts:
+        purchase = dict(db.execute(
+            select(PartDB.id, PartDB.purchase_price).where(
+                PartDB.tenant_id == tenant_id, PartDB.id.in_([line["ref_id"] for line in parts]))
+        ).all())
+        for line in parts:
+            cost = purchase.get(line["ref_id"])
+            if cost is None or line["unit_price"] is None or Decimal(line["unit_price"]) == 0:
+                continue
+            sold = Decimal(line["unit_price"]) * (1 - Decimal(line["discount_percent"]) / 100)
+            if sold < Decimal(cost) * LOW_MARGIN:
+                warnings.append({"code": "low_margin",
+                                 "text": f"Låg marginal på {line['description']}: säljs för "
+                                         f"{sold:.2f} kr/{line['unit']}, inköp {Decimal(cost):.2f} kr."
+                                         .replace(".", ",")})
+    if work_order.billed_hours is not None and work_order.worked_seconds:
+        clock = Decimal(work_order.worked_seconds) / Decimal(3600)
+        if clock >= 1 and Decimal(work_order.billed_hours) < clock * HOURS_SHORTFALL:
+            warnings.append({"code": "hours_below_clock",
+                             "text": f"Debiterade timmar ({Decimal(work_order.billed_hours).normalize():f}) är "
+                                     f"betydligt färre än klockan visade ({clock:.1f} h).".replace(".", ",")})
+    return warnings

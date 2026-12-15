@@ -3,6 +3,7 @@ import { workshopErrorMessage } from "../shared/messages";
 import type { ApiRequest, WorkshopUser } from "../shared/types";
 import { buildUserDirectory, byUserLabel, EMPTY_USER_DIRECTORY, type UserDirectory } from "../shared/utils";
 import { pricesForm, pricesPayload, type PricesForm } from "./billingLogic";
+import CompanyDetailsPanel from "./CompanyDetailsPanel";
 import type { Person, Prices } from "../shared/jobTypes";
 
 type Props = {
@@ -77,6 +78,7 @@ function PricesPanel({ apiRequest, currentUser, canEdit }: Props) {
   }
 
   return (
+    <>
     <form className="job-card job-form prices" onSubmit={(event) => void submit(event)}>
       <h2>Priser</h2>
       <p className="job-note">
@@ -120,6 +122,8 @@ function PricesPanel({ apiRequest, currentUser, canEdit }: Props) {
         </button>
       )}
     </form>
+    <CompanyDetailsPanel apiRequest={apiRequest} canEdit={canEdit} />
+    </>
   );
 }
 

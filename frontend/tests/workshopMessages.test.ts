@@ -75,3 +75,19 @@ describe("invoicing, customer and machine messages in Swedish", () => {
     );
   });
 });
+
+describe("no untranslated English reaches the user", async () => {
+  const { looksUntranslated, workshopErrorMessage } = await import("../src/shared/messages.ts");
+  const { ApiError } = await import("../src/api/errors.ts");
+  it("spots English backend texts and keeps Swedish ones", () => {
+    assert.equal(looksUntranslated("The thing is not allowed"), true);
+    assert.equal(looksUntranslated("Artikeln hittades inte."), false);
+  });
+  it("shows the Swedish fallback for an unknown English message or a validation list", () => {
+    assert.equal(workshopErrorMessage(new ApiError("x", 409, "Something must be done first"), "Kunde inte spara."), "Kunde inte spara.");
+    assert.match(
+      workshopErrorMessage(new ApiError("x", 422, [{ loc: ["body", "q"], msg: "Input should be a number" }]), "Kunde inte spara."),
+      /^Kunde inte spara\. Kontrollera/,
+    );
+  });
+});

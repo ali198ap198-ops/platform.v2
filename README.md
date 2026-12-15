@@ -203,6 +203,7 @@ Det skapar företaget "Demoverkstad" med påhittade kunder (en med eget timpris 
 - `kontor@demo.se`: kontoret.
 - `lager@demo.se`: lagermedarbetare.
 - `admin@demo.se`: administratör för Demoverkstad, godkänner inventeringen under Lager › Inventering.
+- `revisor@demo.se`: läsare, ser allt men ändrar inget.
 
 Skriptet vägrar köra om Demoverkstad redan finns, och bara med `ENVIRONMENT=development` (standard).
 

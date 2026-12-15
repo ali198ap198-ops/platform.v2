@@ -4,6 +4,7 @@ import type {
   PartWithdrawal,
   PartWithdrawalCreate,
   StockLocation,
+  WithdrawalPurpose,
   WorkOrder,
   WorkshopUser,
 } from "../shared/types";
@@ -14,7 +15,9 @@ import PartPicker from "./PartPicker";
 import LocationSelect from "./LocationSelect";
 import { balanceAt, locationForTaking, locationLabel } from "../shared/locations";
 import { isClosed } from "../shared/jobLogic";
-import { formatQuantity, parseQuantity, quantityProblem, quantityStep } from "../shared/quantities";
+import { formatQuantity, parseQuantity, quantityProblem } from "../shared/quantities";
+import { scanFeedback } from "../shared/scanFeedback";
+import { QUICK_STEPS, PURPOSES, addToQuantity, orderLabel, purposeLabel } from "./quickWithdrawal";
 import LotFields from "./LotFields";
 import { usePartLots } from "./partLots";
 import {
@@ -33,6 +36,7 @@ import type { WorkOrderStatus } from "../shared/jobTypes";
 type Confirmation = {
   partId: string;
   quantity: number;
+  // Order number, or "Garanti/reklamation" / "Intern verkstad".
   orderNumber: string;
   locationId: string;
   // What was taken, as the backend chose it (first expired first).
@@ -68,14 +72,18 @@ function WithdrawalsTab({
   // Material can only go onto a work order that is still open; completed
   // and invoiced orders are not offered (the server refuses them).
   const openOrders = workOrders.filter((order) => !isClosed(order.status as WorkOrderStatus));
+  const [purpose, setPurpose] = useState<WithdrawalPurpose>("work_order");
   const [workOrderId, setWorkOrderId] = useState(
     openOrders.length === 1 ? (openOrders[0]?.id ?? "") : ""
   );
+  const hasRecipient = purpose !== "work_order" || workOrderId !== "";
   const [partId, setPartId] = useState<string | null>(null);
   // Where the material is taken from: the user's van, else where the part
   // is kept. Set when the part is chosen; can be changed.
   const [locationId, setLocationId] = useState("");
   const [quantity, setQuantity] = useState("1");
+  // The preset 1, untouched: the first quick button replaces it.
+  const [freshQuantity, setFreshQuantity] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
@@ -104,10 +112,10 @@ function WithdrawalsTab({
   // (requestAnimationFrame/useEffect), keys typed immediately after Enter
   // landed on <body> and were lost.
   useLayoutEffect(() => {
-    if (canWithdraw && workOrderId && !partId) {
+    if (canWithdraw && hasRecipient && !partId) {
       searchRef.current?.focus();
     }
-  }, [canWithdraw, workOrderId, partId]);
+  }, [canWithdraw, hasRecipient, partId]);
 
   useLayoutEffect(() => {
     if (partId) {
@@ -131,10 +139,11 @@ function WithdrawalsTab({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!workOrderId || !selectedPart || quantityValue === null || !locationId || lotReq.problem || saving) return;
+    if (!hasRecipient || !selectedPart || quantityValue === null || !locationId || lotReq.problem || saving) return;
 
-    const orderNumber =
-      workOrders.find((order) => order.id === workOrderId)?.order_number ?? "";
+    const orderNumber = purpose === "work_order"
+      ? `arbetsorder ${workOrders.find((order) => order.id === workOrderId)?.order_number ?? ""}`
+      : purposeLabel(purpose);
 
     setSaving(true);
     setError("");
@@ -143,7 +152,8 @@ function WithdrawalsTab({
     try {
       const withdrawal = await onCreate({
         part_id: selectedPart.id,
-        work_order_id: workOrderId,
+        purpose,
+        work_order_id: purpose === "work_order" ? workOrderId : null,
         quantity: quantityValue,
         location_id: locationId,
         lots: lotReq.lots,
@@ -159,7 +169,9 @@ function WithdrawalsTab({
       setPartId(null);
       setLocationId("");
       setQuantity("1");
+      setFreshQuantity(true);
       setLotDraft(EMPTY_LOT_DRAFT);
+      scanFeedback(true);
     } catch (err) {
       setError(workshopErrorMessage(err, "Kunde inte registrera uttaget."));
     } finally {
@@ -178,15 +190,35 @@ function WithdrawalsTab({
     <>
       {canWithdraw && (
         <form className="panel-card" onSubmit={handleSubmit}>
-          <h2>Registrera materialuttag</h2>
+          <h2>Snabbuttag</h2>
+          <p className="part-picker-hint">Skanna eller sök artikel, välj antal och vem det går till. Klart på tio sekunder.</p>
 
-          {openOrders.length === 0 ? (
+          <div className="segmented quick-purpose" role="radiogroup" aria-label="Uttaget går till">
+            {PURPOSES.map((each) => (
+              <button
+                key={each}
+                type="button"
+                role="radio"
+                aria-checked={purpose === each}
+                aria-selected={purpose === each}
+                onClick={() => {
+                  setPurpose(each);
+                  setConfirmation(null);
+                }}
+              >
+                {purposeLabel(each)}
+              </button>
+            ))}
+          </div>
+
+          {purpose === "work_order" && openOrders.length === 0 ? (
             <p className="part-picker-hint">
-              Det finns inga öppna arbetsordrar. Kontoret behöver skapa en
-              arbetsorder, eller öppna en avslutad igen, innan uttag kan registreras.
+              Det finns inga öppna arbetsordrar. Välj Garanti/reklamation eller Intern verkstad,
+              eller be kontoret skapa en arbetsorder.
             </p>
           ) : (
             <div className="workshop-withdrawal-form">
+              {purpose === "work_order" && (
               <label>
                 Arbetsorder
                 <select
@@ -207,6 +239,7 @@ function WithdrawalsTab({
                   ))}
                 </select>
               </label>
+              )}
 
               {/* Not a <label>: the picker contains buttons, and a label
                   would forward clicks on its text to "Byt artikel". */}
@@ -218,7 +251,7 @@ function WithdrawalsTab({
                   onSelect={selectPart}
                   inputRef={searchRef}
                   onGs1={scannedGs1}
-                  disabled={saving || !workOrderId}
+                  disabled={saving || !hasRecipient}
                 />
               </div>
 
@@ -239,15 +272,36 @@ function WithdrawalsTab({
                   <input
                     ref={quantityRef}
                     className="panel-select workshop-quantity"
-                    type="number"
-                    min={0}
-                    step={quantityStep(selectedPart)}
+                    type="text"
+                    inputMode="decimal"
+                    autoComplete="off"
                     value={quantity}
-                    onChange={(event) => setQuantity(event.target.value)}
+                    onChange={(event) => {
+                      setQuantity(event.target.value);
+                      setFreshQuantity(false);
+                    }}
                     disabled={saving || !selectedPart}
                     required
                   />
                 </label>
+              )}
+              {!serial && (
+                <div className="quick-steps" aria-label="Lägg till antal">
+                  {QUICK_STEPS.map((step) => (
+                    <button
+                      key={step}
+                      type="button"
+                      className="button secondary"
+                      disabled={saving || !selectedPart}
+                      onClick={() => {
+                        setQuantity(addToQuantity(quantity, step, selectedPart, freshQuantity));
+                        setFreshQuantity(false);
+                      }}
+                    >
+                      +{step}
+                    </button>
+                  ))}
+                </div>
               )}
 
               {selectedPart && trackingOf(selectedPart) !== "none" && (
@@ -290,21 +344,21 @@ function WithdrawalsTab({
                 : "artikel"}{" "}
               {confirmation.lots.length > 0 &&
                 `(${formatLots(confirmation.lots, trackingOf(confirmedPart))}) `}
-              på arbetsorder {confirmation.orderNumber}, från {placeName(confirmation.locationId)}.
+              till {confirmation.orderNumber}, från {placeName(confirmation.locationId)}.
               {confirmedPart &&
                 ` Saldo där nu: ${formatQuantity(balanceAt(confirmedPart, confirmation.locationId), confirmedPart.unit)}.`}
             </div>
           )}
 
-          {openOrders.length > 0 && (
+          {(purpose !== "work_order" || openOrders.length > 0) && (
             <button
               className="panel-primary-button"
               type="submit"
               disabled={
-                saving || !workOrderId || !selectedPart || !quantityValid || !locationId || Boolean(lotReq.problem)
+                saving || !hasRecipient || !selectedPart || !quantityValid || !locationId || Boolean(lotReq.problem)
               }
             >
-              {saving ? "Registrerar..." : "Registrera uttag"}
+              {saving ? "Sparar..." : "Spara uttag"}
             </button>
           )}
         </form>
@@ -336,7 +390,7 @@ function WithdrawalsTab({
                   return (
                     <tr key={item.id}>
                       <td>{formatDateTime(item.created_at)}</td>
-                      <td>{order?.order_number ?? "Okänd arbetsorder"}</td>
+                      <td>{order ? orderLabel(order.order_number) : "Okänd arbetsorder"}</td>
                       <td>
                         {part ? (
                           <>

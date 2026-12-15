@@ -37,7 +37,7 @@ export const AUDIT_FILTERS: ReadonlyArray<{ label: string; actions: readonly str
     label: "Lösenord och inloggning",
     actions: ["user.password_reset", "user.password_changed", "session.reuse_detected"],
   },
-  { label: "Priser", actions: ["part.price_changed", "prices.changed"] },
+  { label: "Priser", actions: ["part.price_changed", "prices.changed", "company_details.changed"] },
   {
     label: "Arbetsordrar och fakturering",
     actions: [
@@ -238,6 +238,8 @@ export function describeEntry(entry: AuditEntry): string {
       return `Ändrade texten till kunden på order ${text(d.order_number)}`;
     case "prices.changed":
       return `Ändrade företagets priser: ${describeChanges(d.changes)}`;
+    case "company_details.changed":
+      return `Ändrade företagsuppgifterna på underlagen: ${describeChanges(d.changes)}`;
     case "customer.updated":
       return `Ändrade kunden ${text(d.name)}: ${describeChanges(d.changes)}${viaImport(entry)}`;
     case "customer.archived":

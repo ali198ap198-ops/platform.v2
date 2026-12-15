@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  profileForm,
+  stockDiffText,
   changeText,
   fieldLabel,
   problemText,
@@ -196,6 +198,10 @@ const DEFAULTS: IntegrationSettings = {
   "updated_at": null,
   "updated_by": null,
   "fields": {
+    "stock": [
+      { "name": "article_number", "kind": "text", "key": true, "required": false },
+      { "name": "quantity", "kind": "quantity", "key": false, "required": true }
+    ],
     "customers": [
       {
         "name": "customer_number",
@@ -655,5 +661,23 @@ describe("runs", () => {
     assert.equal(trialMatches({ ...trial, status: "failed" }, "customers", { size: 120 }), false);
     assert.equal(trialMatches(run({ file_size: 120 }), "customers", { size: 120 }), false);
     assert.equal(trialMatches(null, "customers", { size: 120 }), false);
+  });
+});
+
+describe("stock comparison and profiles", () => {
+  it("says how much Fältkoll differs from the ERP, in plain Swedish", () => {
+    const base = { part_id: "p", article_number: "HY-1", name: "Olja", unit: "l", ours: 5, theirs: 7.5, value: null };
+    assert.equal(stockDiffText({ ...base, diff: -2.5 }), "2,5 l färre i Fältkoll");
+    assert.equal(stockDiffText({ ...base, diff: 3 }), "3 l fler i Fältkoll");
+  });
+
+  it("fills the form from a profile and keeps the saved mapping for stock", () => {
+    const winbas = structuredClone(DEFAULTS.config);
+    winbas.stock = { columns: [{ field: "article_number", column: "Artikelnummer" }, { field: "quantity", column: "Lagersaldo" }], xml_root: "Saldon", xml_record: "Saldo" };
+    const form = profileForm({ key: "winbas", label: "Winbas", note: "", config: winbas }, DEFAULTS);
+    assert.equal(form.columns.stock?.quantity, "Lagersaldo");
+    const payload = settingsPayload(form, DEFAULTS.fields);
+    assert.ok("body" in payload);
+    assert.deepEqual(payload.body.config.stock?.columns.map((c) => c.column), ["Artikelnummer", "Lagersaldo"]);
   });
 });

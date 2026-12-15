@@ -210,7 +210,7 @@ def test_chat_falls_back_to_real_numbers_without_ollama(busy, monkeypatch):
     answer = response.json()["answer"]
     assert answer.startswith("AI-motorn svarar inte just nu")
     assert "MK-1001 Volvo L60H: Byt snart" in answer
-    assert "Inhämtning/åtgärd: cirka 1 h" in answer
+    assert "Inhämtning/byte i fält: cirka 1 h" in answer
     assert "ERS-1" in answer
     assert "MK-2002" not in answer
 
@@ -245,3 +245,77 @@ def test_unknown_tenant_gets_an_empty_but_valid_state():
         result = assistant_ops.snapshot(db, actor)
     assert result["stock"]["total"] == 0 and result["machines"]["items"] == []
     assert result["today"][0]["key"] == "calm"
+
+
+# ---------------------------------------------------------------------------
+# Återkommande fel, anskaffningstid, ovanligt uttag och svinn
+# ---------------------------------------------------------------------------
+
+def test_recurring_faults_are_named_in_the_reason(busy):
+    as_ = busy["as_"]
+    with TestingSessionLocal() as db:
+        worn = assistant_ops.machines(db, _actor(as_, "office"))[0]
+    assert worn["recurring"][0] == {"text": "Läcker igen", "times": 4}
+    assert "Återkommande fel: Läcker igen (4 ggr)" in worn["reason"]
+
+
+def test_procurement_is_zero_days_when_the_replacement_is_in_stock(busy):
+    as_ = busy["as_"]
+    with TestingSessionLocal() as db:
+        worn = assistant_ops.machines(db, _actor(as_, "office"))[0]
+    assert worn["procurement"] == {"days": 0, "missing_data": False, "text": "0 dagar (finns i eget lager)"}
+
+
+def test_procurement_uses_the_registered_lead_time_or_flags_missing_data(busy):
+    as_, seed = busy["as_"], busy["seed"]
+    with TestingSessionLocal() as db:
+        machine = db.get(assistant_ops.MachineDB, uuid.UUID(busy["lone"]["id"]))
+        missing = assistant_ops.procurement(db, as_.tenant_id, machine, [])
+    # Never a guessed number.
+    assert missing["days"] is None and missing["missing_data"] is True
+    made = as_("admin").post("/workshop/parts", json={
+        "article_number": "OKM-1", "name": "Motor Okänd modell", "unit_price": "10.00", "lead_time_days": 12,
+    })
+    assert made.status_code == 201, made.text
+    with TestingSessionLocal() as db:
+        machine = db.get(assistant_ops.MachineDB, uuid.UUID(busy["lone"]["id"]))
+        found = assistant_ops.procurement(db, as_.tenant_id, machine, [])
+    assert found["days"] == 12 and found["missing_data"] is False and "OKM-1" in found["text"]
+    assert seed  # the shop's own data only
+
+
+def test_unusually_high_usage_is_flagged(busy):
+    from datetime import timedelta
+
+    from app.workshop.common import now
+    from app.workshop.models import PartWithdrawalDB
+
+    as_, seed = busy["as_"], busy["seed"]
+    part_id = uuid.UUID(seed["part"]["id"])
+    with TestingSessionLocal() as db:
+        withdrawal = db.query(PartWithdrawalDB).filter_by(tenant_id=as_.tenant_id, part_id=part_id).first()
+        # 3 st two months ago (1 per 30 days normally), 1 + 6 now.
+        old = PartWithdrawalDB(tenant_id=as_.tenant_id, part_id=part_id, work_order_id=withdrawal.work_order_id,
+                               user_id=withdrawal.user_id, quantity=Decimal("3"), location_id=withdrawal.location_id,
+                               shortfall=Decimal("0"), created_at=now() - timedelta(days=60))
+        new = PartWithdrawalDB(tenant_id=as_.tenant_id, part_id=part_id, work_order_id=withdrawal.work_order_id,
+                               user_id=withdrawal.user_id, quantity=Decimal("6"), location_id=withdrawal.location_id,
+                               shortfall=Decimal("0"))
+        db.add_all([old, new])
+        db.commit()
+        usage = assistant_ops._high_usage(db, as_.tenant_id)
+    assert [u["part"].id for u in usage] == [part_id]
+    assert usage[0]["baseline"] == Decimal("1") and usage[0]["recent"] >= Decimal("7")
+    live = _live(as_, "warehouse")
+    assert live["stock"]["counts"]["high_usage"] == 1
+    assert any(i["kind"] == "high_usage" and "ovanligt högt uttag" in i["text"] for i in live["stock"]["items"])
+
+
+def test_live_points_and_machines_link_to_their_source(busy):
+    live = _live(busy["as_"], "office")
+    linked = [point for point in live["today"] if point["source"]]
+    assert linked and all(point["source"]["id"] for point in linked)
+    assert all(item["source"]["kind"] == "machine" for item in live["machines"]["items"])
+    tech = _live(busy["as_"], "tech")
+    # A technician has no customer register: machine links are plain text.
+    assert all(item["source"]["route"] is None for item in tech["machines"]["items"])

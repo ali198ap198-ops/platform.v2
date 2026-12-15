@@ -6,7 +6,8 @@ import { PATHS } from "../app/navigation";
 import type { UserRole } from "../shared/roles";
 import { useOffline } from "../offline/OfflineContext";
 import AssistantView from "./AssistantView";
-import { LIVE_QUESTIONS, LIVE_REFRESH_MS, hasAssistant, liveFigures, type Briefing } from "./assistant";
+import { LIVE_REFRESH_MS, hasAssistant, liveFigures, liveQuestions, type Briefing } from "./assistant";
+import { SourceLinks } from "./BriefingPanel";
 import type { Conversation } from "./types";
 
 function errorText(error: unknown, fallback: string): string {
@@ -230,9 +231,32 @@ function LiveStatus({ onAsk }: { onAsk: (question: string) => void }) {
                   <strong>{point.title}</strong>
                 </button>
                 <span className="muted"> {point.detail}</span>
+                {point.source && <SourceLinks sources={[point.source]} />}
               </li>
             ))}
           </ol>
+          {live.machines.items.length > 0 && (
+            <details className="live-machines">
+              <summary>Maskiner att byta eller bevaka ({live.machines.items.length})</summary>
+              <ul>
+                {live.machines.items.map((machine) => (
+                  <li key={machine.id}>
+                    <strong>{machine.label}</strong>{" "}
+                    <span className={`pill ${machine.status === "byt_snart" ? "warning" : ""}`}>
+                      {machine.status === "byt_snart" ? "Byt snart" : "Bevaka"}
+                    </span>
+                    <span className="muted"> {machine.reason}</span>
+                    <span className="muted"> Byte i fält: {machine.pickup.text}.</span>
+                    {machine.procurement && (
+                      <span className={machine.procurement.missing_data ? "live-missing" : "muted"}>
+                        {" "}Anskaffning: {machine.procurement.text}.
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
           {!live.stock.erp.available && <p className="live-note muted">{live.stock.erp.note}</p>}
         </>
       )}
@@ -255,7 +279,7 @@ function ChatPage({ role }: { role: UserRole }) {
         </div>
       </div>
       <LiveStatus onAsk={(question) => askRef.current?.(question)} />
-      <AssistantView role={role} showBriefing={false} questions={LIVE_QUESTIONS} askRef={askRef} />
+      <AssistantView role={role} showBriefing={false} questions={liveQuestions(role)} askRef={askRef} />
     </div>
   );
 }

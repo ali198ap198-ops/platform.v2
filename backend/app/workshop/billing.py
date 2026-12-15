@@ -16,17 +16,20 @@ for invoicing, and frozen in invoice_bases when the office marks it
 invoiced; after that it never changes.
 """
 
+import re
 import uuid
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.audit.service import AuditAction, record
 from app.core.config import settings
+from app.security.models import UserDB
 from app.workshop.common import commit, now
 from app.workshop.models import (
     CustomerDB,
@@ -315,6 +318,72 @@ def describe_machine(machine: MachineDB | None) -> str | None:
     return f"{text}, {machine.registration_number}" if machine.registration_number else text
 
 
+def person_name(email: str) -> str:
+    """"Patrik" for patrik@demo.se and "Anna Berg" for anna.berg@...; the
+    address itself when its first part is not a name (as personName in
+    the frontend)."""
+    words = [word for word in re.split(r"[._-]+", email.split("@")[0]) if word]
+    if not words or not all(word.isalpha() for word in words):
+        return email
+    return " ".join(word[:1].upper() + word[1:].lower() for word in words)
+
+
+def _local_day(moment: datetime | None) -> date | None:
+    return moment.astimezone(ZoneInfo(settings.WORKSHOP_TIMEZONE)).date() if moment else None
+
+
+def work_facts(db: Session, tenant_id: uuid.UUID, work_order: WorkOrderDB) -> dict:
+    """What an invoice basis needs besides its rows, so that whoever
+    invoices it sees what was done, when, by whom and for which order:
+    the customer number (of the billed customer once invoiced), what the
+    customer ordered, the days the work was done (from the recorded work
+    sessions, else the day the order was completed), the technicians, and
+    the machine's number and registration.
+
+    Read from the order, its sessions and the registers; nothing here is
+    priced, so it is not part of the frozen basis."""
+    frozen = basis_of(db, tenant_id, work_order.id)
+    machine, customer = machine_and_customer(db, tenant_id, work_order)
+    if frozen is not None:
+        customer = db.scalar(
+            select(CustomerDB).where(CustomerDB.id == frozen.customer_id, CustomerDB.tenant_id == tenant_id)
+        ) if frozen.customer_id is not None else None
+    days = sorted({_local_day(session.started_at) for session in work_order.sessions if session.started_at})
+    if not days and work_order.completed_at is not None:
+        days = [_local_day(work_order.completed_at)]
+    # The technicians in the order they first worked on it, then whoever
+    # marked it done.
+    user_ids: list[uuid.UUID] = []
+    for session in sorted(
+        (session for session in work_order.sessions if session.user_id and session.started_at),
+        key=lambda session: session.started_at,
+    ):
+        if session.user_id not in user_ids:
+            user_ids.append(session.user_id)
+    if work_order.completed_by is not None and work_order.completed_by not in user_ids:
+        user_ids.append(work_order.completed_by)
+    emails = dict(db.execute(
+        select(UserDB.id, UserDB.email).where(UserDB.id.in_(user_ids), UserDB.tenant_id == tenant_id)
+    ).all()) if user_ids else {}
+    return {
+        "customer_number": customer.customer_number if customer is not None else None,
+        "order_text": work_order.description,
+        "work_from": days[0] if days else None,
+        "work_to": days[-1] if days else None,
+        "technicians": [person_name(emails[user_id]) for user_id in user_ids if user_id in emails],
+        "machine_number": machine.machine_number if machine is not None else None,
+        "registration_number": machine.registration_number if machine is not None else None,
+    }
+
+
+def work_days_text(facts: dict) -> str | None:
+    """"2026-12-14", or "2026-12-12 – 2026-12-14" over several days."""
+    first, last = facts["work_from"], facts["work_to"]
+    if first is None:
+        return None
+    return first.isoformat() if first == last else f"{first.isoformat()} – {last.isoformat()}"
+
+
 def basis_of(db: Session, tenant_id: uuid.UUID, work_order_id: uuid.UUID) -> InvoiceBasisDB | None:
     return db.scalar(
         select(InvoiceBasisDB).where(
@@ -352,6 +421,77 @@ def update_prices(db: Session, tenant_id: uuid.UUID, user_id: uuid.UUID, data) -
         commit(db, unique_constraint="workshop_settings_pkey",
                duplicate_detail="The change conflicted with a concurrent change. Try again.")
         return company_prices(db, tenant_id)
+    except Exception:
+        db.rollback()
+        raise
+
+
+# -------------------------
+# The seller on customer documents
+# -------------------------
+
+# What a Swedish invoice basis says about the seller, and the placeholder
+# shown while it is not given. Never invented: an empty field is printed as
+# its placeholder so that it is easy to find and fill in.
+COMPANY_FIELDS: dict[str, str] = {
+    "legal_name": "[FYLL I: BOLAGSNAMN]",
+    "org_number": "[FYLL I: ORG.NR]",
+    "vat_number": "[FYLL I: MOMSREG.NR]",
+    "address": "[FYLL I: ADRESS]",
+    "phone": "[FYLL I: TELEFON]",
+    "email": "[FYLL I: E-POST]",
+    "bankgiro": "[FYLL I: BANKGIRO]",
+    "payment_terms": "[FYLL I: BETALNINGSVILLKOR]",
+}
+
+
+def company_details(db: Session, tenant_id: uuid.UUID) -> dict:
+    """The company's own details; None for what is not given. f_skatt is
+    True, False or None (not given)."""
+    row = db.get(WorkshopSettingsDB, tenant_id)
+    stored = (row.company_details if row is not None else None) or {}
+    result = {field: (stored.get(field) or None) for field in COMPANY_FIELDS}
+    result["f_skatt"] = stored.get("f_skatt")
+    return result
+
+
+def seller_lines(details: dict, fallback_name: str) -> list[str]:
+    """The seller's details as printed on a customer document, with a
+    placeholder for each one that is missing."""
+    def value(field: str) -> str:
+        return details.get(field) or COMPANY_FIELDS[field]
+
+    name = details.get("legal_name") or fallback_name or COMPANY_FIELDS["legal_name"]
+    f_skatt = {True: "Godkänd för F-skatt", False: "Ej godkänd för F-skatt"}.get(
+        details.get("f_skatt"), "[FYLL I: F-SKATT]")
+    return [
+        f"{name} · Org.nr {value('org_number')} · Momsreg.nr {value('vat_number')} · {f_skatt}",
+        f"{value('address')} · Tel {value('phone')} · {value('email')} · Bankgiro {value('bankgiro')}",
+    ]
+
+
+def update_company_details(db: Session, tenant_id: uuid.UUID, user_id: uuid.UUID, data: dict) -> dict:
+    """Save the details; logged with what changed."""
+    try:
+        before = company_details(db, tenant_id)
+        row = db.get(WorkshopSettingsDB, tenant_id, with_for_update=True)
+        if row is None:
+            prices = company_prices(db, tenant_id)
+            row = WorkshopSettingsDB(tenant_id=tenant_id, **{field: getattr(prices, field) for field in PRICE_FIELDS})
+            row.updated_at = now()
+            row.updated_by = user_id
+            db.add(row)
+        cleaned = {field: ((data.get(field) or "").strip() or None) for field in COMPANY_FIELDS}
+        cleaned["f_skatt"] = data.get("f_skatt")
+        changes = {field: {"from": before.get(field), "to": cleaned[field]}
+                   for field in cleaned if before.get(field) != cleaned[field]}
+        row.company_details = cleaned
+        if changes:
+            record(db, AuditAction.COMPANY_DETAILS_CHANGED, tenant_id=tenant_id, actor_id=user_id,
+                   entity_type="workshop_settings", entity_id=None, details={"changes": changes})
+        commit(db, unique_constraint="workshop_settings_pkey",
+               duplicate_detail="The change conflicted with a concurrent change. Try again.")
+        return company_details(db, tenant_id)
     except Exception:
         db.rollback()
         raise
