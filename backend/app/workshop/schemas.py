@@ -156,6 +156,8 @@ class WorkOrderCreate(BaseModel):
     assigned_to: uuid.UUID | None = None
     priority: WorkOrderPriority = "normal"
     planned_date: date | None = None
+    # The customer's "Er referens" (a name, requisition or PO number).
+    customer_reference: str | None = Field(default=None, max_length=100)
 
 
 class WorkOrderResponse(BaseModel):
@@ -171,6 +173,7 @@ class WorkOrderResponse(BaseModel):
     work_text: str | None = None
     priority: WorkOrderPriority = "normal"
     planned_date: date | None = None
+    customer_reference: str | None = None
     # The start of the running work session, and the seconds of the
     # finished ones.
     timer_started_at: datetime | None = None
@@ -207,6 +210,7 @@ class WorkOrderUpdate(BaseModel):
     # the company's.
     hourly_rate: Price | None = None
     machine_id: uuid.UUID | None = None
+    customer_reference: str | None = Field(default=None, max_length=100)
 
 
 class ClockAction(BaseModel):
@@ -512,6 +516,7 @@ class InvoiceFacts(BaseModel):
     """What the invoice basis says besides its rows (billing.work_facts)."""
 
     customer_number: str | None
+    customer_reference: str | None = None
     # What the customer ordered: the order's description.
     order_text: str | None
     # The first and last day work was done.

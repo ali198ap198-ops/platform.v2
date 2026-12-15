@@ -249,10 +249,11 @@ export function invoiceBasisPdf(state: State, orderId: string): FileAnswer {
   blocks.push({ kind: "space", height: 10 });
   const billed = basis.billed_to;
   const customer = detail.customer;
-  const party = billed
+  let party = billed
     ? customerLines(billed.customer_name ?? null, billed.customer_org_number ?? null, billed.customer_address ?? null, null, billed.customer_email ?? null)
     : customerLines(customer?.name ?? null, customer?.org_number ?? null, customer?.address ?? null, null, customer?.email ?? null);
   const machine = billed ? billed.machine ?? "Ingen maskin angiven" : machineLines(detail.machine);
+  if (order.customer_reference) party += `\nEr referens: ${order.customer_reference}`;
   blocks.push(twoColumns("FAKTURERAS TILL", party, "MASKIN", machine));
   const terms = (billed ? billed.customer_terms : customer?.terms) || paymentTerms(state);
   blocks.push({ kind: "space", height: 6 }, { kind: "text", text: `Betalningsvillkor: ${terms}` });

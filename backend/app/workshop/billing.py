@@ -367,6 +367,7 @@ def work_facts(db: Session, tenant_id: uuid.UUID, work_order: WorkOrderDB) -> di
     ).all()) if user_ids else {}
     return {
         "customer_number": customer.customer_number if customer is not None else None,
+        "customer_reference": work_order.customer_reference,
         "order_text": work_order.description,
         "work_from": days[0] if days else None,
         "work_to": days[-1] if days else None,

@@ -149,6 +149,7 @@ export const FIELD_LABELS: Record<MappingKey, Record<string, string>> = {
     address: "Adress",
     email: "E-post",
     terms: "Villkor",
+    customer_reference: "Er referens",
     machine: "Maskin",
     machine_number: "Maskinnummer",
     registration_number: "Registreringsnummer",

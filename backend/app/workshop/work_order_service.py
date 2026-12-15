@@ -54,7 +54,13 @@ SECONDS_PER_QUARTER = 900
 # Fields on a work order that only the office may change.
 OFFICE_FIELDS = {
     "description", "assigned_to", "billed_hours", "priority", "planned_date", "hourly_rate", "machine_id",
+    "customer_reference",
 }
+
+
+def _reference(value: str | None) -> str | None:
+    """The customer's reference as written, or None when blank."""
+    return (value or "").strip() or None
 CLOCK_RUNS_FOR_SOMEONE_ELSE = "The clock on this work order runs for someone else. Pause it first."
 MACHINE_ARCHIVED = "The machine is archived"
 CUSTOMER_ARCHIVED = "The machine's customer is archived"
@@ -264,6 +270,7 @@ class WorkOrderService:
             assigned_to=data.assigned_to,
             priority=data.priority,
             planned_date=data.planned_date,
+            customer_reference=_reference(data.customer_reference),
         )
         db.add(work_order)
         # The pre-check above gives a friendly error in the common case;
@@ -312,6 +319,8 @@ class WorkOrderService:
                 work_order.priority = data.priority
             if "planned_date" in fields:
                 work_order.planned_date = data.planned_date
+            if "customer_reference" in fields:
+                work_order.customer_reference = _reference(data.customer_reference)
             if "machine_id" in fields and data.machine_id != work_order.machine_id:
                 if work_order.status in CLOSED_STATUSES:
                     raise conflict(WORK_ORDER_CLOSED)
