@@ -520,6 +520,9 @@ export type State = {
   purchaseOrders: PurchaseOrder[];
   locationLevels: LocationLevel[];
   plannedParts: PlannedPart[];
+  // The seller's details on customer documents (optional: older saved
+  // demo data has none).
+  companyDetails?: Record<string, unknown> | null;
   audit: AuditEntry[];
   // Idempotency-Key -> the answer given, so a change sent again is made once.
   answers: Record<string, StoredAnswer>;

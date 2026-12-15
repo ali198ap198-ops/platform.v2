@@ -310,6 +310,8 @@ export function completeOrder(state: State, actor: Actor, id: string, body: Body
   const order = getOrder(state, id);
   checkMayWorkOn(order, actor);
   if (CLOSED.includes(order.status)) throw conflict("The work order is already completed");
+  // The standing orders for internal and warranty material (stock.ts).
+  if (order.order_number === "INTERN" || order.order_number === "GARANTI") throw conflict("Internal material orders are never completed or invoiced");
   stopClock(state, order.id, pressed);
   if (workText !== null) writeText(state, order, workText, order.work_text, pressed, actor.id);
   order.billed_hours = billableHours(workedSeconds(state, order.id));

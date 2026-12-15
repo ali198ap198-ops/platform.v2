@@ -34,6 +34,7 @@ export const DEMO_USERS: [string, UserRole][] = [
   ["lager@demo.se", "warehouse"],
   ["patrik@demo.se", "technician"],
   ["sara@demo.se", "technician"],
+  ["revisor@demo.se", "viewer"],
 ];
 
 const CUSTOMERS: Record<string, [string, string, string, string | null]> = {
