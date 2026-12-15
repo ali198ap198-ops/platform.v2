@@ -1765,3 +1765,19 @@
     background: var(--color-bg);
   }
 }
+
+/* Snabbuttag: who it goes to and the quick quantity buttons. */
+.quick-purpose {
+  margin: 0 0 var(--space-3);
+}
+
+.quick-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-self: end;
+}
+
+.quick-steps .button {
+  min-width: 52px;
+}

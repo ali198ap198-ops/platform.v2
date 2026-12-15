@@ -72,7 +72,13 @@ def _decode(content: bytes, encoding: str) -> str:
         return content[3:].decode("utf-8")
     if content.startswith((b"\xff\xfe", b"\xfe\xff")):
         raise UnicodeError("UTF-16 is not supported")
-    return content.decode(encoding)
+    # Text that is valid UTF-8 is read as UTF-8 whatever the setting says:
+    # a Windows-1252 file with å, ä or ö is never valid UTF-8, but UTF-8 read
+    # as Windows-1252 silently turns "Åkeri" into "Ã…keri".
+    try:
+        return content.decode("utf-8")
+    except UnicodeDecodeError:
+        return content.decode(encoding)
 
 
 def _cell(text: str | None) -> str | None:

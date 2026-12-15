@@ -20,6 +20,8 @@ from app.audit.service import AuditAction, record
 from app.security.models import UserDB
 from app.security.permissions import ASSIGNABLE_ROLES, Permission, has_permission
 from app.workshop.common import (
+    INTERNAL_ORDER_NOT_COMPLETED,
+    INTERNAL_ORDER_NUMBERS,
     CLOSED_STATUSES,
     WORK_ORDER_CLOSED,
     check_may_work_on,
@@ -425,6 +427,8 @@ class WorkOrderService:
             pressed = action_time(data.at)
             work_order = get_work_order(db, tenant_id, work_order_id, lock=True)
             check_may_work_on(work_order, user_id, role)
+            if work_order.order_number in INTERNAL_ORDER_NUMBERS:
+                raise conflict(INTERNAL_ORDER_NOT_COMPLETED)
             if work_order.status in CLOSED_STATUSES:
                 raise conflict("The work order is already completed")
 

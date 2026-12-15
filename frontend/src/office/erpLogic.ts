@@ -3,7 +3,7 @@
 // for errors, runs and orders waiting for export.
 
 export type ErpEntity = "customers" | "parts";
-export type MappingKey = "customers" | "parts" | "invoice_orders" | "invoice_lines";
+export type MappingKey = "customers" | "parts" | "stock" | "invoice_orders" | "invoice_lines";
 
 export type FieldInfo = { name: string; kind: string; key: boolean; required: boolean };
 export type ColumnMap = { field: string; column: string };
@@ -36,6 +36,8 @@ export type IntegrationConfig = {
   decimal_units: string[];
   customers: EntityMapping;
   parts: EntityMapping;
+  // The ERP's stock balances, read only to compare with Fältkoll's.
+  stock?: EntityMapping;
   invoices: InvoiceMapping;
 };
 
@@ -106,6 +108,7 @@ export type PendingInvoices = { export_invoices_from: string | null; orders: Pen
 export const MAPPING_TITLES: Record<MappingKey, string> = {
   customers: "Kunder",
   parts: "Artiklar",
+  stock: "Lagersaldon (bara jämförelse)",
   invoice_orders: "Fakturaunderlag: order",
   invoice_lines: "Fakturaunderlag: rader",
 };
@@ -129,6 +132,10 @@ export const FIELD_LABELS: Record<MappingKey, Record<string, string>> = {
     unit: "Enhet",
     unit_price: "Försäljningspris",
     purchase_price: "Inköpspris",
+  },
+  stock: {
+    article_number: "Artikelnummer",
+    quantity: "Saldo",
   },
   invoice_orders: {
     order_number: "Ordernummer",
@@ -183,6 +190,8 @@ const XML_KEYS = [
   "customers_record",
   "parts_root",
   "parts_record",
+  "stock_root",
+  "stock_record",
   "invoices_root",
   "invoices_order",
   "invoices_lines",
@@ -195,6 +204,8 @@ export const XML_LABELS: Record<XmlKey, string> = {
   customers_record: "Kunder: en kund",
   parts_root: "Artiklar: rotelement",
   parts_record: "Artiklar: en artikel",
+  stock_root: "Lagersaldon: rotelement",
+  stock_record: "Lagersaldon: ett saldo",
   invoices_root: "Fakturaunderlag: rotelement",
   invoices_order: "Fakturaunderlag: en order",
   invoices_lines: "Fakturaunderlag: radlistan",
@@ -226,11 +237,23 @@ export type SettingsForm = {
   articles: Record<ArticleKey, string>;
 };
 
-const MAPPING_KEYS: MappingKey[] = ["customers", "parts", "invoice_orders", "invoice_lines"];
+const MAPPING_KEYS: MappingKey[] = ["customers", "parts", "stock", "invoice_orders", "invoice_lines"];
+
+// What the backend uses when settings were saved before stock balances
+// existed (app/workshop/integration/settings.py default_stock_mapping).
+const DEFAULT_STOCK: EntityMapping = {
+  columns: [
+    { field: "article_number", column: "Artikelnr" },
+    { field: "quantity", column: "Saldo" },
+  ],
+  xml_root: "Saldon",
+  xml_record: "Saldo",
+};
 
 function mappingColumns(config: IntegrationConfig, key: MappingKey): ColumnMap[] {
   if (key === "customers") return config.customers.columns;
   if (key === "parts") return config.parts.columns;
+  if (key === "stock") return (config.stock ?? DEFAULT_STOCK).columns;
   return key === "invoice_orders" ? config.invoices.order_columns : config.invoices.line_columns;
 }
 
@@ -239,7 +262,7 @@ export function settingsForm(settings: IntegrationSettings): SettingsForm {
   const columns = {} as Record<MappingKey, Record<string, string>>;
   for (const key of MAPPING_KEYS) {
     const mapped = new Map(mappingColumns(config, key).map((item) => [item.field, item.column]));
-    columns[key] = Object.fromEntries(settings.fields[key].map((field) => [field.name, mapped.get(field.name) ?? ""]));
+    columns[key] = Object.fromEntries((settings.fields[key] ?? []).map((field) => [field.name, mapped.get(field.name) ?? ""]));
   }
   return {
     file_format: config.file_format,
@@ -256,6 +279,8 @@ export function settingsForm(settings: IntegrationSettings): SettingsForm {
       customers_record: config.customers.xml_record,
       parts_root: config.parts.xml_root,
       parts_record: config.parts.xml_record,
+      stock_root: (config.stock ?? DEFAULT_STOCK).xml_root,
+      stock_record: (config.stock ?? DEFAULT_STOCK).xml_record,
       invoices_root: config.invoices.xml_root,
       invoices_order: config.invoices.xml_order,
       invoices_lines: config.invoices.xml_lines,
@@ -289,8 +314,8 @@ export function settingsPayload(
   for (const key of MAPPING_KEYS) {
     const list: ColumnMap[] = [];
     const seen = new Set<string>();
-    for (const field of fields[key]) {
-      const column = (form.columns[key][field.name] ?? "").trim();
+    for (const field of fields[key] ?? []) {
+      const column = (form.columns[key]?.[field.name] ?? "").trim();
       const label = `${MAPPING_TITLES[key]}, ${fieldLabel(key, field.name)}`;
       if (!column) {
         if (field.key || field.required) return { problem: `${label}: måste finnas i filen.` };
@@ -360,6 +385,7 @@ export function settingsPayload(
         decimal_units: units,
         customers: { columns: mapped.customers, xml_root: xml.customers_root, xml_record: xml.customers_record },
         parts: { columns: mapped.parts, xml_root: xml.parts_root, xml_record: xml.parts_record },
+        ...(fields.stock ? { stock: { columns: mapped.stock, xml_root: xml.stock_root, xml_record: xml.stock_record } } : {}),
         invoices: {
           order_columns: mapped.invoice_orders,
           line_columns: mapped.invoice_lines,
@@ -538,4 +564,43 @@ export function trialMatches(
   file: { size: number } | null,
 ): boolean {
   return Boolean(run && file && run.dry_run && run.status === "succeeded" && run.entity === entity && run.file_size === file.size);
+}
+
+// -------------------------
+// Profiles and the stock comparison
+// -------------------------
+
+export type ErpProfile = { key: string; label: string; note: string; config: IntegrationConfig };
+
+/** The form for a profile, keeping the company's invoice start date. */
+export function profileForm(profile: ErpProfile, settings: IntegrationSettings): SettingsForm {
+  return settingsForm({ ...settings, config: profile.config });
+}
+
+export type StockDiff = {
+  part_id: string;
+  article_number: string;
+  name: string;
+  unit: string;
+  ours: number;
+  theirs: number;
+  diff: number;
+  // Only for roles that see prices.
+  value: number | null;
+};
+
+export type StockComparison = {
+  run_id: string | null;
+  file_name: string | null;
+  read_at: string | null;
+  articles: number;
+  unknown: number;
+  diffs: StockDiff[];
+};
+
+/** "Fältkoll 5, affärssystemet 7,5: 2,5 l färre i Fältkoll". */
+export function stockDiffText(diff: StockDiff): string {
+  const amount = Math.abs(diff.diff).toLocaleString("sv-SE", { maximumFractionDigits: 3 });
+  const direction = diff.diff < 0 ? "färre" : "fler";
+  return `${amount} ${diff.unit} ${direction} i Fältkoll`;
 }

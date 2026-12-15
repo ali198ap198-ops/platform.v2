@@ -258,9 +258,14 @@ export type PartWithdrawal = {
   created_at: string;
 };
 
+export type WithdrawalPurpose = "work_order" | "warranty" | "internal";
+
 export type PartWithdrawalCreate = {
   part_id: string;
-  work_order_id: string;
+  // work_order: onto work_order_id; warranty/internal: the company's
+  // standing GARANTI/INTERN order (never invoiced).
+  purpose?: WithdrawalPurpose;
+  work_order_id?: string | null;
   quantity: number;
   // Default: the user's van, else the part's location, else the company's.
   location_id?: string | null;

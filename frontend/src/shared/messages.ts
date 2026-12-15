@@ -10,6 +10,8 @@ const BACKEND_MESSAGES: Record<string, string> = {
   "Article number already exists":
     "Numret används redan som artikelnummer eller alias för en artikel.",
   "Part not found": "Artikeln hittades inte.",
+  "Internal material orders are never completed or invoiced":
+    "Intern verkstad och Garanti/reklamation samlar material och klarmarkeras aldrig.",
   "Work order not found": "Arbetsordern hittades inte.",
   // Older backends block a withdrawal beyond stock; v2 registers it and
   // flags the part for counting.
@@ -286,6 +288,7 @@ const VALIDATION_MESSAGES: [string, string][] = [
   ["Call-outs are whole numbers", "Framkörning anges i hela antal."],
   ["Kilometres have at most one decimal", "Kilometer anges med högst en decimal."],
   ["value is not a valid email address", "E-postadressen ser inte rätt ut."],
+  ["Choose a work order", "Välj arbetsorder, eller Garanti/reklamation eller Intern verkstad."],
 ];
 
 function validationTranslation(detail: unknown): string | null {

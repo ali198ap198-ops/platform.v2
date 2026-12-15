@@ -2865,7 +2865,7 @@ class StockMovementDB(Base):
 
 INTEGRATION_SYSTEMS = ("pyramid",)
 INTEGRATION_DIRECTIONS = ("import", "export")
-INTEGRATION_ENTITIES = ("customers", "parts", "invoices")
+INTEGRATION_ENTITIES = ("customers", "parts", "invoices", "stock")
 INTEGRATION_FILE_FORMATS = ("csv", "xml")
 INTEGRATION_STATUSES = ("succeeded", "failed")
 

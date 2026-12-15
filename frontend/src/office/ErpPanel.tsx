@@ -16,12 +16,15 @@ import {
   changeText,
   fieldLabel,
   problemText,
+  profileForm,
   runSummary,
   runTitle,
   settingsForm,
   settingsPayload,
+  stockDiffText,
   trialMatches,
   type ErpEntity,
+  type ErpProfile,
   type FileFormat,
   type IntegrationRun,
   type IntegrationRunDetail,
@@ -29,6 +32,7 @@ import {
   type MappingKey,
   type PendingInvoices,
   type SettingsForm,
+  type StockComparison,
 } from "./erpLogic";
 import type { Person } from "../shared/jobTypes";
 
@@ -110,11 +114,14 @@ function ErpPanel({ apiRequest, currentUser }: Props) {
         <InvoiceExport apiRequest={apiRequest} version={version} onChanged={changed} onSettings={() => setSection("settings")} />
       )}
       {section === "import" && (
-        <ImportForm
-          apiRequest={apiRequest}
-          format={settings.config.file_format}
-          onChanged={changed}
-        />
+        <>
+          <ImportForm
+            apiRequest={apiRequest}
+            format={settings.config.file_format}
+            onChanged={changed}
+          />
+          <StockCompare apiRequest={apiRequest} format={settings.config.file_format} version={version} onChanged={changed} />
+        </>
       )}
       {section === "runs" && (
         <RunList apiRequest={apiRequest} currentUser={currentUser} directory={directory} version={version} onChanged={changed} />
@@ -508,7 +515,7 @@ function RunList({
 // Settings
 // -------------------------
 
-const MAPPINGS: MappingKey[] = ["customers", "parts", "invoice_orders", "invoice_lines"];
+const MAPPINGS: MappingKey[] = ["customers", "parts", "stock", "invoice_orders", "invoice_lines"];
 
 function SettingsPanel({
   apiRequest,
@@ -556,7 +563,11 @@ function SettingsPanel({
 
   return (
     <form className="job-card job-form erp-settings" onSubmit={(event) => void submit(event)}>
-      <h2>Filer till och från Pyramid</h2>
+      <h2>Filer till och från affärssystemet</h2>
+      <ProfilePicker apiRequest={apiRequest} onPick={(profile) => {
+        setForm(profileForm(profile, settings));
+        setNotice(`${profile.label} är ifyllt. ${profile.note} Spara när det stämmer.`);
+      }} />
       <p className="job-note">
         Ställ in filerna som Pyramids import och export vill ha dem. Fält utan kolumn finns inte i filen.
         {csv && !form.has_header ? " Utan rubrikrad anges kolumnens nummer, 1 för den första." : ""}
@@ -627,14 +638,14 @@ function SettingsPanel({
       {MAPPINGS.map((mapping) => (
         <fieldset key={mapping} className="erp-mapping">
           <legend>{MAPPING_TITLES[mapping]}</legend>
-          {settings.fields[mapping].map((field) => (
+          {(settings.fields[mapping] ?? []).map((field) => (
             <label key={field.name} className="job-field">
               <span>
                 {fieldLabel(mapping, field.name)}
                 {field.key || field.required ? " *" : ""}
               </span>
               <input
-                value={form.columns[mapping][field.name] ?? ""}
+                value={form.columns[mapping]?.[field.name] ?? ""}
                 maxLength={100}
                 inputMode={csv && !form.has_header ? "numeric" : undefined}
                 placeholder={field.key || field.required ? "" : "Finns inte i filen"}
@@ -692,6 +703,160 @@ function SettingsPanel({
         Spara inställningar
       </button>
     </form>
+  );
+}
+
+// -------------------------
+// Profiles and the stock comparison
+// -------------------------
+
+function ProfilePicker({ apiRequest, onPick }: { apiRequest: ApiRequest; onPick: (profile: ErpProfile) => void }) {
+  const [profiles, setProfiles] = useState<ErpProfile[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    (apiRequest(`${BASE}/profiles`) as Promise<ErpProfile[]>).then(
+      (loaded) => {
+        if (!cancelled) setProfiles(loaded);
+      },
+      () => undefined,
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [apiRequest]);
+  if (!profiles.length) return null;
+  return (
+    <div className="erp-profiles">
+      <span className="job-muted">Utgå från:</span>
+      {profiles.map((profile) => (
+        <button key={profile.key} type="button" className="button secondary" onClick={() => onPick(profile)}>
+          {profile.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function StockCompare({
+  apiRequest,
+  format,
+  version,
+  onChanged,
+}: {
+  apiRequest: ApiRequest;
+  format: FileFormat;
+  version: number;
+  onChanged: () => void;
+}) {
+  const [comparison, setComparison] = useState<StockComparison | null>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [run, setRun] = useState<IntegrationRunDetail | null>(null);
+  const [inputKey, setInputKey] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    (apiRequest(`${BASE}/stock-comparison`) as Promise<StockComparison>).then(
+      (loaded) => {
+        if (!cancelled) setComparison(loaded);
+      },
+      () => undefined,
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [apiRequest, version]);
+
+  async function send() {
+    if (!file || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const result = (await apiRequest(`${BASE}/import-stock`, { method: "POST", body: form })) as IntegrationRunDetail;
+      setRun(result);
+      if (result.status === "succeeded") {
+        setFile(null);
+        setInputKey((value) => value + 1);
+      }
+      onChanged();
+    } catch (err) {
+      setError(workshopErrorMessage(err, "Kunde inte läsa saldofilen."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="job-card job-form">
+      <h2>Jämför lagersaldon med affärssystemet</h2>
+      <p className="job-note">
+        Läs in en saldolista från Pyramid eller Winbas (artikelnummer och saldo). Fältkolls saldon ändras aldrig av filen:
+        den visar bara var siffrorna skiljer sig, så att ni kan räkna om eller rätta i rätt system.
+      </p>
+      <label className="job-field">
+        <span>Saldofil ({format === "csv" ? "CSV" : "XML"}, kolumner enligt Inställningar → Lagersaldon)</span>
+        <input
+          key={inputKey}
+          type="file"
+          accept={format === "csv" ? ".csv,.txt,text/csv,text/plain" : ".xml,application/xml,text/xml"}
+          onChange={(event) => {
+            setFile(event.target.files?.[0] ?? null);
+            setRun(null);
+          }}
+        />
+      </label>
+      <div className="job-actions">
+        <button type="button" className="button primary" disabled={busy || !file} onClick={() => void send()}>
+          <FileUp size={18} /> Läs in och jämför
+        </button>
+      </div>
+      {error && <p className="job-error">{error}</p>}
+      {run && run.status === "failed" && <RunResult run={run} />}
+      {comparison?.run_id && (
+        <>
+          <p className="job-note">
+            Jämfört med {comparison.file_name}, inläst {comparison.read_at ? formatDateTime(comparison.read_at) : ""}:{" "}
+            {comparison.articles} artiklar
+            {comparison.unknown > 0 ? `, varav ${comparison.unknown} som inte finns i Fältkoll` : ""}.
+          </p>
+          {comparison.diffs.length === 0 ? (
+            <p className="job-success" role="status">Alla saldon stämmer med affärssystemet.</p>
+          ) : (
+            <div className="data-table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Artikel</th>
+                    <th>Fältkoll</th>
+                    <th>Affärssystemet</th>
+                    <th>Skillnad</th>
+                    {comparison.diffs.some((diff) => diff.value !== null) && <th>Värde</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {comparison.diffs.map((diff) => (
+                    <tr key={diff.part_id}>
+                      <td>
+                        <Link to={`/lager/artiklar?artikel=${diff.part_id}`}>
+                          <strong>{diff.article_number}</strong> {diff.name}
+                        </Link>
+                      </td>
+                      <td>{diff.ours.toLocaleString("sv-SE")}</td>
+                      <td>{diff.theirs.toLocaleString("sv-SE")}</td>
+                      <td>{stockDiffText(diff)}</td>
+                      {diff.value !== null && <td>{formatMoney(diff.value)}</td>}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
+    </section>
   );
 }
 
