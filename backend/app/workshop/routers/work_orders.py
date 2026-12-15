@@ -16,7 +16,7 @@ from app.workshop.dependencies import (
     work_order_manager,
 )
 from app.workshop.field_service import field_service
-from app.workshop.work_order_service import work_order_service
+from app.workshop.work_order_service import billing_check, work_order_service
 
 
 router = APIRouter(prefix="/work-orders")
@@ -63,6 +63,18 @@ def get_service_report(
     parts with batches and serial numbers, travel and photos. No prices."""
     pdf, name = documents.service_report(db, actor.tenant_id, work_order_id)
     return attachment(pdf, documents.PDF_MEDIA_TYPE, name)
+
+
+@router.get("/{work_order_id}/billing-check")
+def get_billing_check(
+    work_order_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(invoicer),
+):
+    """Suspected invoice leakage for the office before invoicing: many
+    hours without material, rows at 0 kr, low margin, hours under the clock.
+    Internal: never on a customer document."""
+    return {"warnings": billing_check(db, actor.tenant_id, work_order_id)}
 
 
 @router.get("/{work_order_id}/invoice-basis.pdf", response_class=Response)

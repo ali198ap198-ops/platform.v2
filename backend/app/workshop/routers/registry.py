@@ -136,6 +136,25 @@ def update_prices(
     return billing.update_prices(db, actor.tenant_id, actor.user_id, data)
 
 
+@router.get("/company-details", response_model=schemas.CompanyDetails)
+def get_company_details(
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(viewer),
+):
+    """The company as seller on service reports and invoice bases."""
+    return billing.company_details(db, actor.tenant_id)
+
+
+@router.put("/company-details", response_model=schemas.CompanyDetails)
+def update_company_details(
+    data: schemas.CompanyDetails,
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(invoicer),
+):
+    """Set the company's details. Empty fields are printed as placeholders."""
+    return billing.update_company_details(db, actor.tenant_id, actor.user_id, data.model_dump())
+
+
 @router.get("/machines/{machine_id}/history", response_model=list[schemas.MachineHistoryEntry])
 def get_machine_history(
     machine_id: uuid.UUID,

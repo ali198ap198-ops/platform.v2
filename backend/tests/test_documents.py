@@ -395,3 +395,50 @@ def test_csv_writes_numbers_the_swedish_way_and_never_a_formula():
         ["'@SUM(A1)", "1200,5", "-3,50", "Ja"],
         ["Vanlig; text", "0", "", "Nej"],
     ]
+
+
+# -------------------------
+# The seller and nothing internal on customer documents
+# -------------------------
+
+def test_missing_company_details_are_easy_to_find_placeholders(shop, storage):
+    _, users, as_ = shop
+    _, _, _, order = job_with_everything(as_, users, storage)
+    for kind in ("invoice-basis", "service-report"):
+        text = plain(pdf_text(as_("admin").get(f"/workshop/work-orders/{order['id']}/{kind}.pdf")))
+        for placeholder in ("[FYLL I: ORG.NR]", "[FYLL I: MOMSREG.NR]", "[FYLL I: F-SKATT]", "[FYLL I: BANKGIRO]",
+                            "[FYLL I: ADRESS]", "[FYLL I: TELEFON]", "[FYLL I: E-POST]"):
+            assert placeholder in text, (kind, placeholder)
+
+
+def test_the_seller_is_printed_as_the_office_saved_it(shop, storage):
+    _, users, as_ = shop
+    _, _, _, order = job_with_everything(as_, users, storage)
+    details = {"legal_name": "Testverkstan AB", "org_number": "559999-0001", "vat_number": "SE559999000101",
+               "f_skatt": True, "address": "Verkstadsgatan 1, 123 45 Ort", "phone": "010-000 00 00",
+               "email": "faktura@example.se", "bankgiro": "000-0000", "payment_terms": "30 dagar netto"}
+    saved = ok(as_("office").put("/workshop/company-details", json=details))
+    assert saved == details
+    assert as_("tech").put("/workshop/company-details", json=details).status_code == 403
+    text = plain(pdf_text(as_("admin").get(f"/workshop/work-orders/{order['id']}/invoice-basis.pdf")))
+    for expected in ("Testverkstan AB", "Org.nr 559999-0001", "Momsreg.nr SE559999000101", "Godkänd för F-skatt",
+                     "Bankgiro 000-0000", "BETALNINGSVILLKOR 30 dagar netto"):
+        assert expected in text, expected
+    assert "[FYLL I" not in text
+    assert audit(as_, "company_details.changed")
+
+
+def test_customer_documents_never_show_purchase_prices_or_margins(shop, storage):
+    _, users, as_ = shop
+    customer, machine = make_machine(as_)
+    part = as_("admin").post("/workshop/parts", json={
+        "article_number": "LK-1", "name": "Läckagesats", "initial_stock": 3,
+        "unit_price": "1999.00", "purchase_price": "1234.57",
+    })
+    assert part.status_code == 201, part.text
+    order = finished_job(as_, users, part=part.json(), quantity=1, machine_id=machine["id"])
+    for kind in ("invoice-basis", "service-report"):
+        text = plain(pdf_text(as_("admin").get(f"/workshop/work-orders/{order['id']}/{kind}.pdf")))
+        for leak in ("1 234,57", "1234,57", "1234.57", "Inköpspris", "Inpris", "Marginal", "marginal"):
+            assert leak not in text, (kind, leak)
+    assert customer

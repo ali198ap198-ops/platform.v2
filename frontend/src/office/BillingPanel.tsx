@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Check, Copy, FileText, Pencil, RotateCcw } from "lucide-react";
 import type { ApiRequest, WorkshopUser } from "../shared/types";
 import { byUserLabel, type UserDirectory } from "../shared/utils";
@@ -55,6 +55,26 @@ function BillingPanel({ apiRequest, detail, busy, isOffice, canInvoice, currentU
   const party = billingParty(basis, customer, machine, job.work_text);
   const facts = detail.invoice_facts;
   const done = facts ? workDoneText(facts) : null;
+  // Suspected leakage, checked by the backend before invoicing: many hours
+  // without material, 0 kr rows, low margin, hours under the clock.
+  const [warnings, setWarnings] = useState<{ code: string; text: string }[]>([]);
+  const checkKey = `${job.id}:${job.status}:${basis.net_amount}`;
+  useEffect(() => {
+    if (!canInvoice || job.status !== "completed") return;
+    let cancelled = false;
+    (apiRequest(`/workshop/work-orders/${job.id}/billing-check`) as Promise<{ warnings: { code: string; text: string }[] }>).then(
+      (result) => {
+        if (!cancelled) setWarnings(result.warnings);
+      },
+      () => undefined,
+    );
+    return () => {
+      cancelled = true;
+      setWarnings([]);
+    };
+    // checkKey covers the job, its status and its total.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [apiRequest, canInvoice, checkKey]);
 
   async function save(path: string, method: "PATCH" | "PUT", change: Change, fallback: string, success: string) {
     if ("problem" in change || change.body === null) return;
@@ -235,6 +255,17 @@ function BillingPanel({ apiRequest, detail, busy, isOffice, canInvoice, currentU
         {job.invoiced_by ? ` av ${byUserLabel(job.invoiced_by, currentUser, directory)}` : ""}.
       </p>
       {mayAdjust && <p className="job-note">Ändringar i underlaget sparas i ändringsloggen.</p>}
+      {warnings.length > 0 && (
+        <div className="job-note warn billing-check" role="status">
+          <strong>Kontrollera innan ni fakturerar</strong>
+          <ul>
+            {warnings.map((warning) => (
+              <li key={`${warning.code}:${warning.text}`}>{warning.text}</li>
+            ))}
+          </ul>
+          <small>Bara för kontoret. Står aldrig på kundens underlag.</small>
+        </div>
+      )}
 
       {isOffice && (
         <div className="job-actions">

@@ -333,9 +333,19 @@ export function translateBackendMessage(message: string): string {
   return message;
 }
 
+// A backend text with no translation: English words and no Swedish letters.
+// Shown as the caller's Swedish fallback instead, so a user never meets an
+// untranslated English error or a raw status code.
+const ENGLISH = /\b(the|is|not|must|cannot|can't|should|be|already|found|invalid|field|required|value|input|only|than)\b/i;
+
+export function looksUntranslated(text: string): boolean {
+  return !/[åäöÅÄÖ]/.test(text) && ENGLISH.test(text);
+}
+
 export function workshopErrorMessage(error: unknown, fallback: string): string {
   if (error instanceof ApiError && typeof error.detail === "string") {
-    return translateBackendMessage(error.detail);
+    const translated = translateBackendMessage(error.detail);
+    return looksUntranslated(translated) ? fallback : translated;
   }
 
   if (error instanceof ApiError && isForbiddenCharacterError(error.detail)) {
@@ -344,6 +354,9 @@ export function workshopErrorMessage(error: unknown, fallback: string): string {
 
   const validation = error instanceof ApiError ? validationTranslation(error.detail) : null;
   if (validation) return validation;
+  if (error instanceof ApiError && Array.isArray(error.detail)) {
+    return `${fallback} Kontrollera uppgifterna och försök igen.`;
+  }
 
   if (error instanceof Error && error.message) {
     return error.message;
