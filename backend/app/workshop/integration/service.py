@@ -31,7 +31,7 @@ from app.core.config import settings
 from app.workshop import billing
 from app.workshop.common import CONCURRENCY_SQLSTATES, claim_all_codes, conflict, not_found, now, sqlstate
 from app.workshop.integration.adapter import InvoiceRecord, RegisterEntity, adapter_for
-from app.workshop.integration.fields import CUSTOMER_FIELDS, FIELDS, PART_FIELDS, Field, by_name
+from app.workshop.integration.fields import CUSTOMER_FIELDS, FIELDS, PART_FIELDS, STOCK_FIELDS, Field, by_name
 from app.workshop.integration.files import MAX_FILE_BYTES, OutputFile, Problem, SourceRow
 from app.workshop.integration.settings import IntegrationConfig, default_config
 from app.workshop.integration.values import ValueProblem, read
@@ -44,6 +44,7 @@ from app.workshop.models import (
     PartBarcodeDB,
     PartDB,
     PartNumberDB,
+    StockBalanceDB,
     WorkOrderDB,
 )
 from app.workshop.schemas import ArticleNumber
@@ -750,3 +751,110 @@ def repeat_export(db: Session, tenant_id: uuid.UUID, user_id: uuid.UUID, run_id:
         raise
     db.refresh(run)
     return run
+
+
+# -------------------------
+# Stock balances from the ERP (comparison only)
+# -------------------------
+
+_STOCK_FIELDS = by_name(STOCK_FIELDS)
+NO_STOCK_ROWS = "The file holds no stock balances"
+
+
+def import_stock(db: Session, tenant_id: uuid.UUID, user_id: uuid.UUID, file_name: str | None,
+                 content: bytes) -> IntegrationRunDB:
+    """The ERP's balances, kept as a run to compare with. Fältkoll's own
+    balances are never changed by it. Rows for articles Fältkoll does not
+    know are counted, not refused: the ERP often holds more articles."""
+    if len(content) > MAX_FILE_BYTES:
+        raise HTTPException(status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail=FILE_TOO_LARGE)
+    config = config_of(_settings_row(db, tenant_id))
+    adapter = adapter_for(config)
+    run = _new_run(tenant_id, user_id, "import", "stock", adapter.file_format, _file_name(file_name), content)
+    columns = {item.field: item.column for item in config.stock.columns}
+    parsed = adapter.read("stock", content)
+    summary = {"rows": len(parsed.rows)}
+    if parsed.problems:
+        _fail(run, parsed.problems, summary)
+        return _save_run(db, run)
+    rows, problems = _convert(parsed.rows, _STOCK_FIELDS, config, columns)
+    if not rows and not problems:
+        problems.append(Problem("required", field="article_number", column=columns.get("article_number")))
+    if problems:
+        _fail(run, problems, summary)
+        return _save_run(db, run)
+
+    totals: dict[str, Decimal] = defaultdict(Decimal)
+    for _, values in rows:
+        # The same article on several rows (one per warehouse): added up.
+        totals[values["article_number"].strip()] += Decimal(values["quantity"])
+    known = _part_ids(db, tenant_id, list(totals))
+    run.summary = {**summary, "articles": len(totals), "matched": sum(1 for key in totals if key in known),
+                   "unknown": sum(1 for key in totals if key not in known), "errors": 0}
+    run.changes = [{"action": "balance", "key": key, "quantity": f"{quantity:f}"}
+                   for key, quantity in sorted(totals.items())]
+    record(db, AuditAction.INTEGRATION_IMPORTED, tenant_id=tenant_id, actor_id=user_id,
+           entity_type="integration_run", entity_id=run.id,
+           details={"system": SYSTEM, "entity": "stock", "file_name": run.file_name, **run.summary})
+    return _save_run(db, run)
+
+
+def _part_ids(db: Session, tenant_id: uuid.UUID, numbers: list[str]) -> dict[str, uuid.UUID]:
+    """Each article number (or active alias) of the file that names a part."""
+    keys = _keys(db, numbers)
+    if not keys:
+        return {}
+    active = dict(db.execute(
+        select(PartNumberDB.normalized_number, PartNumberDB.part_id).where(
+            PartNumberDB.tenant_id == tenant_id, PartNumberDB.retired_at.is_(None),
+            PartNumberDB.normalized_number.in_(set(keys.values())),
+        )
+    ).all())
+    return {number: active[key] for number, key in keys.items() if key in active}
+
+
+def latest_stock_run(db: Session, tenant_id: uuid.UUID) -> IntegrationRunDB | None:
+    return db.scalar(
+        select(IntegrationRunDB)
+        .where(IntegrationRunDB.tenant_id == tenant_id, IntegrationRunDB.entity == "stock",
+               IntegrationRunDB.status == "succeeded")
+        .order_by(IntegrationRunDB.created_at.desc()).limit(1)
+    )
+
+
+def stock_comparison(db: Session, tenant_id: uuid.UUID, with_value: bool) -> dict | None:
+    """Fältkoll's balance (main store and vans together) against the ERP's
+    latest balances, per article the ERP file names. None when no file has
+    been read. Values (at purchase price, else sales price) only when
+    `with_value`."""
+    run = latest_stock_run(db, tenant_id)
+    if run is None:
+        return None
+    theirs = {each["key"]: Decimal(each["quantity"]) for each in run.changes if each.get("action") == "balance"}
+    ids = _part_ids(db, tenant_id, list(theirs))
+    parts = {part.id: part for part in db.scalars(
+        select(PartDB).where(PartDB.tenant_id == tenant_id, PartDB.id.in_(set(ids.values())))
+    )} if ids else {}
+    ours = dict(db.execute(
+        select(StockBalanceDB.part_id, func.sum(StockBalanceDB.quantity))
+        .where(StockBalanceDB.tenant_id == tenant_id, StockBalanceDB.part_id.in_(set(parts)))
+        .group_by(StockBalanceDB.part_id)
+    ).all()) if parts else {}
+    diffs = []
+    for number, quantity in theirs.items():
+        part = parts.get(ids.get(number))
+        if part is None:
+            continue
+        own = Decimal(ours.get(part.id) or 0)
+        diff = own - quantity
+        if diff == 0:
+            continue
+        price = part.purchase_price if part.purchase_price is not None else part.unit_price
+        diffs.append({
+            "part_id": part.id, "article_number": part.article_number, "name": part.name, "unit": part.unit,
+            "ours": own, "theirs": quantity, "diff": diff,
+            "value": (diff * price).quantize(Decimal("0.01")) if with_value and price is not None else None,
+        })
+    diffs.sort(key=lambda each: (-abs(each["value"] or 0), -abs(each["diff"]), each["article_number"]))
+    return {"run_id": run.id, "file_name": run.file_name, "read_at": run.created_at,
+            "articles": len(theirs), "unknown": len(theirs) - len(ids), "diffs": diffs}

@@ -5,7 +5,7 @@
 // Largest quantity the backend's numeric(12, 3) columns hold.
 export const MAX_QUANTITY = 999_999_999.999;
 
-type UnitInfo = { unit?: string; whole_units?: boolean };
+export type UnitInfo = { unit?: string; whole_units?: boolean };
 
 /** Rounded to the three decimals the backend keeps, so sums of decimals
  * (0.1 + 0.2) compare and print as the backend's values do. */

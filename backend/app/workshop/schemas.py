@@ -835,7 +835,10 @@ class PrimaryNumberChange(BaseModel):
 
 class PartWithdrawalCreate(BaseModel):
     part_id: uuid.UUID
-    work_order_id: uuid.UUID
+    # Who gets the material: a work order (work_order_id), or the company's
+    # standing order for warranty claims or the workshop's own use.
+    purpose: Literal["work_order", "warranty", "internal"] = "work_order"
+    work_order_id: uuid.UUID | None = None
     quantity: Quantity
     # Where the material is taken from. Default: the user's vehicle, else
     # the part's default location, else the company's.
@@ -847,6 +850,8 @@ class PartWithdrawalCreate(BaseModel):
     @model_validator(mode="after")
     def check_lots(self):
         check_lots_add_up(self.lots, self.quantity)
+        if self.purpose == "work_order" and self.work_order_id is None:
+            raise ValueError("Choose a work order")
         return self
 
 

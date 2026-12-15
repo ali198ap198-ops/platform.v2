@@ -273,7 +273,7 @@ def test_a_file_that_cannot_be_read_is_refused_as_a_whole(shop, content, code):
 def test_a_utf8_file_with_a_byte_order_mark_and_columns_by_position(shop):
     _, _, as_ = shop
     value = config(has_header=False)
-    for entity in ("customers", "parts"):
+    for entity in ("customers", "parts", "stock"):
         for position, item in enumerate(value[entity]["columns"], start=1):
             item["column"] = str(position)
     for position, item in enumerate(value["invoices"]["order_columns"] + value["invoices"]["line_columns"], 1):

@@ -21,7 +21,7 @@ from app.security.models import UserDB
 from app.security.permissions import Permission, has_permission
 from app.services.assistant.facts import Source, ToolResult, kronor, number, person
 from app.services.knowledge.models import KnowledgeChunkDB, KnowledgeDocumentDB
-from app.workshop.common import CLOSED_STATUSES
+from app.workshop.common import CLOSED_STATUSES, INTERNAL_ORDER_NUMBERS
 from app.workshop.dependencies import WorkshopActor
 from app.workshop.field_service import machine_history
 from app.workshop.lots import today
@@ -94,6 +94,7 @@ def open_orders(db: Session, actor: WorkshopActor) -> list[WorkOrderDB]:
     query = select(WorkOrderDB).where(
         WorkOrderDB.tenant_id == actor.tenant_id,
         WorkOrderDB.status.not_in(CLOSED_STATUSES),
+        WorkOrderDB.order_number.not_in(INTERNAL_ORDER_NUMBERS),
     )
     if not plans_work(actor):
         query = query.where(or_(WorkOrderDB.assigned_to == actor.user_id, WorkOrderDB.assigned_to.is_(None)))

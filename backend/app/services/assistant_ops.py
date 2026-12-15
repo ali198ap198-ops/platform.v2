@@ -20,6 +20,7 @@ from app.security.permissions import Permission, has_permission
 from app.services.assistant import tools
 from app.services.assistant.facts import Source, ToolResult, kronor, number
 from app.workshop.billing import company_prices, order_rate
+from app.workshop.integration import service as integration_service
 from app.workshop.common import CLOSED_STATUSES, now
 from app.workshop.dependencies import WorkshopActor
 from app.workshop.lots import today as today_date
@@ -34,6 +35,7 @@ from app.workshop.models import (
     StockLocationDB,
     StockMovementDB,
     WorkOrderDB,
+    WorkOrderPlannedPartDB,
     WorkSessionDB,
 )
 from app.workshop.work_order_service import billable_hours
@@ -59,8 +61,9 @@ STATUS_ORDER = {"byt_snart": 0, "bevaka": 1, "ok": 2}
 MAX_POINTS = 5
 LIST_LIMIT = 8
 
-ERP_MISSING = ("Inget företagssaldo från ERP finns ännu: Pyramid-importen tar artiklar och priser men "
-               "inga saldon. Avvikelserna nedan jämför därför systemets saldo med senast räknade saldo.")
+ERP_MISSING = ("Inget företagssaldo från affärssystemet är inläst ännu. Läs in en saldofil från Pyramid "
+               "eller Winbas under Affärssystem → Saldon för att jämföra. Avvikelserna nedan jämför "
+               "systemets saldo med senast räknade saldo.")
 
 
 def sees_prices(actor: WorkshopActor) -> bool:
@@ -76,8 +79,20 @@ def _hours(seconds: int) -> Decimal:
 # Lager och realtidsavvikelser
 # ---------------------------------------------------------------------------
 
-def _erp_status(db: Session, tenant_id: uuid.UUID) -> dict:
-    """Senaste lyckade artikelimport från ERP; den bär inga saldon."""
+def _erp_status(db: Session, tenant_id: uuid.UUID, finance: bool = False) -> dict:
+    """Jämförelse mot senast inlästa saldofil från affärssystemet, om en
+    finns; annars senaste artikelimport (som inte bär saldon)."""
+    compared = integration_service.stock_comparison(db, tenant_id, finance)
+    if compared is not None:
+        day = compared["read_at"].astimezone().strftime("%Y-%m-%d")
+        return {
+            "available": True, "last_parts_import": None, "system_label": "affärssystemet",
+            "note": (f"Jämfört med affärssystemets saldon i {compared['file_name']} (inläst {day}), "
+                     f"{compared['articles']} artiklar. Fältkolls saldo = huvudlager + servicebilar."),
+            "diffs": [{**each, "source": Source("part", each["part_id"],
+                                                f"{each['article_number']} {each['name']}")}
+                      for each in compared["diffs"]],
+        }
     last = db.scalar(
         select(IntegrationRunDB.created_at)
         .where(IntegrationRunDB.tenant_id == tenant_id, IntegrationRunDB.direction == "import",
@@ -132,6 +147,50 @@ def _order_shortages(db: Session, tenant_id: uuid.UUID) -> list[tuple[PartDB, Wo
     ]
 
 
+def _planned_shortages(db: Session, tenant_id: uuid.UUID) -> list[dict]:
+    """Planerat material på öppna ordrar (minus det som redan tagits ut till
+    dem) som är mer än hela lagret har, huvudlager och bilar ihop."""
+    planned = db.execute(
+        select(WorkOrderPlannedPartDB.part_id, WorkOrderPlannedPartDB.work_order_id, WorkOrderPlannedPartDB.quantity)
+        .join(WorkOrderDB, (WorkOrderDB.id == WorkOrderPlannedPartDB.work_order_id) & (WorkOrderDB.tenant_id == tenant_id))
+        .where(WorkOrderPlannedPartDB.tenant_id == tenant_id, WorkOrderDB.status.not_in(CLOSED_STATUSES))
+    ).all()
+    if not planned:
+        return []
+    taken = dict(
+        ((part_id, order_id), Decimal(total))
+        for part_id, order_id, total in db.execute(
+            select(PartWithdrawalDB.part_id, PartWithdrawalDB.work_order_id, func.sum(PartWithdrawalDB.quantity))
+            .where(PartWithdrawalDB.tenant_id == tenant_id,
+                   PartWithdrawalDB.work_order_id.in_({order_id for _, order_id, _ in planned}))
+            .group_by(PartWithdrawalDB.part_id, PartWithdrawalDB.work_order_id)
+        ).all()
+    )
+    needed: dict[uuid.UUID, Decimal] = defaultdict(Decimal)
+    orders: dict[uuid.UUID, int] = defaultdict(int)
+    for part_id, order_id, quantity in planned:
+        rest = Decimal(quantity) - taken.get((part_id, order_id), Decimal("0"))
+        if rest > 0:
+            needed[part_id] += rest
+            orders[part_id] += 1
+    if not needed:
+        return []
+    stock = dict(db.execute(
+        select(StockBalanceDB.part_id, func.sum(StockBalanceDB.quantity))
+        .where(StockBalanceDB.tenant_id == tenant_id, StockBalanceDB.part_id.in_(set(needed)))
+        .group_by(StockBalanceDB.part_id)
+    ).all())
+    parts = {p.id: p for p in db.scalars(select(PartDB).where(PartDB.tenant_id == tenant_id,
+                                                                 PartDB.id.in_(set(needed))))}
+    found = []
+    for part_id, quantity in needed.items():
+        have = max(Decimal(stock.get(part_id) or 0), Decimal("0"))
+        if quantity > have:
+            found.append({"part": parts[part_id], "needed": quantity, "have": have,
+                          "missing": quantity - have, "orders": orders[part_id]})
+    return sorted(found, key=lambda each: (-each["missing"], each["part"].article_number))
+
+
 def _high_usage(db: Session, tenant_id: uuid.UUID) -> list[dict]:
     """Artiklar som tagits ut ovanligt mycket de senaste 30 dagarna."""
     current = now()
@@ -181,10 +240,11 @@ def stock_deviations(db: Session, actor: WorkshopActor) -> dict:
     low = tools.below_minimum(db, tenant_id)
     counted = _count_diffs(db, tenant_id)
     short = _order_shortages(db, tenant_id)
+    booked = _planned_shortages(db, tenant_id)
     usage = _high_usage(db, tenant_id)
     shrink = _shrinkage(db, tenant_id)
-    erp = _erp_status(db, tenant_id)
     finance = sees_prices(actor)
+    erp = _erp_status(db, tenant_id, finance)
     items = []
     for part, location, quantity in negative:
         items.append({"kind": "negative", "text": f"{part.article_number} {part.name}: {number(quantity)} {part.unit} "
@@ -201,6 +261,11 @@ def stock_deviations(db: Session, actor: WorkshopActor) -> dict:
         items.append({"kind": "order_shortage", "text": f"{part.article_number} {part.name}: {number(shortfall)} "
                       f"{part.unit} saknades vid uttag till öppen order {order.order_number}",
                       "source": tools.order_source(order)})
+    for each in booked:
+        part = each["part"]
+        items.append({"kind": "booked_shortage", "text": f"{part.article_number} {part.name}: {number(each['needed'])} "
+                      f"{part.unit} planerat på {each['orders']} öppna ordrar, {number(each['have'])} i lager "
+                      f"(saknas {number(each['missing'])})", "source": tools.part_source(part)})
     for each in usage:
         part = each["part"]
         items.append({"kind": "high_usage", "text": f"{part.article_number} {part.name}: {number(each['recent'])} "
@@ -227,9 +292,9 @@ def stock_deviations(db: Session, actor: WorkshopActor) -> dict:
     return {
         "erp": {key: value for key, value in erp.items() if key != "diffs"},
         "counts": {"negative": len(negative), "below_min": len(low), "count_diffs": len(counted),
-                   "order_shortages": len(short), "high_usage": len(usage), "shrinkage": len(shrink),
+                   "order_shortages": len(short) + len(booked), "high_usage": len(usage), "shrinkage": len(shrink),
                    "erp_diffs": erp_diffs},
-        "total": len(negative) + len(low) + len(counted) + len(short) + len(usage) + len(shrink) + erp_diffs,
+        "total": len(negative) + len(low) + len(counted) + len(short) + len(booked) + len(usage) + len(shrink) + erp_diffs,
         "items": items,
     }
 

@@ -18,6 +18,7 @@ from app.workshop.integration.fields import (
     INVOICE_LINE_FIELDS,
     INVOICE_ORDER_FIELDS,
     PART_FIELDS,
+    STOCK_FIELDS,
     by_name,
 )
 from app.workshop.integration.files import OutputFile, ReadResult
@@ -25,8 +26,9 @@ from app.workshop.integration.settings import EntityMapping, IntegrationConfig
 
 
 RegisterEntity = Literal["customers", "parts"]
+ReadEntity = Literal["customers", "parts", "stock"]
 
-_FIELDS = {"customers": by_name(CUSTOMER_FIELDS), "parts": by_name(PART_FIELDS)}
+_FIELDS = {"customers": by_name(CUSTOMER_FIELDS), "parts": by_name(PART_FIELDS), "stock": by_name(STOCK_FIELDS)}
 _ORDER_FIELDS = by_name(INVOICE_ORDER_FIELDS)
 _LINE_FIELDS = by_name(INVOICE_LINE_FIELDS)
 
@@ -41,8 +43,8 @@ class ErpAdapter(Protocol):
     system: str
     file_format: str
 
-    def read(self, entity: RegisterEntity, content: bytes) -> ReadResult:
-        """The customers or parts in what the ERP gave."""
+    def read(self, entity: ReadEntity, content: bytes) -> ReadResult:
+        """The customers, parts or stock balances in what the ERP gave."""
         ...
 
     def write(self, entity: RegisterEntity, records: list[dict]) -> OutputFile:
@@ -63,10 +65,10 @@ class FileAdapter:
         self.config = config
         self.file_format = config.file_format
 
-    def _mapping(self, entity: RegisterEntity) -> EntityMapping:
-        return self.config.customers if entity == "customers" else self.config.parts
+    def _mapping(self, entity: ReadEntity) -> EntityMapping:
+        return {"customers": self.config.customers, "parts": self.config.parts, "stock": self.config.stock}[entity]
 
-    def read(self, entity: RegisterEntity, content: bytes) -> ReadResult:
+    def read(self, entity: ReadEntity, content: bytes) -> ReadResult:
         mapping = self._mapping(entity)
         if self.file_format == "xml":
             return files.read_xml(content, mapping.columns, mapping.xml_root, mapping.xml_record)

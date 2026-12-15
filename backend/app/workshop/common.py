@@ -181,6 +181,37 @@ def get_work_order(
     return work_order
 
 
+# Material that goes to no customer job: the 10-second withdrawal books it
+# on one standing order per company, so every withdrawal still has an order
+# (the table requires one) and the consumption can be followed. These
+# orders are never completed, so they never reach the billing queue.
+INTERNAL_ORDERS = {
+    "internal": ("INTERN", "Intern verkstad – förbrukningsmaterial"),
+    "warranty": ("GARANTI", "Garanti/reklamation – material"),
+}
+INTERNAL_ORDER_NUMBERS = tuple(number for number, _ in INTERNAL_ORDERS.values())
+INTERNAL_ORDER_NOT_COMPLETED = "Internal material orders are never completed or invoiced"
+
+
+def internal_order(db: Session, tenant_id: uuid.UUID, purpose: str) -> WorkOrderDB:
+    """The company's standing order for `purpose`, made the first time."""
+    number, description = INTERNAL_ORDERS[purpose]
+    query = select(WorkOrderDB).where(WorkOrderDB.tenant_id == tenant_id, WorkOrderDB.order_number == number)
+    order = db.scalar(query.with_for_update())
+    if order is not None:
+        if order.status in CLOSED_STATUSES:
+            order.status = "open"
+        return order
+    try:
+        with db.begin_nested():
+            order = WorkOrderDB(tenant_id=tenant_id, order_number=number, description=description, priority="low")
+            db.add(order)
+    except IntegrityError:
+        # Made at the same moment by someone else.
+        order = db.scalar(query.with_for_update())
+    return order
+
+
 def get_open_work_order(
     db: Session,
     tenant_id: uuid.UUID,
