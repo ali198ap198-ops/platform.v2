@@ -260,6 +260,7 @@ function NewJobForm({
   const [assignee, setAssignee] = useState("");
   const [priority, setPriority] = useState<Priority>("normal");
   const [plannedDate, setPlannedDate] = useState("");
+  const [reference, setReference] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -278,6 +279,7 @@ function NewJobForm({
           assigned_to: assignee || null,
           priority,
           planned_date: plannedDate || null,
+          customer_reference: reference.trim() || null,
         }),
       })) as Job;
       await onCreated(job);
@@ -346,6 +348,15 @@ function NewJobForm({
           <input type="date" value={plannedDate} onChange={(event) => setPlannedDate(event.target.value)} />
         </label>
       </div>
+      <label className="job-field">
+        <span>Er referens (valfri)</span>
+        <input
+          value={reference}
+          maxLength={100}
+          onChange={(event) => setReference(event.target.value)}
+          placeholder="Kundens namn, rekvisition eller ordernummer – står på fakturaunderlaget"
+        />
+      </label>
       {error && <p className="job-error">{error}</p>}
       <button type="submit" className="button primary big" disabled={busy}>
         Skapa arbetsorder

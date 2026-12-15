@@ -442,3 +442,31 @@ def test_customer_documents_never_show_purchase_prices_or_margins(shop, storage)
         for leak in ("1 234,57", "1234,57", "1234.57", "Inköpspris", "Inpris", "Marginal", "marginal"):
             assert leak not in text, (kind, leak)
     assert customer
+
+
+def test_the_customers_reference_is_set_by_the_office_and_printed(shop, storage):
+    _, users, as_ = shop
+    customer, _, _, order = job_with_everything(as_, users, storage)
+    # Only the office sets it; blank means none.
+    assert as_("tech").patch(f"/workshop/work-orders/{order['id']}",
+                                   json={"customer_reference": "X"}).status_code == 403
+    too_long = as_("office").patch(f"/workshop/work-orders/{order['id']}", json={"customer_reference": "x" * 101})
+    assert too_long.status_code == 422
+    ok(as_("office").patch(f"/workshop/work-orders/{order['id']}", json={"customer_reference": " Eva Ek, best 4471 "}))
+    detail = ok(as_("admin").get(f"/workshop/work-orders/{order['id']}"))
+    assert detail["work_order"]["customer_reference"] == "Eva Ek, best 4471"
+    assert detail["invoice_facts"]["customer_reference"] == "Eva Ek, best 4471"
+
+    text = plain(pdf_text(as_("office").get(f"/workshop/work-orders/{order['id']}/invoice-basis.pdf")))
+    assert "Er referens: Eva Ek, best 4471" in text
+
+    ok(as_("office").patch(f"/workshop/work-orders/{order['id']}", json={"customer_reference": "  "}))
+    assert ok(as_("admin").get(f"/workshop/work-orders/{order['id']}"))["work_order"]["customer_reference"] is None
+    text = plain(pdf_text(as_("office").get(f"/workshop/work-orders/{order['id']}/invoice-basis.pdf")))
+    assert "Er referens" not in text
+
+
+def test_a_new_order_can_carry_the_customers_reference(shop):
+    _, _, as_ = shop
+    created = ok(as_("office").post("/workshop/work-orders", json={"description": "Service", "customer_reference": " PO-88 "}), 201)
+    assert created["customer_reference"] == "PO-88"

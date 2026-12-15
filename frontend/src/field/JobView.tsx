@@ -474,6 +474,11 @@ function JobView({
             <strong>Uppdrag:</strong> {job.description}
           </p>
         )}
+        {job.customer_reference && (
+          <p className="job-task">
+            <strong>Er referens:</strong> {job.customer_reference}
+          </p>
+        )}
 
         {(job.planned_date || job.priority !== "normal") && (
           <p className="job-plan">
@@ -560,7 +565,7 @@ function JobView({
 
         {isOffice && !closed && (
           <OrderEditor
-            key={`${job.description ?? ""}|${job.machine_id ?? ""}`}
+            key={`${job.description ?? ""}|${job.machine_id ?? ""}|${job.customer_reference ?? ""}`}
             job={job}
             machines={machines}
             customers={customers}

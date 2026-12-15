@@ -66,6 +66,8 @@ INVOICE_ORDER_FIELDS = (
     Field("address"),
     Field("email"),
     Field("terms"),
+    # The customer's "Er referens" on the order.
+    Field("customer_reference", max_length=100),
     Field("machine"),
     Field("machine_number"),
     Field("registration_number"),

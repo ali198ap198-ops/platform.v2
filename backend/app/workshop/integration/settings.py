@@ -173,7 +173,7 @@ def default_config() -> IntegrationConfig:
             order_columns=_columns([
                 ("order_number", "Ordernr"), ("invoice_date", "Fakturadatum"), ("customer_number", "Kundnr"),
                 ("customer_name", "Kundnamn"), ("org_number", "Orgnr"), ("address", "Adress"),
-                ("terms", "Villkor"), ("work_from_date", "Arbetsdatum"), ("completed_date", "Klardatum"),
+                ("terms", "Villkor"), ("customer_reference", "ErReferens"), ("work_from_date", "Arbetsdatum"), ("completed_date", "Klardatum"),
                 ("technicians", "Tekniker"), ("machine", "Maskin"), ("registration_number", "Regnr"),
                 ("order_text", "Bestallning"), ("work_text", "Arbetsbeskrivning"), ("net_amount", "Netto"),
                 ("vat_percent", "Momssats"), ("vat_amount", "Moms"), ("total_amount", "Totalt"),

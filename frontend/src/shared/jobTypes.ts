@@ -21,6 +21,8 @@ export type Job = {
   priority: Priority;
   // "2026-12-07", the day the job is planned for.
   planned_date: string | null;
+  // The customer's "Er referens": a name, requisition or PO number.
+  customer_reference?: string | null;
   // The start of the running work session, and the seconds of the
   // finished ones.
   timer_started_at: string | null;
@@ -170,6 +172,7 @@ export type JobDetail = {
 
 export type InvoiceFacts = {
   customer_number: string | null;
+  customer_reference?: string | null;
   // What the customer ordered.
   order_text: string | null;
   // The first and last day work was done ("2026-12-14").

@@ -16,11 +16,13 @@ type Props = {
 function OrderEditor({ job, machines, customers, busy, onSave }: Props) {
   const [description, setDescription] = useState(job.description ?? "");
   const [machineId, setMachineId] = useState(job.machine_id ?? "");
+  const [reference, setReference] = useState(job.customer_reference ?? "");
   const [open, setOpen] = useState(false);
 
   const body: Record<string, string | null> = {};
   const cleaned = description.trim() || null;
   if (cleaned !== job.description) body.description = cleaned;
+  if ((reference.trim() || null) !== (job.customer_reference ?? null)) body.customer_reference = reference.trim() || null;
   if (machines && (machineId || null) !== job.machine_id) body.machine_id = machineId || null;
   const changed = Object.keys(body).length > 0;
   const choices = machines ? activeMachines(machines, customers ?? [], job.machine_id) : [];
@@ -34,7 +36,7 @@ function OrderEditor({ job, machines, customers, busy, onSave }: Props) {
 
   return (
     <details className="order-edit" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>Ändra uppdrag{machines ? " eller maskin" : ""}</summary>
+      <summary>Ändra uppdrag, er referens{machines ? " eller maskin" : ""}</summary>
       <form className="job-form" onSubmit={(event) => void submit(event)}>
         <label className="job-field">
           <span>Uppdrag</span>
@@ -44,6 +46,15 @@ function OrderEditor({ job, machines, customers, busy, onSave }: Props) {
             maxLength={10_000}
             onChange={(event) => setDescription(event.target.value)}
             placeholder="Vad ska göras? T.ex. 500-timmarsservice, läcker hydraulolja."
+          />
+        </label>
+        <label className="job-field">
+          <span>Er referens</span>
+          <input
+            value={reference}
+            maxLength={100}
+            onChange={(event) => setReference(event.target.value)}
+            placeholder="Kundens namn, rekvisition eller ordernummer"
           />
         </label>
         {machines && (
@@ -70,6 +81,7 @@ function OrderEditor({ job, machines, customers, busy, onSave }: Props) {
               onClick={() => {
                 setDescription(job.description ?? "");
                 setMachineId(job.machine_id ?? "");
+                setReference(job.customer_reference ?? "");
               }}
             >
               Ångra

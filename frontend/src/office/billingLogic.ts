@@ -218,6 +218,7 @@ export function basisText(input: {
     `Arbetsorder ${input.orderNumber}`,
     `Kund: ${customer?.name ?? "–"}${customer?.org_number ? ` (${customer.org_number})` : ""}`
       + (facts?.customer_number ? `, kundnr ${facts.customer_number}` : ""),
+    ...(facts?.customer_reference?.trim() ? [`Er referens: ${facts.customer_reference.trim()}`] : []),
     ...(customer?.terms ? [`Villkor: ${customer.terms}`] : []),
     `Maskin: ${input.machine}`,
     ...(facts?.order_text?.trim() ? [`Beställning: ${facts.order_text.trim()}`] : []),
