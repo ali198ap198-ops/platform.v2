@@ -51,13 +51,21 @@ INVOICE_ORDER_FIELDS = (
     Field("customer_number", required=True),
     Field("invoice_date", "date"),
     Field("completed_date", "date"),
+    # The first and last day work was done, from the work sessions.
+    Field("work_from_date", "date"),
+    Field("work_to_date", "date"),
     Field("customer_name"),
     Field("org_number"),
     Field("address"),
     Field("email"),
     Field("terms"),
     Field("machine"),
+    Field("machine_number"),
+    Field("registration_number"),
+    # What the customer ordered, and what was done.
+    Field("order_text"),
     Field("work_text"),
+    Field("technicians"),
     Field("net_amount", "money"),
     Field("vat_percent", "percent"),
     Field("vat_amount", "money"),
@@ -66,6 +74,8 @@ INVOICE_ORDER_FIELDS = (
 
 INVOICE_LINE_FIELDS = (
     Field("line_number", "quantity"),
+    # Arbete, Resor or Material: what the row is, for the ERP's accounts.
+    Field("line_type"),
     Field("article_number", required=True),
     Field("description"),
     Field("quantity", "quantity", required=True),

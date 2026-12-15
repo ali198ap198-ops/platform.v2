@@ -39,7 +39,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import PDF_FONTS, settings
 from app.security.models import UserDB
-from app.workshop.billing import grouped_lines
+from app.workshop.billing import grouped_lines, work_days_text
 from app.workshop.common import now
 from app.workshop.field_service import photo_dir
 from app.workshop.reports import tenant_name
@@ -425,6 +425,19 @@ def service_report(db: Session, tenant_id: uuid.UUID, work_order_id: uuid.UUID) 
 # Invoice basis
 # -------------------------
 
+def _facts_table(facts: list[tuple[str, str]], styles) -> Table:
+    """Labelled values side by side, one column each."""
+    width = CONTENT_WIDTH / len(facts)
+    table = Table([[[_p(label, styles["label"]), _p(value, styles["body"])] for label, value in facts]],
+                  colWidths=[width] * len(facts))
+    table.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+    ]))
+    return table
+
+
 def _basis_row(line: dict, styles) -> list:
     name = line["description"] + (f" ({line['article_number']})" if line["article_number"] else "")
     discount = Decimal(line["discount_percent"])
@@ -469,12 +482,22 @@ def invoice_basis(db: Session, tenant_id: uuid.UUID, work_order_id: uuid.UUID) -
         terms = customer.terms if customer else None
         machine_lines = _machine_lines(machine, styles["body"])
         work_text = order.work_text
+    facts = detail["invoice_facts"]
+    if facts["customer_number"]:
+        party.insert(1, _p(f"Kundnr {facts['customer_number']}", styles["body"]))
     story.append(_two_columns(
         [_p("FAKTURERAS TILL", styles["label"])] + party,
         [_p("MASKIN", styles["label"])] + machine_lines,
     ))
-    if terms:
-        story += [Spacer(0, 3 * mm), _p(f"Villkor: {terms}", styles["body"])]
+    # When, by whom and on what terms: what the person who invoices asks
+    # about when it is missing.
+    story += [Spacer(0, 4 * mm), _facts_table([
+        ("UTFÖRT", work_days_text(facts) or "–"),
+        ("TEKNIKER", ", ".join(facts["technicians"]) or "–"),
+        ("VILLKOR", terms or "Inga angivna"),
+    ], styles)]
+    if facts["order_text"]:
+        story += [_p("Beställning", styles["heading"]), _p(facts["order_text"], styles["body"])]
     story += [_p("Utfört arbete", styles["heading"]), _p(work_text or "–", styles["body"])]
 
     story.append(_p("Rader", styles["heading"]))

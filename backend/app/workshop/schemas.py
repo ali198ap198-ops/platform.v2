@@ -493,6 +493,20 @@ class BilledTo(BaseModel):
     work_text: str | None
 
 
+class InvoiceFacts(BaseModel):
+    """What the invoice basis says besides its rows (billing.work_facts)."""
+
+    customer_number: str | None
+    # What the customer ordered: the order's description.
+    order_text: str | None
+    # The first and last day work was done.
+    work_from: date | None
+    work_to: date | None
+    technicians: list[str]
+    machine_number: str | None
+    registration_number: str | None
+
+
 class InvoiceBasis(BaseModel):
     """The invoice basis: frozen when the order was invoiced, else as it
     stands with today's prices."""
@@ -542,6 +556,7 @@ class WorkOrderDetail(BaseModel):
     # Excluding VAT; basis has the VAT.
     total_amount: Decimal
     basis: InvoiceBasis
+    invoice_facts: InvoiceFacts
 
 
 class PartPriceSet(BaseModel):

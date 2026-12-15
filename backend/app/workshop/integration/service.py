@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 
 from app.audit.service import AuditAction, record
 from app.core.config import settings
+from app.workshop import billing
 from app.workshop.common import CONCURRENCY_SQLSTATES, claim_all_codes, conflict, not_found, now, sqlstate
 from app.workshop.integration.adapter import InvoiceRecord, RegisterEntity, adapter_for
 from app.workshop.integration.fields import CUSTOMER_FIELDS, FIELDS, PART_FIELDS, Field, by_name
@@ -640,13 +641,17 @@ def pending_invoices(db: Session, tenant_id: uuid.UUID) -> dict:
     }
 
 
-def _invoice(order: WorkOrderDB, basis: InvoiceBasisDB, customer: CustomerDB,
+def _invoice(db: Session, order: WorkOrderDB, basis: InvoiceBasisDB, customer: CustomerDB,
              config: IntegrationConfig) -> InvoiceRecord:
     articles = config.invoices
+    facts = billing.work_facts(db, order.tenant_id, order)
     return InvoiceRecord(
         order={
             "order_number": basis.order_number, "customer_number": customer.customer_number,
             "invoice_date": _local_date(order.invoiced_at), "completed_date": _local_date(order.completed_at),
+            "work_from_date": facts["work_from"], "work_to_date": facts["work_to"],
+            "machine_number": facts["machine_number"], "registration_number": facts["registration_number"],
+            "order_text": facts["order_text"], "technicians": ", ".join(facts["technicians"]) or None,
             "customer_name": basis.customer_name, "org_number": basis.customer_org_number,
             "address": basis.customer_address, "email": basis.customer_email, "terms": basis.customer_terms,
             "machine": basis.machine, "work_text": basis.work_text, "net_amount": basis.net_amount,
@@ -654,7 +659,8 @@ def _invoice(order: WorkOrderDB, basis: InvoiceBasisDB, customer: CustomerDB,
         },
         lines=[
             {
-                "line_number": index, "description": line.description, "quantity": line.quantity,
+                "line_number": index, "line_type": billing.CATEGORY_TEXT[billing.line_category(line.kind)],
+                "description": line.description, "quantity": line.quantity,
                 "unit": line.unit, "unit_price": line.unit_price, "discount_percent": line.discount_percent,
                 "amount": line.amount,
                 "article_number": line.article_number if line.kind == "part"
@@ -676,7 +682,7 @@ def _export_invoices(db: Session, tenant_id: uuid.UUID, user_id: uuid.UUID,
         if problem:
             skipped.append(Problem(problem, value=order.order_number))
             continue
-        invoices.append(_invoice(order, basis, customers[basis.customer_id], config))
+        invoices.append(_invoice(db, order, basis, customers[basis.customer_id], config))
         ready.append((order, basis))
     if not invoices:
         raise conflict(NOTHING_TO_EXPORT)

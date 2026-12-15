@@ -194,12 +194,21 @@ def _encode(text: str, config: IntegrationConfig) -> bytes:
     return text.encode(config.encoding, errors="replace")
 
 
+def _one_line(text: str) -> str:
+    """A cell on one line: many import programs read a line break inside
+    quotes as the end of the row, so the lines of a text are joined with
+    " / "."""
+    if "\n" not in text and "\r" not in text:
+        return text
+    return " / ".join(part.strip() for part in text.splitlines() if part.strip())
+
+
 def _line(values: dict[str, str], columns: list[ColumnMap], config: IntegrationConfig) -> list[str]:
     if config.has_header:
-        return [values.get(item.field, "") for item in columns]
+        return [_one_line(values.get(item.field, "")) for item in columns]
     cells = [""] * max(int(item.column) for item in columns)
     for item in columns:
-        cells[int(item.column) - 1] = values.get(item.field, "")
+        cells[int(item.column) - 1] = _one_line(values.get(item.field, ""))
     return cells
 
 
