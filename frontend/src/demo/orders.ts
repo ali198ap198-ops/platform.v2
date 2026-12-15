@@ -24,6 +24,7 @@ import {
   forbidden,
   has,
   invalid,
+  localDate,
   money,
   moneyText,
   moment,
@@ -43,7 +44,11 @@ import { WORK_ORDER_CLOSED, getPart, netLotQuantities, netQuantities } from "./s
 
 const CLOSED = ["completed", "invoiced"];
 const PRIORITIES: Priority[] = ["low", "normal", "high", "urgent"];
-const OFFICE_FIELDS = ["description", "assigned_to", "billed_hours", "priority", "planned_date", "hourly_rate", "machine_id"];
+const OFFICE_FIELDS = ["description", "assigned_to", "billed_hours", "priority", "planned_date", "hourly_rate", "machine_id", "customer_reference"];
+
+function reference(body: Body): string | null {
+  return (text(body, "customer_reference", { max: 100 }) ?? "").trim() || null;
+}
 const WORK_ORDER_INVOICED = "The work order is already invoiced";
 const JOB_CLOSED_FOR_CHARGES = "Travel can be changed until the job is completed. The office adjusts it after that.";
 const NOT_YOURS = "Only the one who added it, or the office, can remove it";
@@ -118,6 +123,7 @@ export function orderResponse(state: State, order: WorkOrder) {
     work_text: order.work_text,
     priority: order.priority,
     planned_date: order.planned_date,
+    customer_reference: order.customer_reference ?? null,
     timer_started_at: current?.started_at ?? null,
     worked_seconds: workedSeconds(state, order.id),
     billed_hours: order.billed_hours === null ? null : order.billed_hours.toFixed(2),
@@ -180,6 +186,7 @@ export function createOrder(state: State, body: Body) {
     work_text_edited_by: null,
     priority: oneOf(body, "priority", PRIORITIES, "normal"),
     planned_date: dateValue(body, "planned_date"),
+    customer_reference: reference(body),
     billed_hours: null,
     hourly_rate: null,
     completed_at: null,
@@ -225,6 +232,7 @@ export function updateOrder(state: State, actor: Actor, id: string, body: Body) 
     writeText(state, order, text(body, "work_text", { max: 10_000 }), basedOn, actionTime(moment(body, "work_text_edited_at")), actor.id);
   }
   if (has(body, "description")) order.description = text(body, "description", { max: 10_000 });
+  if (has(body, "customer_reference")) order.customer_reference = reference(body);
   if (has(body, "priority")) {
     if (body.priority === null) throw new Fail(422, "priority must be one of low, normal, high, urgent");
     order.priority = oneOf(body, "priority", PRIORITIES);
@@ -744,6 +752,37 @@ export function orderDetail(state: State, id: string) {
     unpriced_charges: basis.unpriced,
     total_amount: moneyText(basis.net_amount),
     basis: basisResponse(basis),
+    invoice_facts: invoiceFacts(state, order, customer, machine),
+  };
+}
+
+// What the invoice basis says besides its rows (billing.work_facts): the
+// customer's number and reference, the order, when and by whom.
+function invoiceFacts(state: State, order: WorkOrder, customer: Customer | null | undefined, machine: Machine | null | undefined) {
+  const sessions = sessionsOf(state, order.id).filter((session) => session.started_at).sort((a, b) => (a.started_at as string).localeCompare(b.started_at as string));
+  const days = [...new Set(sessions.map((session) => localDate(session.started_at as string)))].sort();
+  if (!days.length && order.completed_at) days.push(localDate(order.completed_at));
+  const ids: string[] = [];
+  for (const session of sessions) if (session.user_id && !ids.includes(session.user_id)) ids.push(session.user_id);
+  if (order.completed_by && !ids.includes(order.completed_by)) ids.push(order.completed_by);
+  const name = (email: string) => {
+    const words = (email.split("@")[0] ?? "").split(/[._-]+/).filter(Boolean);
+    return words.length && words.every((word) => /^\p{L}+$/u.test(word))
+      ? words.map((word) => word[0]!.toUpperCase() + word.slice(1).toLowerCase()).join(" ")
+      : email;
+  };
+  return {
+    customer_number: customer?.customer_number ?? null,
+    customer_reference: order.customer_reference ?? null,
+    order_text: order.description,
+    work_from: days[0] ?? null,
+    work_to: days[days.length - 1] ?? null,
+    technicians: ids.flatMap((id) => {
+      const user = state.users.find((item) => item.id === id);
+      return user ? [name(user.email)] : [];
+    }),
+    machine_number: machine?.machine_number ?? null,
+    registration_number: machine?.registration_number ?? null,
   };
 }
 

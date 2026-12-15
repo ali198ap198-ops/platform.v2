@@ -99,6 +99,24 @@ describe("demo API", () => {
     assert.equal((await patrik.send({ url: `/workshop/work-orders/${order?.id}/billing-check`, token: patrik.token })).status, 403);
   });
 
+  it("keeps the customer's reference on the order and the invoice basis", async () => {
+    const office = await signedIn("kontor@demo.se");
+    const order = office.state().workOrders.find((item) => item.order_number === "1006");
+    const url = `/workshop/work-orders/${order?.id}`;
+    const set = await office.send({ method: "PATCH", url, token: office.token, idempotencyKey: crypto.randomUUID(), text: JSON.stringify({ customer_reference: "  Inköp 4471 / Eva " }) });
+    assert.equal(set.status, 200);
+    assert.equal((set.json as { customer_reference: string }).customer_reference, "Inköp 4471 / Eva");
+    const detail = (await office.send({ url, token: office.token })).json as { invoice_facts: { customer_reference: string; technicians: string[] } };
+    assert.equal(detail.invoice_facts.customer_reference, "Inköp 4471 / Eva");
+    assert.ok(detail.invoice_facts.technicians.length > 0);
+    const long = await office.send({ method: "PATCH", url, token: office.token, idempotencyKey: crypto.randomUUID(), text: JSON.stringify({ customer_reference: "x".repeat(101) }) });
+    assert.equal(long.status, 422);
+    const patrik = await signedIn("patrik@demo.se");
+    const own = patrik.state().workOrders.find((item) => item.assigned_to === patrik.state().users.find((user) => user.email === "patrik@demo.se")?.id && item.status !== "invoiced");
+    const refused = await patrik.send({ method: "PATCH", url: `/workshop/work-orders/${own?.id}`, token: patrik.token, idempotencyKey: crypto.randomUUID(), text: JSON.stringify({ customer_reference: "Annan" }) });
+    assert.equal(refused.status, 403);
+  });
+
   it("takes material for the workshop itself without a customer's order", async () => {
     const lager = await signedIn("lager@demo.se");
     const part = lager.state().parts.find((item) => item.article_number === "40-0610");

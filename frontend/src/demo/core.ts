@@ -289,6 +289,8 @@ export type WorkOrder = {
   work_text_edited_by: string | null;
   priority: Priority;
   planned_date: string | null;
+  // The customer's "Er referens" (optional: older saved demo data has none).
+  customer_reference?: string | null;
   billed_hours: number | null;
   hourly_rate: number | null;
   completed_at: string | null;
