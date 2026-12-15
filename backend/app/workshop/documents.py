@@ -39,7 +39,8 @@ from sqlalchemy.orm import Session
 
 from app.core.config import PDF_FONTS, settings
 from app.security.models import UserDB
-from app.workshop.billing import grouped_lines
+from app.workshop import billing
+from app.workshop.billing import grouped_lines, work_days_text
 from app.workshop.common import now
 from app.workshop.field_service import photo_dir
 from app.workshop.reports import tenant_name
@@ -181,9 +182,10 @@ class _NumberedCanvas(canvas.Canvas):
     """Draws the header and "Sida x av y" on every page once the number
     of pages is known."""
 
-    def __init__(self, *args, header: tuple[str, str, str], **kwargs):
+    def __init__(self, *args, header: tuple[str, str, str], footer: tuple[str, ...] = (), **kwargs):
         super().__init__(*args, **kwargs)
         self._header = header
+        self._footer = footer
         self._pages: list[dict] = []
 
     def showPage(self):  # noqa: N802 (reportlab's name)
@@ -212,16 +214,19 @@ class _NumberedCanvas(canvas.Canvas):
         self.setFillColor(GREY)
         self.setFont(regular, 8)
         self.drawRightString(PAGE_WIDTH - INSET, 10 * mm, f"Sida {self._pageNumber} av {total}")
+        self.setFont(regular, 7)
+        for index, line in enumerate(self._footer):
+            self.drawString(INSET, (10 + 3.2 * (len(self._footer) - 1 - index)) * mm, printable(line))
 
 
-def _render(story: list, header: tuple[str, str, str], title: str) -> bytes:
+def _render(story: list, header: tuple[str, str, str], title: str, footer: tuple[str, ...] = ()) -> bytes:
     buffer = io.BytesIO()
     document = SimpleDocTemplate(
         buffer, pagesize=A4, leftMargin=MARGIN, rightMargin=MARGIN,
-        topMargin=20 * mm, bottomMargin=16 * mm, title=printable(title), author=printable(header[0]),
-        creator="Fältkoll",
+        topMargin=20 * mm, bottomMargin=(16 + 3.2 * len(footer)) * mm, title=printable(title),
+        author=printable(header[0]), creator="Fältkoll",
     )
-    document.build(story, canvasmaker=partial(_NumberedCanvas, header=header))
+    document.build(story, canvasmaker=partial(_NumberedCanvas, header=header, footer=footer))
     return buffer.getvalue()
 
 
@@ -305,13 +310,22 @@ def _photo(tenant_id: uuid.UUID, photo, width: float, styles) -> list:
 # Service report
 # -------------------------
 
+def _seller(db: Session, tenant_id: uuid.UUID) -> tuple[str, dict, tuple[str, ...]]:
+    """The company's name for the header, its details, and the footer lines
+    with "[FYLL I: ...]" for whatever is not given."""
+    details = billing.company_details(db, tenant_id)
+    name = details["legal_name"] or tenant_name(db, tenant_id)
+    return name, details, tuple(billing.seller_lines(details, name))
+
+
 def service_report(db: Session, tenant_id: uuid.UUID, work_order_id: uuid.UUID) -> tuple[bytes, str]:
-    """The service report and its file name."""
+    """The service report and its file name. For the customer: no prices,
+    no purchase prices, no internal text versions."""
     detail = work_order_service.detail(db, tenant_id, work_order_id)
     order = detail["work_order"]
     customer, machine = detail["customer"], detail["machine"]
     styles = _styles()
-    company = tenant_name(db, tenant_id)
+    company, _, footer = _seller(db, tenant_id)
     people = _emails(db, {session["user_id"] for session in detail["sessions"]} | {order.completed_by})
 
     story: list = [_p("Servicerapport", styles["title"]), Spacer(0, 2 * mm)]
@@ -417,13 +431,26 @@ def service_report(db: Session, tenant_id: uuid.UUID, work_order_id: uuid.UUID) 
     story += [Spacer(0, 8 * mm), KeepTogether([signature])]
 
     reference = f"Arbetsorder {order.order_number}"
-    pdf = _render(story, (company, "Servicerapport", reference), f"Servicerapport {order.order_number}")
+    pdf = _render(story, (company, "Servicerapport", reference), f"Servicerapport {order.order_number}", footer)
     return pdf, f"servicerapport-{order.order_number}.pdf"
 
 
 # -------------------------
 # Invoice basis
 # -------------------------
+
+def _facts_table(facts: list[tuple[str, str]], styles) -> Table:
+    """Labelled values side by side, one column each."""
+    width = CONTENT_WIDTH / len(facts)
+    table = Table([[[_p(label, styles["label"]), _p(value, styles["body"])] for label, value in facts]],
+                  colWidths=[width] * len(facts))
+    table.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+    ]))
+    return table
+
 
 def _basis_row(line: dict, styles) -> list:
     name = line["description"] + (f" ({line['article_number']})" if line["article_number"] else "")
@@ -443,7 +470,7 @@ def invoice_basis(db: Session, tenant_id: uuid.UUID, work_order_id: uuid.UUID) -
     detail = work_order_service.detail(db, tenant_id, work_order_id)
     order, basis = detail["work_order"], detail["basis"]
     styles = _styles()
-    company = tenant_name(db, tenant_id)
+    company, seller, footer = _seller(db, tenant_id)
     billed = basis.get("billed_to")
     customer, machine = detail["customer"], detail["machine"]
 
@@ -469,12 +496,22 @@ def invoice_basis(db: Session, tenant_id: uuid.UUID, work_order_id: uuid.UUID) -
         terms = customer.terms if customer else None
         machine_lines = _machine_lines(machine, styles["body"])
         work_text = order.work_text
+    facts = detail["invoice_facts"]
+    if facts["customer_number"]:
+        party.insert(1, _p(f"Kundnr {facts['customer_number']}", styles["body"]))
     story.append(_two_columns(
         [_p("FAKTURERAS TILL", styles["label"])] + party,
         [_p("MASKIN", styles["label"])] + machine_lines,
     ))
-    if terms:
-        story += [Spacer(0, 3 * mm), _p(f"Villkor: {terms}", styles["body"])]
+    # When, by whom and on what terms: what the person who invoices asks
+    # about when it is missing.
+    story += [Spacer(0, 4 * mm), _facts_table([
+        ("UTFÖRT", work_days_text(facts) or "–"),
+        ("TEKNIKER", ", ".join(facts["technicians"]) or "–"),
+        ("BETALNINGSVILLKOR", terms or seller["payment_terms"] or billing.COMPANY_FIELDS["payment_terms"]),
+    ], styles)]
+    if facts["order_text"]:
+        story += [_p("Beställning", styles["heading"]), _p(facts["order_text"], styles["body"])]
     story += [_p("Utfört arbete", styles["heading"]), _p(work_text or "–", styles["body"])]
 
     story.append(_p("Rader", styles["heading"]))
@@ -530,5 +567,5 @@ def invoice_basis(db: Session, tenant_id: uuid.UUID, work_order_id: uuid.UUID) -
     )]
 
     reference = f"Arbetsorder {order.order_number}"
-    pdf = _render(story, (company, "Fakturaunderlag", reference), f"Fakturaunderlag {order.order_number}")
+    pdf = _render(story, (company, "Fakturaunderlag", reference), f"Fakturaunderlag {order.order_number}", footer)
     return pdf, f"fakturaunderlag-{order.order_number}.pdf"

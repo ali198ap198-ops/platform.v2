@@ -17,6 +17,7 @@ import {
   partPriceChange,
   pricesForm,
   pricesPayload,
+  workDoneText,
 } from "../src/office/billingLogic.ts";
 import type { InvoiceBasis, InvoiceBasisLine, Prices } from "../src/shared/jobTypes";
 
@@ -133,6 +134,43 @@ describe("basisText", () => {
         "Att betala: 1 904,69 kr",
       ].join("\n"),
     );
+  });
+});
+
+describe("basisText with the order's facts", () => {
+  it("adds the customer number, the order, and when and by whom", () => {
+    const basis: InvoiceBasis = {
+      frozen: true, created_at: null, created_by: null, billed_to: null,
+      lines: [line({ kind: "labor", ref_id: null, description: "Arbete", quantity: 1, unit: "h", unit_price: "895.00", amount: "895.00" })],
+      hourly_rate: "895.00", rate_source: "frozen", parts_discount_percent: "0.00", vat_percent: "25.00",
+      net_amount: "895.00", vat_amount: "223.75", total_amount: "1118.75", unpriced: 0,
+    };
+    const text = plain(basisText({
+      orderNumber: "1006",
+      customer: { name: "Lindqvist Lantbruk", org_number: null, terms: null },
+      machine: "MK-1310 John Deere 6155R",
+      workText: "Bytt olja.",
+      basis,
+      facts: {
+        customer_number: "10112", order_text: "Oljebyte motor.", work_from: "2026-12-12", work_to: "2026-12-14",
+        technicians: ["Patrik", "Sara"], machine_number: "MK-1310", registration_number: null,
+      },
+    }));
+    assert.deepEqual(text.split("\n").slice(0, 6), [
+      "Arbetsorder 1006",
+      "Kund: Lindqvist Lantbruk, kundnr 10112",
+      "Maskin: MK-1310 John Deere 6155R",
+      "Beställning: Oljebyte motor.",
+      "Utfört: 2026-12-12 – 2026-12-14 av Patrik och Sara",
+      "Utfört arbete: Bytt olja.",
+    ]);
+  });
+
+  it("says what is known of when and by whom", () => {
+    assert.equal(workDoneText({ work_from: "2026-12-14", work_to: "2026-12-14", technicians: ["Patrik"] }), "2026-12-14 av Patrik");
+    assert.equal(workDoneText({ work_from: null, work_to: null, technicians: ["A", "B", "C"] }), "av A, B och C");
+    assert.equal(workDoneText({ work_from: "2026-12-14", work_to: null, technicians: [] }), "2026-12-14");
+    assert.equal(workDoneText({ work_from: null, work_to: null, technicians: [] }), null);
   });
 });
 

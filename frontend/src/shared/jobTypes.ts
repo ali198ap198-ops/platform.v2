@@ -164,6 +164,20 @@ export type JobDetail = {
   // Excluding VAT; basis has the VAT.
   total_amount: string;
   basis: InvoiceBasis;
+  // What the basis says besides its rows: who, when, which order.
+  invoice_facts?: InvoiceFacts;
+};
+
+export type InvoiceFacts = {
+  customer_number: string | null;
+  // What the customer ordered.
+  order_text: string | null;
+  // The first and last day work was done ("2026-12-14").
+  work_from: string | null;
+  work_to: string | null;
+  technicians: string[];
+  machine_number: string | null;
+  registration_number: string | null;
 };
 
 export type InvoiceLineKind = "labor" | ChargeKind | "part";

@@ -120,7 +120,7 @@ const byPlan = (a: WorkOrder, b: WorkOrder) =>
 
 function openOrders(state: State, actor: Actor): WorkOrder[] {
   return state.workOrders
-    .filter((order) => !CLOSED.includes(order.status))
+    .filter((order) => !CLOSED.includes(order.status) && order.order_number !== "INTERN" && order.order_number !== "GARANTI")
     .filter((order) => plansWork(actor) || order.assigned_to === actor.id || order.assigned_to === null)
     .sort(byPlan);
 }

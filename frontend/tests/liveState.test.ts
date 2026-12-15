@@ -3,11 +3,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { LIVE_QUESTIONS, LIVE_REFRESH_MS, liveFigures, type Briefing, type LiveState } from "../src/ai/assistant.ts";
+import { LIVE_QUESTIONS, LIVE_REFRESH_MS, liveFigures, liveQuestions, type Briefing, type LiveState } from "../src/ai/assistant.ts";
 
 const live: LiveState = {
   generated_at: "2026-12-10T08:00:00Z",
-  today: [{ key: "stock", severity: "high", title: "4 lageravvikelser", detail: "...", question: LIVE_QUESTIONS[1] }],
+  today: [{ key: "stock", severity: "high", title: "4 lageravvikelser", detail: "...", question: LIVE_QUESTIONS[1], source: null }],
   stock: {
     erp: { available: false, note: "Inget företagssaldo från ERP finns ännu." },
     counts: { negative: 1, below_min: 1, count_diffs: 1, order_shortages: 1, erp_diffs: 0 },
@@ -58,5 +58,32 @@ describe("quick questions", () => {
         "Hur lång tid tar det att hämta in och åtgärda mest kritiska maskinen?",
       ],
     );
+  });
+});
+
+describe("live questions per role", () => {
+  it("give the office money and machines", () => {
+    const office = liveQuestions("office");
+    assert.ok(office.includes("Vilka jobb väntar på fakturering?"));
+    assert.ok(office.includes(LIVE_QUESTIONS[2]));
+  });
+
+  it("give the warehouse stock, ordering and shrinkage", () => {
+    const warehouse = liveQuestions("warehouse");
+    assert.ok(warehouse.includes("Vad behöver beställas?"));
+    assert.ok(!warehouse.includes("Vilka jobb väntar på fakturering?"));
+  });
+
+  it("give a technician the van and never billing", () => {
+    const tech = liveQuestions("technician");
+    assert.ok(tech.includes("Vad saknas i min servicebil?"));
+    assert.ok(tech.every((question) => !/faktur|pris|marginal/i.test(question)));
+  });
+
+  it("count unusual withdrawals and shrinkage as an alert", () => {
+    const busy: LiveState = { ...live, stock: { ...live.stock, counts: { ...live.stock.counts, high_usage: 1, shrinkage: 2 } } };
+    const usage = liveFigures(busy).find((figure) => figure.key === "usage");
+    assert.equal(usage?.value, 3);
+    assert.equal(usage?.alert, true);
   });
 });

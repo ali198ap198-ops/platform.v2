@@ -70,6 +70,12 @@ def read(field: Field, text: str, config: IntegrationConfig):
                 raise ValueProblem("invalid_email") from error
         return text
     number = _decimal(text, config.decimal_separator)
+    if field.kind == "quantity":
+        # A stock balance: may be below zero in the ERP too; at most the
+        # three decimals Fältkoll keeps.
+        if abs(number) > Decimal("999999999.999"):
+            raise ValueProblem("too_large")
+        return _places(number, 3)
     if number < 0:
         raise ValueProblem("negative")
     if field.kind == "money":

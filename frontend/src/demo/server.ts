@@ -8,6 +8,7 @@
 // (backend/app/core/idempotency.py).
 
 import { ask, briefing, briefingSummary, cancel, execute, status as assistantStatus } from "./assistant.ts";
+import { billingCheck, companyDetails, updateCompanyDetails } from "./company.ts";
 import { countFeedback, feedbackImage, listFeedback, myFeedback, sendFeedback, updateFeedback } from "./feedback.ts";
 import { can, type Permission } from "../shared/roles.ts";
 import {
@@ -46,6 +47,9 @@ import {
   getRun,
   getSettings,
   importFile,
+  importStock,
+  profiles,
+  stockComparison,
   listRuns,
   pendingInvoices,
   repeatExport,
@@ -277,6 +281,7 @@ route("POST", W, manager, (c) => created(createOrder(c.state, c.body)));
 route("GET", W, viewer, (c) => listOrders(c.state));
 route("GET", `${W}/{work_order_id}`, viewer, (c) => orderDetail(c.state, param(c, 0)));
 route("GET", `${W}/{work_order_id}/service-report.pdf`, viewer, (c) => fileAnswer(serviceReport(c.state, param(c, 0))));
+route("GET", `${W}/{work_order_id}/billing-check`, invoicer, (c) => billingCheck(c.state, param(c, 0)));
 route("GET", `${W}/{work_order_id}/invoice-basis.pdf`, viewer, (c) => fileAnswer(invoiceBasisPdf(c.state, param(c, 0))));
 route("PATCH", `${W}/{work_order_id}`, viewer, (c) => updateOrder(c.state, c.actor, param(c, 0), c.body));
 route("POST", `${W}/{work_order_id}/start`, jobWorker, (c) => startOrder(c.state, c.actor, param(c, 0), c.body));
@@ -338,6 +343,8 @@ route("POST", `${S}/machines/{machine_id}/restore`, registryManager, (c) => setM
 route("GET", `${S}/machines/{machine_id}/history`, viewer, (c) => history(c.state, param(c, 0)));
 route("GET", `${S}/prices`, viewer, (c) => pricesResponse(c.state));
 route("PUT", `${S}/prices`, invoicer, (c) => updatePrices(c.state, c.user.id, c.body));
+route("GET", `${S}/company-details`, viewer, (c) => companyDetails(c.state));
+route("PUT", `${S}/company-details`, invoicer, (c) => updateCompanyDetails(c.state, c.user.id, c.body));
 route("GET", `${S}/technicians`, viewer, (c) => technicians(c.state));
 route("GET", `${S}/users`, viewer, (c) => workshopUsers(c.state));
 
@@ -456,6 +463,12 @@ route("POST", `${C}/{count_id}/cancel`, stockCounter, (c) => {
 const I = "/workshop/integration";
 route("GET", `${I}/settings`, integrator, (c) => getSettings(c.state));
 route("PUT", `${I}/settings`, integrator, (c) => saveSettings(c.state, c.user.id, c.body));
+route("GET", `${I}/profiles`, integrator, () => profiles());
+route("POST", `${I}/import-stock`, integrator, async (c) => {
+  const file = upload(c);
+  return created(await importStock(c.state, c.user.id, { name: file.name, bytes: file.bytes }));
+});
+route("GET", `${I}/stock-comparison`, ["manage_parts", "manage_integrations"], (c) => stockComparison(c.state, can(c.user.role, "invoice")));
 route("POST", `${I}/import/{entity}`, integrator, async (c) => {
   const file = upload(c);
   const dryRun = ["true", "1", "on", "yes"].includes(String(c.form?.dry_run ?? "false").toLowerCase());

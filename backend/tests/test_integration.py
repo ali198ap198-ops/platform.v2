@@ -273,7 +273,7 @@ def test_a_file_that_cannot_be_read_is_refused_as_a_whole(shop, content, code):
 def test_a_utf8_file_with_a_byte_order_mark_and_columns_by_position(shop):
     _, _, as_ = shop
     value = config(has_header=False)
-    for entity in ("customers", "parts"):
+    for entity in ("customers", "parts", "stock"):
         for position, item in enumerate(value[entity]["columns"], start=1):
             item["column"] = str(position)
     for position, item in enumerate(value["invoices"]["order_columns"] + value["invoices"]["line_columns"], 1):
@@ -446,6 +446,13 @@ def test_invoice_bases_are_exported_once(shop):
     assert {(line["Ordernr"], line["Kundnr"], line["Totalt"]) for line in lines} == {
         (order["order_number"], "K100", "5862,50"),
     }
+    # Who, when and what kind of row, for whoever invoices it.
+    facts = ok(as_("office").get(f"/workshop/work-orders/{order['id']}"))["invoice_facts"]
+    assert facts["technicians"] and facts["work_from"]
+    assert [line["Radtyp"] for line in lines] == ["Arbete", "Resor", "Material"]
+    assert {(line["Arbetsdatum"], line["Tekniker"], line["Momssats"]) for line in lines} == {
+        (facts["work_from"], ", ".join(facts["technicians"]), "25,00"),
+    }
     assert ok(as_("office").get("/workshop/integration/invoices/pending"))["orders"] == []
     again = as_("office").post("/workshop/integration/export/invoices")
     assert again.status_code == 409
@@ -476,7 +483,7 @@ def test_an_export_is_made_again_with_new_settings(shop):
     assert xml.headers["content-type"] == "application/xml; charset=utf-8"
     body = xml.content.decode()
     assert body.startswith("<?xml") and "<Ordrar><Order><Ordernr>" in body
-    assert "<Rader><Rad><Radnr>1</Radnr><Artikelnr>ARB</Artikelnr>" in body
+    assert "<Rader><Rad><Radnr>1</Radnr><Radtyp>Arbete</Radtyp><Artikelnr>ARB</Artikelnr>" in body
     # The first file is kept as it was.
     assert as_("office").get(f"/workshop/integration/runs/{first['id']}/file").content.startswith(b"Ordernr;")
     not_invoices = ok(as_("office").post("/workshop/integration/export/parts"), 201)
@@ -538,3 +545,23 @@ def test_the_customer_number_key_ignores_case_and_spaces(shop):
         db.commit()
         key = db.scalar(select(CustomerDB.customer_number_key).where(CustomerDB.tenant_id == tenant_id))
     assert key == "AB-1"
+
+
+def test_a_text_over_several_lines_is_one_line_in_a_csv_file():
+    from app.workshop.integration.files import ColumnMap, write_csv
+
+    config = default_config()
+    columns = [ColumnMap(field="work_text", column="Arbetsbeskrivning")]
+    output = write_csv([{"work_text": "Bytt olja.\r\n\r\nKontrollerat läckage.\n"}], columns, config)
+
+    assert output.content.decode("windows-1252").splitlines() == [
+        "Arbetsbeskrivning", "Bytt olja. / Kontrollerat läckage.",
+    ]
+
+
+def test_the_person_name_of_an_address():
+    from app.workshop.billing import person_name
+
+    assert person_name("patrik@demo.se") == "Patrik"
+    assert person_name("anna.berg@verkstad.se") == "Anna Berg"
+    assert person_name("tekniker2@verkstad.se") == "tekniker2@verkstad.se"

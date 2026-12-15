@@ -639,6 +639,11 @@ class WorkshopSettingsDB(Base):
     # Per kilometre.
     mileage_rate: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
     vat_percent: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False)
+    # The seller on the customer documents: name, org.nr, VAT number,
+    # F-skatt, address, bankgiro, contact and payment terms
+    # (billing.COMPANY_FIELDS). NULL: not given; the PDFs then show
+    # "[FYLL I: ...]" placeholders.
+    company_details: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False,
     )
@@ -2865,7 +2870,7 @@ class StockMovementDB(Base):
 
 INTEGRATION_SYSTEMS = ("pyramid",)
 INTEGRATION_DIRECTIONS = ("import", "export")
-INTEGRATION_ENTITIES = ("customers", "parts", "invoices")
+INTEGRATION_ENTITIES = ("customers", "parts", "invoices", "stock")
 INTEGRATION_FILE_FORMATS = ("csv", "xml")
 INTEGRATION_STATUSES = ("succeeded", "failed")
 

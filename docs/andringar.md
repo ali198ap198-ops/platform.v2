@@ -58,7 +58,8 @@ varje pull request och i [`PROJECT_GUIDE.md`](../PROJECT_GUIDE.md).
 | [#35](https://github.com/ali198ap198-ops/platform.v2/pull/35) | Fyll på bilar (min/max per servicebil, fyll på med ett klick), planerat material på jobben och plocklista per dag, kassera via avstämning. |
 | [#36](https://github.com/ali198ap198-ops/platform.v2/pull/36) | Inloggning: visa lösenord, "Glömt lösenordet?", länk till Kom igång; formulär från webbplatsen sparas på servern och syns för plattformsadministratören. |
 | [#37](https://github.com/ali198ap198-ops/platform.v2/pull/37) | "Skicka feedback" heter nu "Rapportera ett problem", och administratörens sida "Rapporterade problem". |
-| Denna | Fakturaunderlaget delas in i kategorier: Arbete, Resor och Material, med delsumma för Resor och Material. Samma indelning i PDF:en och i "Kopiera underlag". |
+| [#40](https://github.com/ali198ap198-ops/platform.v2/pull/40) | Fakturaunderlaget delas in i kategorier: Arbete, Resor och Material, med delsumma för Resor och Material. Samma indelning i PDF:en och i "Kopiera underlag". |
+| Denna | Fakturaunderlagen säger vem, när och vad: kundnummer, beställning, arbetsdatum och tekniker i PDF:en, i "Kopiera underlag" och hos kontoret; Pyramid-filen får också adress, villkor, momssats, registreringsnummer och radtyp (Arbete, Resor, Material) som standard, och text på flera rader blir en rad i CSV. Nya fält går att välja i Pyramid-inställningarna. |
 
 ## Databasen
 

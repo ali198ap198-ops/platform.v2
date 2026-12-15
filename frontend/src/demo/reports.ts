@@ -6,6 +6,7 @@ import { Fail, TENANT_NAME, type State, localDate, nowIso, qty, money } from "./
 import { COUNT_TEXT, countDetail } from "./counts.ts";
 import { type Column, type FileAnswer, type Kind, type PdfBlock, type Table, localTime, pdf, tableCsv, tablesXlsx } from "./files.ts";
 import { orderDetail } from "./orders.ts";
+import { paymentTerms, sellerLines, sellerName } from "./company.ts";
 import { pathNames } from "./stock.ts";
 
 const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -221,10 +222,15 @@ export function serviceReport(state: State, orderId: string): FileAnswer {
   }
   blocks.push({ kind: "signature" });
   return {
-    bytes: pdf(blocks, { company: TENANT_NAME, title: "Servicerapport", reference: `Arbetsorder ${order.order_number}` }),
+    bytes: pdf([...blocks, ...sellerFooter(state)], { company: sellerName(state, TENANT_NAME), title: "Servicerapport", reference: `Arbetsorder ${order.order_number}` }),
     mediaType: "application/pdf",
     name: `servicerapport-${order.order_number}.pdf`,
   };
+}
+
+// The seller's details last on the page, as the real PDFs' footer.
+function sellerFooter(state: State): PdfBlock[] {
+  return [{ kind: "space", height: 14 }, ...sellerLines(state, TENANT_NAME).map((text): PdfBlock => ({ kind: "text", text, small: true }))];
 }
 
 export function invoiceBasisPdf(state: State, orderId: string): FileAnswer {
@@ -248,8 +254,8 @@ export function invoiceBasisPdf(state: State, orderId: string): FileAnswer {
     : customerLines(customer?.name ?? null, customer?.org_number ?? null, customer?.address ?? null, null, customer?.email ?? null);
   const machine = billed ? billed.machine ?? "Ingen maskin angiven" : machineLines(detail.machine);
   blocks.push(twoColumns("FAKTURERAS TILL", party, "MASKIN", machine));
-  const terms = billed ? billed.customer_terms : customer?.terms;
-  if (terms) blocks.push({ kind: "space", height: 6 }, { kind: "text", text: `Villkor: ${terms}` });
+  const terms = (billed ? billed.customer_terms : customer?.terms) || paymentTerms(state);
+  blocks.push({ kind: "space", height: 6 }, { kind: "text", text: `Betalningsvillkor: ${terms}` });
   blocks.push({ kind: "heading", text: "Utfört arbete" }, { kind: "text", text: (billed ? billed.work_text : order.work_text) || "–" });
   blocks.push({ kind: "heading", text: "Rader" }, {
     kind: "table",
@@ -282,7 +288,7 @@ export function invoiceBasisPdf(state: State, orderId: string): FileAnswer {
     boldLast: true,
   });
   return {
-    bytes: pdf(blocks, { company: TENANT_NAME, title: "Fakturaunderlag", reference: `Arbetsorder ${order.order_number}` }),
+    bytes: pdf([...blocks, ...sellerFooter(state)], { company: sellerName(state, TENANT_NAME), title: "Fakturaunderlag", reference: `Arbetsorder ${order.order_number}` }),
     mediaType: "application/pdf",
     name: `fakturaunderlag-${order.order_number}.pdf`,
   };

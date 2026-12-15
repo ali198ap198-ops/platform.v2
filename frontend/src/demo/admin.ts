@@ -178,6 +178,14 @@ export function createUser(state: State, actor: User, body: Body) {
 }
 
 /** PATCH /users/{id}/role. Takes effect at once. */
+// A company never loses its last active administrator (users_router.py).
+function keepOneAdmin(state: State, user: User) {
+  if (user.role !== "customer_admin" || !user.is_active) return;
+  if (!state.users.some((other) => other.id !== user.id && other.role === "customer_admin" && other.is_active)) {
+    throw new Fail(409, "Företaget måste ha minst en aktiv administratör. Gör någon annan till administratör först.");
+  }
+}
+
 export function changeRole(state: State, actor: User, userId: string, body: Body) {
   requireAdmin(actor);
   const role = roleField(body);
@@ -190,6 +198,7 @@ export function changeRole(state: State, actor: User, userId: string, body: Body
   if (actor.role === "platform_admin" && role === "platform_admin") {
     throw new Fail(400, "Plattformsadministratörer får inte tillhöra en kundmiljö.");
   }
+  if (role !== "customer_admin") keepOneAdmin(state, user);
   if (user.role !== role) {
     record(state, "user.role_changed", actor.id, "user", user.id, { email: user.email, from: user.role, to: role });
     user.role = role;
@@ -208,6 +217,7 @@ export function changeStatus(state: State, actor: User, userId: string, body: Bo
   if (actor.id === userId && !active) throw forbidden("Du får inte inaktivera ditt eget konto.");
   const user = target(state, userId);
   requireManaged(actor, user);
+  if (!active) keepOneAdmin(state, user);
   if (user.is_active !== active) {
     record(state, active ? "user.activated" : "user.deactivated", actor.id, "user", user.id, { email: user.email });
     user.is_active = active;

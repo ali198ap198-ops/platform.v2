@@ -9,6 +9,7 @@ user out everywhere.
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -54,6 +55,26 @@ def _require_managed(user: CurrentUser, target: UserDB) -> None:
         role.value for role in TENANT_MANAGED_ROLES
     }:
         raise _forbidden("Du får inte ändra denna användare.")
+
+
+def _keep_one_admin(db: Session, target: UserDB) -> None:
+    """A company never loses its last active administrator: without one,
+    nobody there can add users, change roles or reset passwords."""
+    if target.role != UserRole.CUSTOMER_ADMIN.value or not target.is_active:
+        return
+    others = db.scalar(
+        select(func.count()).select_from(UserDB).where(
+            UserDB.tenant_id == target.tenant_id,
+            UserDB.role == UserRole.CUSTOMER_ADMIN.value,
+            UserDB.is_active.is_(True),
+            UserDB.id != target.id,
+        )
+    )
+    if not others:
+        raise HTTPException(
+            status_code=409,
+            detail="Företaget måste ha minst en aktiv administratör. Gör någon annan till administratör först.",
+        )
 
 
 def _require_existing_tenant(db: Session, tenant_id: UUID) -> None:
@@ -165,6 +186,9 @@ def update_user_role(
                 detail="Användaren måste tillhöra en kundmiljö.",
             )
 
+    if data.role != UserRole.CUSTOMER_ADMIN:
+        _keep_one_admin(db, target)
+
     # The role is read on every request, so it takes effect at once.
     return user_service.update_user_role(
         db=db, user=target, role=data.role, actor_id=UUID(user.user_id),
@@ -188,6 +212,7 @@ def update_user_status(
     _require_managed(user, target)
 
     if not data.is_active:
+        _keep_one_admin(db, target)
         session_service.revoke_all(db, target.id)
     return user_service.update_user_status(
         db=db, user=target, is_active=data.is_active, actor_id=UUID(user.user_id),

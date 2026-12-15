@@ -84,6 +84,7 @@ Företaget heter **Demoverkstad**. Alla loggar in med `Demo1234!`.
 | `kontor@demo.se` | Kontor | Arbetsordrar |
 | `lager@demo.se` | Lager | Lager (Mina jobb finns i menyn, lagret tar också uttag till order) |
 | `admin@demo.se` | Administratör: ser och får göra allt, även teknikerns Mina jobb | Arbetsordrar |
+| `revisor@demo.se` | Läsare (t.ex. revisor eller ägare): ser allt, ändrar inget | Arbetsordrar |
 
 Det finns:
 

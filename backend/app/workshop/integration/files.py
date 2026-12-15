@@ -72,7 +72,13 @@ def _decode(content: bytes, encoding: str) -> str:
         return content[3:].decode("utf-8")
     if content.startswith((b"\xff\xfe", b"\xfe\xff")):
         raise UnicodeError("UTF-16 is not supported")
-    return content.decode(encoding)
+    # Text that is valid UTF-8 is read as UTF-8 whatever the setting says:
+    # a Windows-1252 file with å, ä or ö is never valid UTF-8, but UTF-8 read
+    # as Windows-1252 silently turns "Åkeri" into "Ã…keri".
+    try:
+        return content.decode("utf-8")
+    except UnicodeDecodeError:
+        return content.decode(encoding)
 
 
 def _cell(text: str | None) -> str | None:
@@ -194,12 +200,21 @@ def _encode(text: str, config: IntegrationConfig) -> bytes:
     return text.encode(config.encoding, errors="replace")
 
 
+def _one_line(text: str) -> str:
+    """A cell on one line: many import programs read a line break inside
+    quotes as the end of the row, so the lines of a text are joined with
+    " / "."""
+    if "\n" not in text and "\r" not in text:
+        return text
+    return " / ".join(part.strip() for part in text.splitlines() if part.strip())
+
+
 def _line(values: dict[str, str], columns: list[ColumnMap], config: IntegrationConfig) -> list[str]:
     if config.has_header:
-        return [values.get(item.field, "") for item in columns]
+        return [_one_line(values.get(item.field, "")) for item in columns]
     cells = [""] * max(int(item.column) for item in columns)
     for item in columns:
-        cells[int(item.column) - 1] = values.get(item.field, "")
+        cells[int(item.column) - 1] = _one_line(values.get(item.field, ""))
     return cells
 
 

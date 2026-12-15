@@ -14,6 +14,7 @@ import {
   type MovementKind,
   type Part,
   type State,
+  type WorkOrder,
   conflict,
   dateValue,
   has,
@@ -648,12 +649,42 @@ export function withdrawalResponse(state: State, withdrawal: State["withdrawals"
   return { ...withdrawal, lots: documentLots(state, "withdrawal_id", withdrawal.id, -1) };
 }
 
+// Material that is not on a customer's job goes on one standing order per
+// purpose, which is never completed or invoiced (common.py internal_order).
+export const INTERNAL_ORDERS: Record<string, [string, string]> = {
+  internal: ["INTERN", "Intern verkstad – förbrukningsmaterial"],
+  warranty: ["GARANTI", "Garanti/reklamation – material"],
+};
+export const INTERNAL_ORDER_NUMBERS = new Set(Object.values(INTERNAL_ORDERS).map(([number]) => number));
+
+function internalOrder(state: State, purpose: string): WorkOrder {
+  const [number, description] = INTERNAL_ORDERS[purpose]!;
+  const existing = state.workOrders.find((order) => order.order_number === number);
+  if (existing) {
+    if (existing.status === "completed" || existing.status === "invoiced") existing.status = "open";
+    return existing;
+  }
+  const order: WorkOrder = {
+    id: newId(), order_number: number, description, status: "open", created_at: nowIso(), machine_id: null,
+    assigned_to: null, work_text: null, work_text_edited_at: null, work_text_edited_by: null, priority: "normal",
+    planned_date: null, billed_hours: null, hourly_rate: null, completed_at: null, completed_by: null,
+    invoiced_at: null, invoiced_by: null,
+  };
+  state.workOrders.push(order);
+  return order;
+}
+
 export function createWithdrawal(state: State, userId: string, body: Body) {
+  const purpose = body.purpose ?? "work_order";
+  if (typeof purpose !== "string" || !(purpose === "work_order" || purpose in INTERNAL_ORDERS)) {
+    throw unprocessable("Input should be 'work_order', 'warranty' or 'internal'");
+  }
+  if (purpose === "work_order" && !body.work_order_id) throw unprocessable("Choose a work order");
   const part = getPart(state, requiredText(body, "part_id"));
   const amount = quantity(body, "quantity");
   const lines = lotLines(body, "lots", amount);
   checkQuantity(part, amount);
-  const order = getOpenOrder(state, requiredText(body, "work_order_id"));
+  const order = purpose === "work_order" ? getOpenOrder(state, requiredText(body, "work_order_id")) : internalOrder(state, purpose);
   const location = locationForTaking(state, userId, part, text(body, "location_id"));
   const available = Math.max(0, balanceOf(state, part.id, location.id));
   const shortfall = qty(Math.max(0, amount - available));

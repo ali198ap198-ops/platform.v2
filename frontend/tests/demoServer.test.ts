@@ -33,7 +33,7 @@ async function signedIn(email: string) {
 describe("demo API", () => {
   it("has the demo workshop", () => {
     const state = seedState();
-    assert.deepEqual(state.users.map((user) => user.email).sort(), ["admin@demo.se", "kontor@demo.se", "lager@demo.se", "patrik@demo.se", "sara@demo.se"]);
+    assert.deepEqual(state.users.map((user) => user.email).sort(), ["admin@demo.se", "kontor@demo.se", "lager@demo.se", "patrik@demo.se", "revisor@demo.se", "sara@demo.se"]);
     assert.deepEqual(state.workOrders.map((order) => order.order_number).sort(), ["1000", "1001", "1002", "1003", "1004", "1005", "1006"]);
     assert.equal(state.workOrders.find((order) => order.order_number === "1000")?.status, "invoiced");
     assert.equal(state.workOrders.find((order) => order.order_number === "1006")?.status, "completed");
@@ -80,6 +80,49 @@ describe("demo API", () => {
     assert.deepEqual(second.json, first.json);
     assert.equal(second.headers?.["Idempotent-Replayed"], "true");
     assert.equal(patrik.state().withdrawals.length, 4);
+  });
+
+  it("keeps the seller's details for customer PDFs and checks the invoice before billing", async () => {
+    const office = await signedIn("kontor@demo.se");
+    const empty = (await office.send({ url: "/workshop/company-details", token: office.token })).json as Record<string, unknown>;
+    assert.equal(empty.org_number, null);
+    const saved = await office.send({ method: "PUT", url: "/workshop/company-details", token: office.token, text: JSON.stringify({ legal_name: " Demoverkstad AB ", f_skatt: true }) });
+    assert.equal(saved.status, 200);
+    assert.equal((saved.json as Record<string, unknown>).legal_name, "Demoverkstad AB");
+    assert.ok(office.state().audit.some((entry) => entry.action === "company_details.changed"));
+    const patrik = await signedIn("patrik@demo.se");
+    assert.equal((await patrik.send({ method: "PUT", url: "/workshop/company-details", token: patrik.token, text: "{}" })).status, 403);
+    const order = office.state().workOrders.find((item) => item.order_number === "1006");
+    const check = await office.send({ url: `/workshop/work-orders/${order?.id}/billing-check`, token: office.token });
+    assert.equal(check.status, 200);
+    assert.ok(Array.isArray((check.json as { warnings: unknown[] }).warnings));
+    assert.equal((await patrik.send({ url: `/workshop/work-orders/${order?.id}/billing-check`, token: patrik.token })).status, 403);
+  });
+
+  it("takes material for the workshop itself without a customer's order", async () => {
+    const lager = await signedIn("lager@demo.se");
+    const part = lager.state().parts.find((item) => item.article_number === "40-0610");
+    const taken = await lager.send({ method: "POST", url: "/workshop/withdrawals", token: lager.token, idempotencyKey: crypto.randomUUID(), text: JSON.stringify({ part_id: part?.id, purpose: "internal", quantity: 1 }) });
+    assert.equal(taken.status, 201);
+    const internal = lager.state().workOrders.find((item) => item.order_number === "INTERN");
+    assert.ok(internal);
+    const missing = await lager.send({ method: "POST", url: "/workshop/withdrawals", token: lager.token, idempotencyKey: crypto.randomUUID(), text: JSON.stringify({ part_id: part?.id, quantity: 1 }) });
+    assert.equal(missing.status, 422);
+  });
+
+  it("reads the ERP's stock balances and compares them with the demo's own", async () => {
+    const office = await signedIn("kontor@demo.se");
+    assert.equal(((await office.send({ url: "/workshop/integration/profiles", token: office.token })).json as unknown[]).length, 3);
+    const file = new TextEncoder().encode("Artikelnr;Saldo\n40-0610;-2,5\nOKÄND-1;4\n");
+    const run = await office.send({ method: "POST", url: "/workshop/integration/import-stock", token: office.token, form: { file: { name: "saldo.csv", type: "text/csv", size: file.length, bytes: file } } as never });
+    assert.equal(run.status, 201);
+    assert.deepEqual((run.json as { summary: Record<string, number> }).summary, { rows: 2, articles: 2, matched: 1, unknown: 1, errors: 0 });
+    const comparison = (await office.send({ url: "/workshop/integration/stock-comparison", token: office.token })).json as { unknown: number; diffs: { article_number: string; theirs: string; value: string | null }[] };
+    assert.equal(comparison.unknown, 1);
+    assert.equal(comparison.diffs[0]?.article_number, "40-0610");
+    assert.equal(comparison.diffs[0]?.theirs, "-2.5");
+    const lager = await signedIn("lager@demo.se");
+    assert.equal((await lager.send({ url: "/workshop/integration/stock-comparison", token: lager.token })).status, 200);
   });
 
   it("answers the business assistant by rules, per role", async () => {

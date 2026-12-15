@@ -412,6 +412,21 @@ class PricesUpdate(BaseModel):
     vat_percent: Percent
 
 
+class CompanyDetails(BaseModel):
+    """The company as seller on customer documents. Empty fields are
+    printed as "[FYLL I: ...]" placeholders, never guessed."""
+
+    legal_name: str | None = Field(default=None, max_length=200)
+    org_number: str | None = Field(default=None, max_length=20)
+    vat_number: str | None = Field(default=None, max_length=20)
+    f_skatt: bool | None = None
+    address: str | None = Field(default=None, max_length=300)
+    phone: str | None = Field(default=None, max_length=50)
+    email: str | None = Field(default=None, max_length=255)
+    bankgiro: str | None = Field(default=None, max_length=20)
+    payment_terms: str | None = Field(default=None, max_length=200)
+
+
 class PricesResponse(PricesUpdate):
     model_config = ConfigDict(from_attributes=True)
 
@@ -493,6 +508,20 @@ class BilledTo(BaseModel):
     work_text: str | None
 
 
+class InvoiceFacts(BaseModel):
+    """What the invoice basis says besides its rows (billing.work_facts)."""
+
+    customer_number: str | None
+    # What the customer ordered: the order's description.
+    order_text: str | None
+    # The first and last day work was done.
+    work_from: date | None
+    work_to: date | None
+    technicians: list[str]
+    machine_number: str | None
+    registration_number: str | None
+
+
 class InvoiceBasis(BaseModel):
     """The invoice basis: frozen when the order was invoiced, else as it
     stands with today's prices."""
@@ -542,6 +571,7 @@ class WorkOrderDetail(BaseModel):
     # Excluding VAT; basis has the VAT.
     total_amount: Decimal
     basis: InvoiceBasis
+    invoice_facts: InvoiceFacts
 
 
 class PartPriceSet(BaseModel):
@@ -820,7 +850,10 @@ class PrimaryNumberChange(BaseModel):
 
 class PartWithdrawalCreate(BaseModel):
     part_id: uuid.UUID
-    work_order_id: uuid.UUID
+    # Who gets the material: a work order (work_order_id), or the company's
+    # standing order for warranty claims or the workshop's own use.
+    purpose: Literal["work_order", "warranty", "internal"] = "work_order"
+    work_order_id: uuid.UUID | None = None
     quantity: Quantity
     # Where the material is taken from. Default: the user's vehicle, else
     # the part's default location, else the company's.
@@ -832,6 +865,8 @@ class PartWithdrawalCreate(BaseModel):
     @model_validator(mode="after")
     def check_lots(self):
         check_lots_add_up(self.lots, self.quantity)
+        if self.purpose == "work_order" and self.work_order_id is None:
+            raise ValueError("Choose a work order")
         return self
 
 

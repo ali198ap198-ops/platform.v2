@@ -37,6 +37,8 @@ const FIELDS: Record<string, Field[]> = {
     f("article_number", "text", { max: 100, key: true }), f("name", "text", { max: 255 }), f("description", "text", { max: 2000 }),
     f("unit", "text", { max: 10 }), f("unit_price", "money"), f("purchase_price", "money"),
   ],
+  // The ERP's stock balances, only to compare with (never booked).
+  stock: [f("article_number", "text", { max: 100, key: true }), f("quantity", "quantity", { required: true })],
   invoice_orders: [
     f("order_number", "text", { key: true }), f("customer_number", "text", { required: true }), f("invoice_date", "date"), f("completed_date", "date"),
     f("customer_name"), f("org_number"), f("address"), f("email"), f("terms"), f("machine"), f("work_text"), f("net_amount", "money"),
@@ -56,7 +58,7 @@ type InvoiceMapping = {
 };
 export type Config = {
   file_format: "csv" | "xml"; encoding: string; delimiter: string; decimal_separator: string; date_format: string;
-  has_header: boolean; decimal_units: string[]; customers: Mapping; parts: Mapping; invoices: InvoiceMapping;
+  has_header: boolean; decimal_units: string[]; customers: Mapping; parts: Mapping; stock: Mapping; invoices: InvoiceMapping;
 };
 
 const columns = (pairs: [string, string][]): ColumnMap[] => pairs.map(([field, column]) => ({ field, column }));
@@ -75,6 +77,7 @@ export function defaultConfig(): Config {
         ["unit_price", "Pris"], ["purchase_price", "Inpris"]]),
       xml_root: "Artiklar", xml_record: "Artikel",
     },
+    stock: { columns: columns([["article_number", "Artikelnr"], ["quantity", "Saldo"]]), xml_root: "Saldon", xml_record: "Saldo" },
     invoices: {
       order_columns: columns([["order_number", "Ordernr"], ["invoice_date", "Fakturadatum"], ["customer_number", "Kundnr"], ["customer_name", "Kundnamn"],
         ["org_number", "Orgnr"], ["machine", "Maskin"], ["work_text", "Arbetsbeskrivning"], ["net_amount", "Netto"], ["vat_amount", "Moms"], ["total_amount", "Totalt"]]),
@@ -129,13 +132,14 @@ function checkConfig(raw: unknown): Config {
   if (!(config.delimiter in DELIMITERS)) throw invalid("config.delimiter", "Input should be ';', ',', 'tab' or '|'");
   checkMapping(config, "customers", config.customers?.columns);
   checkMapping(config, "parts", config.parts?.columns);
+  checkMapping(config, "stock", config.stock?.columns);
   checkMapping(config, "invoice_orders", config.invoices?.order_columns);
   checkMapping(config, "invoice_lines", config.invoices?.line_columns);
   if (config.file_format === "csv") {
     const all = [...config.invoices.order_columns, ...config.invoices.line_columns].map((item) => item.column.toUpperCase());
     if (new Set(all).size !== all.length) bad("invoices: an order field and a row field have the same column");
   }
-  for (const name of [config.customers.xml_root, config.customers.xml_record, config.parts.xml_root, config.parts.xml_record,
+  for (const name of [config.customers.xml_root, config.customers.xml_record, config.parts.xml_root, config.parts.xml_record, config.stock.xml_root, config.stock.xml_record,
     config.invoices.xml_root, config.invoices.xml_order, config.invoices.xml_lines, config.invoices.xml_line]) {
     if (!XML_NAME.test(String(name ?? "")) || String(name).toLowerCase().startsWith("xml")) bad(`'${name}' is not a valid XML element name`);
   }
@@ -144,7 +148,36 @@ function checkConfig(raw: unknown): Config {
 }
 
 function configOf(state: State): Config {
-  return state.integration ? (state.integration.config as unknown as Config) : defaultConfig();
+  if (!state.integration) return defaultConfig();
+  const config = state.integration.config as unknown as Config;
+  // Settings saved before stock balances could be read have no stock mapping.
+  return config.stock ? config : { ...config, stock: defaultConfig().stock };
+}
+
+const PROFILE_NOTE = "En startpunkt, inte ett bekräftat format: jämför kolumnnamnen med en exportfil från ert system innan ni sparar.";
+
+function renamed(config: Config, names: Record<string, Record<string, string>>, changes: Partial<Config> = {}): Config {
+  const copy = { ...structuredClone(config), ...changes };
+  for (const [entity, renames] of Object.entries(names)) {
+    for (const item of (copy as unknown as Record<string, Mapping>)[entity]!.columns) item.column = renames[item.field] ?? item.column;
+  }
+  return copy;
+}
+
+/** Starting points for the settings (settings.py profiles). */
+export function profiles() {
+  const base = defaultConfig();
+  const winbas = renamed(base, {
+    customers: { customer_number: "Kundnummer", name: "Kundnamn", org_number: "Organisationsnummer", email: "E-post" },
+    parts: { article_number: "Artikelnummer", name: "Benämning", unit_price: "Utpris", purchase_price: "Inpris" },
+    stock: { article_number: "Artikelnummer", quantity: "Lagersaldo" },
+  });
+  const generic = renamed(base, { parts: { name: "Benämning" } }, { encoding: "utf-8" });
+  return [
+    { key: "pyramid", label: "Pyramid", note: PROFILE_NOTE, config: base },
+    { key: "winbas", label: "Winbas", note: PROFILE_NOTE, config: winbas },
+    { key: "generic", label: "Generisk CSV (UTF-8, semikolon, decimalkomma)", note: "Fungerar med Excel: spara som CSV UTF-8 med semikolon.", config: generic },
+  ];
 }
 
 export function getSettings(state: State) {
@@ -203,6 +236,12 @@ function readValue(field: Field, value: string, config: Config): string | number
     return value;
   }
   const number = readDecimal(value, config.decimal_separator);
+  if (field.kind === "quantity") {
+    // A stock balance: may be below zero in the ERP too; three decimals.
+    if (Math.abs(number) > 999_999_999.999) throw new ValueProblem("too_large");
+    if (Math.abs(number * 1000 - Math.round(number * 1000)) > 1e-6) throw new ValueProblem("too_many_decimals");
+    return Math.round(number * 1000) / 1000;
+  }
   if (number < 0) throw new ValueProblem("negative");
   if (field.kind === "money" && number > 99_999_999.99) throw new ValueProblem("too_large");
   if (field.kind === "percent" && number > 100) throw new ValueProblem("over_100_percent");
@@ -738,3 +777,90 @@ export async function importFile(state: State, userId: string, entity: string, f
   return runDetail(state, run);
 }
 
+
+// -------------------------
+// Stock balances from the ERP, to compare with (service.py import_stock)
+// -------------------------
+
+function partByNumber(state: State, number: string): Part | null {
+  const key = normalized(number);
+  const found = state.partNumbers.find((item) => !item.retired_at && normalized(item.number) === key);
+  return found ? state.parts.find((part) => part.id === found.part_id) ?? null : null;
+}
+
+export async function importStock(state: State, userId: string, file: { name: string; bytes: Uint8Array }) {
+  if (file.bytes.length > MAX_FILE_BYTES) throw new Fail(413, "The file is larger than 5 MB");
+  const config = configOf(state);
+  const mapping = config.stock;
+  const fields = new Map((FIELDS.stock ?? []).map((field) => [field.name, field]));
+  const columnOf = new Map(mapping.columns.map((item) => [item.field, item.column]));
+  const run = await newRun(userId, "import", "stock", config, (file.name.split(/[\\/]/).pop() || "fil").slice(0, 255), file.bytes);
+  const parsed = config.file_format === "xml" ? readXml(file.bytes, mapping.columns, mapping.xml_root, mapping.xml_record) : readCsv(file.bytes, mapping.columns, config);
+  const summary: Record<string, unknown> = { rows: parsed.rows.length };
+  const fail = (problems: Problem[]) => {
+    run.status = "failed";
+    run.errors = problems.slice(0, 500);
+    run.summary = { ...summary, errors: problems.length };
+    state.runs.push(run);
+    return runDetail(state, run);
+  };
+  if (parsed.problems.length) return fail(parsed.problems);
+  const problems: Problem[] = [];
+  const totals = new Map<string, number>();
+  for (const row of parsed.rows) {
+    const values: Record<string, string | number> = {};
+    for (const [name, value] of Object.entries(row.values)) {
+      const field = fields.get(name) as Field;
+      if (value === null) {
+        problems.push({ code: "required", row: row.number, field: name, column: columnOf.get(name) });
+        continue;
+      }
+      try {
+        values[name] = readValue(field, value, config);
+      } catch (error) {
+        problems.push({ code: error instanceof ValueProblem ? error.message : "invalid_value", row: row.number, field: name, column: columnOf.get(name), value: value.slice(0, 100) });
+      }
+    }
+    if ("article_number" in values && "quantity" in values) {
+      const key = String(values.article_number).trim();
+      // The same article on several rows (one per warehouse): added up.
+      totals.set(key, Math.round(((totals.get(key) ?? 0) + Number(values.quantity)) * 1000) / 1000);
+    }
+  }
+  if (!totals.size && !problems.length) problems.push({ code: "required", field: "article_number", column: columnOf.get("article_number") });
+  if (problems.length) return fail(problems);
+  const keys = [...totals.keys()].sort();
+  const matched = keys.filter((key) => partByNumber(state, key)).length;
+  run.summary = { ...summary, articles: keys.length, matched, unknown: keys.length - matched, errors: 0 };
+  run.changes = keys.map((key) => ({ action: "balance", key, quantity: String(totals.get(key)) }));
+  record(state, "integration.imported", userId, "integration_run", run.id, { system: SYSTEM, entity: "stock", file_name: run.file_name, ...run.summary });
+  state.runs.push(run);
+  return runDetail(state, run);
+}
+
+/** Fältkoll's balance (main store and vans) against the ERP's latest file. */
+export function stockComparison(state: State, withValue: boolean) {
+  const run = [...state.runs].reverse().find((item) => item.entity === "stock" && item.status === "succeeded");
+  if (!run) return { run_id: null, file_name: null, read_at: null, articles: 0, unknown: 0, diffs: [] };
+  const theirs = (run.changes as { action?: string; key: string; quantity: string }[]).filter((each) => each.action === "balance");
+  let unknown = 0;
+  const diffs = [];
+  for (const each of theirs) {
+    const part = partByNumber(state, each.key);
+    if (!part) {
+      unknown += 1;
+      continue;
+    }
+    const own = Math.round(state.balances.filter((item) => item.part_id === part.id).reduce((sum, item) => sum + item.quantity, 0) * 1000) / 1000;
+    const diff = Math.round((own - Number(each.quantity)) * 1000) / 1000;
+    if (diff === 0) continue;
+    const price = part.purchase_price ?? part.unit_price;
+    diffs.push({
+      part_id: part.id, article_number: part.article_number, name: part.name, unit: part.unit,
+      ours: String(own), theirs: each.quantity, diff: String(diff),
+      value: withValue && price !== null ? money(diff * price).toFixed(2) : null,
+    });
+  }
+  diffs.sort((a, b) => Math.abs(Number(b.value ?? 0)) - Math.abs(Number(a.value ?? 0)) || Math.abs(Number(b.diff)) - Math.abs(Number(a.diff)) || a.article_number.localeCompare(b.article_number));
+  return { run_id: run.id, file_name: run.file_name, read_at: run.created_at, articles: theirs.length, unknown, diffs };
+}

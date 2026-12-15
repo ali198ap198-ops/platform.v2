@@ -698,3 +698,28 @@
   margin: var(--space-2) 0 0;
   font-size: var(--text-sm);
 }
+
+.live-points .assistant-sources {
+  margin-top: 2px;
+}
+
+.live-machines {
+  margin-top: var(--space-2, 8px);
+  font-size: 13px;
+}
+
+.live-machines summary {
+  cursor: pointer;
+  color: var(--color-accent, #2f6299);
+}
+
+.live-machines ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+}
+
+.live-missing {
+  color: var(--color-warning-text, #8a5a00);
+}

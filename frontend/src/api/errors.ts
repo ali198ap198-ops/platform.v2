@@ -53,7 +53,9 @@ export function formatApiErrorDetail(detail: unknown): string | null {
       .filter((issue): issue is string => Boolean(issue));
 
     if (issues.length > 0) {
-      return `Ogiltiga uppgifter – ${issues.join("; ")}`;
+      // The backend's own words are English and technical; the field
+      // names help no one. Pages that know the form translate further.
+      return "Någon uppgift är inte giltig. Kontrollera och försök igen.";
     }
   }
 
