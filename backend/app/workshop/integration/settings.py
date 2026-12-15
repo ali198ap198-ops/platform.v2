@@ -163,12 +163,15 @@ def default_config() -> IntegrationConfig:
         invoices=InvoiceMapping(
             order_columns=_columns([
                 ("order_number", "Ordernr"), ("invoice_date", "Fakturadatum"), ("customer_number", "Kundnr"),
-                ("customer_name", "Kundnamn"), ("org_number", "Orgnr"), ("machine", "Maskin"),
-                ("work_text", "Arbetsbeskrivning"), ("net_amount", "Netto"), ("vat_amount", "Moms"),
-                ("total_amount", "Totalt"),
+                ("customer_name", "Kundnamn"), ("org_number", "Orgnr"), ("address", "Adress"),
+                ("terms", "Villkor"), ("work_from_date", "Arbetsdatum"), ("completed_date", "Klardatum"),
+                ("technicians", "Tekniker"), ("machine", "Maskin"), ("registration_number", "Regnr"),
+                ("order_text", "Bestallning"), ("work_text", "Arbetsbeskrivning"), ("net_amount", "Netto"),
+                ("vat_percent", "Momssats"), ("vat_amount", "Moms"), ("total_amount", "Totalt"),
             ]),
             line_columns=_columns([
-                ("line_number", "Radnr"), ("article_number", "Artikelnr"), ("description", "Benamning"),
+                ("line_number", "Radnr"), ("line_type", "Radtyp"), ("article_number", "Artikelnr"),
+                ("description", "Benamning"),
                 ("quantity", "Antal"), ("unit", "Enhet"), ("unit_price", "Apris"),
                 ("discount_percent", "Rabatt"), ("amount", "Belopp"),
             ]),

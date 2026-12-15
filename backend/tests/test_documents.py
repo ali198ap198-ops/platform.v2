@@ -141,15 +141,18 @@ def test_the_invoice_basis_has_every_row_and_the_vat_specification(shop, storage
     customer, _, _, order = job_with_everything(as_, users, storage)
     ok(as_("office").patch(f"/workshop/customers/{customer['id']}", json={
         "org_number": "556677-8899", "parts_discount_percent": "10", "terms": "30 dagar netto",
+        "customer_number": "K100",
     }))
-    basis = ok(as_("admin").get(f"/workshop/work-orders/{order['id']}"))["basis"]
+    detail = ok(as_("admin").get(f"/workshop/work-orders/{order['id']}"))
+    basis, facts = detail["basis"], detail["invoice_facts"]
 
     response = as_("viewer").get(f"/workshop/work-orders/{order['id']}/invoice-basis.pdf")
     text = plain(pdf_text(response))
 
     assert "Preliminärt" in text
     for expected in (
-        "Fakturaunderlag", customer["name"], "Org.nr 556677-8899", "Villkor: 30 dagar netto",
+        "Fakturaunderlag", customer["name"], "Org.nr 556677-8899", "Kundnr K100",
+        "VILLKOR", "30 dagar netto", "UTFÖRT", facts["work_from"], "TEKNIKER",
         "Arbete", "Restid, Enköping t/r", "Framkörning", "Bromsskiva fram (10-4410)", "10 %",
         "Momsspecifikation", "25 %", "Att betala",
         documents.money(Decimal(basis["net_amount"])).replace(" ", " "),
@@ -178,7 +181,7 @@ def test_an_invoiced_basis_shows_the_customer_as_invoiced(shop, storage):
     assert "Preliminärt" not in text
     assert "fakturerad" in text
     assert customer["name"] in text and "Nytt Namn AB" not in text
-    assert "Villkor: 30 dagar netto" in text and "Kontant" not in text
+    assert "30 dagar netto" in text and "Kontant" not in text
     assert documents.money(Decimal(total)).replace(" ", " ") in text
 
 

@@ -16,6 +16,7 @@ import {
   laborChange,
   moneyInput,
   partPriceChange,
+  workDoneText,
   type Change,
 } from "./billingLogic";
 import type { ChargeKind, InvoiceBasisLine, JobDetail } from "../shared/jobTypes";
@@ -52,6 +53,8 @@ function BillingPanel({ apiRequest, detail, busy, isOffice, canInvoice, currentU
   const mayAdjust = isOffice && job.status === "completed";
   const discount = Number(basis.parts_discount_percent);
   const party = billingParty(basis, customer, machine, job.work_text);
+  const facts = detail.invoice_facts;
+  const done = facts ? workDoneText(facts) : null;
 
   async function save(path: string, method: "PATCH" | "PUT", change: Change, fallback: string, success: string) {
     if ("problem" in change || change.body === null) return;
@@ -129,7 +132,7 @@ function BillingPanel({ apiRequest, detail, busy, isOffice, canInvoice, currentU
   }
 
   function copy() {
-    const text = basisText({ orderNumber: job.order_number, ...party, basis });
+    const text = basisText({ orderNumber: job.order_number, ...party, basis, facts: detail.invoice_facts });
     if (!navigator.clipboard) {
       onCopied(false);
       return;
@@ -155,6 +158,11 @@ function BillingPanel({ apiRequest, detail, busy, isOffice, canInvoice, currentU
         <p className="job-note">Fakturerad till {party.customer.name}</p>
       )}
       {party.customer?.terms && <p className="job-note">Villkor: {party.customer.terms}</p>}
+      {isOffice && facts && (facts.customer_number || done) && (
+        <p className="job-note">
+          {[facts.customer_number && `Kundnr ${facts.customer_number}`, done && `Utfört ${done}`].filter(Boolean).join(" · ")}
+        </p>
+      )}
 
       {basisGroups(basis.lines).map((group) => (
         <section key={group.category} className={`basis-group ${group.category}`} aria-label={group.title}>

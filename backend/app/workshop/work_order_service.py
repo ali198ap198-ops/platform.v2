@@ -582,6 +582,7 @@ class WorkOrderService:
             "unpriced_charges": basis["unpriced"],
             "total_amount": basis["net_amount"],
             "basis": basis,
+            "invoice_facts": billing.work_facts(db, tenant_id, work_order),
         }
 
 

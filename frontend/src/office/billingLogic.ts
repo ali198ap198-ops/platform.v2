@@ -1,7 +1,7 @@
 // Pure helpers for prices and the invoice basis (backend/app/workshop/
 // billing.py), tested in tests/billing.test.ts.
 
-import type { ChargeKind, Customer, InvoiceBasis, InvoiceBasisLine, Job, JobCharge, JobLine, Prices } from "../shared/jobTypes";
+import type { ChargeKind, Customer, InvoiceBasis, InvoiceBasisLine, InvoiceFacts, Job, JobCharge, JobLine, Prices } from "../shared/jobTypes";
 import { formatMoney, parseChargeQuantity } from "../shared/jobLogic.ts";
 import { formatQuantity } from "../shared/quantities.ts";
 
@@ -191,6 +191,18 @@ export function billingParty(
   return { customer, machine: described, workText };
 }
 
+/** When and by whom: "2026-12-14 av Patrik", "2026-12-12 – 2026-12-14
+ * av Patrik och Sara"; null when nothing is known. */
+export function workDoneText(facts: Pick<InvoiceFacts, "work_from" | "work_to" | "technicians">): string | null {
+  const days = facts.work_from
+    ? facts.work_to && facts.work_to !== facts.work_from ? `${facts.work_from} – ${facts.work_to}` : facts.work_from
+    : null;
+  const names = facts.technicians;
+  const who = names.length > 1 ? `${names.slice(0, -1).join(", ")} och ${names[names.length - 1]}` : names[0];
+  if (days && who) return `${days} av ${who}`;
+  return days ?? (who ? `av ${who}` : null);
+}
+
 /** The invoice basis as text, to paste into the invoicing system. */
 export function basisText(input: {
   orderNumber: string;
@@ -198,13 +210,18 @@ export function basisText(input: {
   machine: string;
   workText: string | null;
   basis: InvoiceBasis;
+  facts?: InvoiceFacts | null;
 }): string {
-  const { basis, customer } = input;
+  const { basis, customer, facts } = input;
+  const done = facts ? workDoneText(facts) : null;
   return [
     `Arbetsorder ${input.orderNumber}`,
-    `Kund: ${customer?.name ?? "–"}${customer?.org_number ? ` (${customer.org_number})` : ""}`,
+    `Kund: ${customer?.name ?? "–"}${customer?.org_number ? ` (${customer.org_number})` : ""}`
+      + (facts?.customer_number ? `, kundnr ${facts.customer_number}` : ""),
     ...(customer?.terms ? [`Villkor: ${customer.terms}`] : []),
     `Maskin: ${input.machine}`,
+    ...(facts?.order_text?.trim() ? [`Beställning: ${facts.order_text.trim()}`] : []),
+    ...(done ? [`Utfört: ${done}`] : []),
     `Utfört arbete: ${input.workText?.trim() || "–"}`,
     // The work is one row and needs no heading; travel and material get
     // theirs with the subtotal, their rows indented under it.

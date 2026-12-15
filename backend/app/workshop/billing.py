@@ -16,17 +16,20 @@ for invoicing, and frozen in invoice_bases when the office marks it
 invoiced; after that it never changes.
 """
 
+import re
 import uuid
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.audit.service import AuditAction, record
 from app.core.config import settings
+from app.security.models import UserDB
 from app.workshop.common import commit, now
 from app.workshop.models import (
     CustomerDB,
@@ -313,6 +316,72 @@ def describe_machine(machine: MachineDB | None) -> str | None:
         return None
     text = f"{machine.machine_number} {machine.model}"
     return f"{text}, {machine.registration_number}" if machine.registration_number else text
+
+
+def person_name(email: str) -> str:
+    """"Patrik" for patrik@demo.se and "Anna Berg" for anna.berg@...; the
+    address itself when its first part is not a name (as personName in
+    the frontend)."""
+    words = [word for word in re.split(r"[._-]+", email.split("@")[0]) if word]
+    if not words or not all(word.isalpha() for word in words):
+        return email
+    return " ".join(word[:1].upper() + word[1:].lower() for word in words)
+
+
+def _local_day(moment: datetime | None) -> date | None:
+    return moment.astimezone(ZoneInfo(settings.WORKSHOP_TIMEZONE)).date() if moment else None
+
+
+def work_facts(db: Session, tenant_id: uuid.UUID, work_order: WorkOrderDB) -> dict:
+    """What an invoice basis needs besides its rows, so that whoever
+    invoices it sees what was done, when, by whom and for which order:
+    the customer number (of the billed customer once invoiced), what the
+    customer ordered, the days the work was done (from the recorded work
+    sessions, else the day the order was completed), the technicians, and
+    the machine's number and registration.
+
+    Read from the order, its sessions and the registers; nothing here is
+    priced, so it is not part of the frozen basis."""
+    frozen = basis_of(db, tenant_id, work_order.id)
+    machine, customer = machine_and_customer(db, tenant_id, work_order)
+    if frozen is not None:
+        customer = db.scalar(
+            select(CustomerDB).where(CustomerDB.id == frozen.customer_id, CustomerDB.tenant_id == tenant_id)
+        ) if frozen.customer_id is not None else None
+    days = sorted({_local_day(session.started_at) for session in work_order.sessions if session.started_at})
+    if not days and work_order.completed_at is not None:
+        days = [_local_day(work_order.completed_at)]
+    # The technicians in the order they first worked on it, then whoever
+    # marked it done.
+    user_ids: list[uuid.UUID] = []
+    for session in sorted(
+        (session for session in work_order.sessions if session.user_id and session.started_at),
+        key=lambda session: session.started_at,
+    ):
+        if session.user_id not in user_ids:
+            user_ids.append(session.user_id)
+    if work_order.completed_by is not None and work_order.completed_by not in user_ids:
+        user_ids.append(work_order.completed_by)
+    emails = dict(db.execute(
+        select(UserDB.id, UserDB.email).where(UserDB.id.in_(user_ids), UserDB.tenant_id == tenant_id)
+    ).all()) if user_ids else {}
+    return {
+        "customer_number": customer.customer_number if customer is not None else None,
+        "order_text": work_order.description,
+        "work_from": days[0] if days else None,
+        "work_to": days[-1] if days else None,
+        "technicians": [person_name(emails[user_id]) for user_id in user_ids if user_id in emails],
+        "machine_number": machine.machine_number if machine is not None else None,
+        "registration_number": machine.registration_number if machine is not None else None,
+    }
+
+
+def work_days_text(facts: dict) -> str | None:
+    """"2026-12-14", or "2026-12-12 – 2026-12-14" over several days."""
+    first, last = facts["work_from"], facts["work_to"]
+    if first is None:
+        return None
+    return first.isoformat() if first == last else f"{first.isoformat()} – {last.isoformat()}"
 
 
 def basis_of(db: Session, tenant_id: uuid.UUID, work_order_id: uuid.UUID) -> InvoiceBasisDB | None:
