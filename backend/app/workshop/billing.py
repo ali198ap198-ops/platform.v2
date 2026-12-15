@@ -424,3 +424,74 @@ def update_prices(db: Session, tenant_id: uuid.UUID, user_id: uuid.UUID, data) -
     except Exception:
         db.rollback()
         raise
+
+
+# -------------------------
+# The seller on customer documents
+# -------------------------
+
+# What a Swedish invoice basis says about the seller, and the placeholder
+# shown while it is not given. Never invented: an empty field is printed as
+# its placeholder so that it is easy to find and fill in.
+COMPANY_FIELDS: dict[str, str] = {
+    "legal_name": "[FYLL I: BOLAGSNAMN]",
+    "org_number": "[FYLL I: ORG.NR]",
+    "vat_number": "[FYLL I: MOMSREG.NR]",
+    "address": "[FYLL I: ADRESS]",
+    "phone": "[FYLL I: TELEFON]",
+    "email": "[FYLL I: E-POST]",
+    "bankgiro": "[FYLL I: BANKGIRO]",
+    "payment_terms": "[FYLL I: BETALNINGSVILLKOR]",
+}
+
+
+def company_details(db: Session, tenant_id: uuid.UUID) -> dict:
+    """The company's own details; None for what is not given. f_skatt is
+    True, False or None (not given)."""
+    row = db.get(WorkshopSettingsDB, tenant_id)
+    stored = (row.company_details if row is not None else None) or {}
+    result = {field: (stored.get(field) or None) for field in COMPANY_FIELDS}
+    result["f_skatt"] = stored.get("f_skatt")
+    return result
+
+
+def seller_lines(details: dict, fallback_name: str) -> list[str]:
+    """The seller's details as printed on a customer document, with a
+    placeholder for each one that is missing."""
+    def value(field: str) -> str:
+        return details.get(field) or COMPANY_FIELDS[field]
+
+    name = details.get("legal_name") or fallback_name or COMPANY_FIELDS["legal_name"]
+    f_skatt = {True: "Godkänd för F-skatt", False: "Ej godkänd för F-skatt"}.get(
+        details.get("f_skatt"), "[FYLL I: F-SKATT]")
+    return [
+        f"{name} · Org.nr {value('org_number')} · Momsreg.nr {value('vat_number')} · {f_skatt}",
+        f"{value('address')} · Tel {value('phone')} · {value('email')} · Bankgiro {value('bankgiro')}",
+    ]
+
+
+def update_company_details(db: Session, tenant_id: uuid.UUID, user_id: uuid.UUID, data: dict) -> dict:
+    """Save the details; logged with what changed."""
+    try:
+        before = company_details(db, tenant_id)
+        row = db.get(WorkshopSettingsDB, tenant_id, with_for_update=True)
+        if row is None:
+            prices = company_prices(db, tenant_id)
+            row = WorkshopSettingsDB(tenant_id=tenant_id, **{field: getattr(prices, field) for field in PRICE_FIELDS})
+            row.updated_at = now()
+            row.updated_by = user_id
+            db.add(row)
+        cleaned = {field: ((data.get(field) or "").strip() or None) for field in COMPANY_FIELDS}
+        cleaned["f_skatt"] = data.get("f_skatt")
+        changes = {field: {"from": before.get(field), "to": cleaned[field]}
+                   for field in cleaned if before.get(field) != cleaned[field]}
+        row.company_details = cleaned
+        if changes:
+            record(db, AuditAction.COMPANY_DETAILS_CHANGED, tenant_id=tenant_id, actor_id=user_id,
+                   entity_type="workshop_settings", entity_id=None, details={"changes": changes})
+        commit(db, unique_constraint="workshop_settings_pkey",
+               duplicate_detail="The change conflicted with a concurrent change. Try again.")
+        return company_details(db, tenant_id)
+    except Exception:
+        db.rollback()
+        raise

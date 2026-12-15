@@ -412,6 +412,21 @@ class PricesUpdate(BaseModel):
     vat_percent: Percent
 
 
+class CompanyDetails(BaseModel):
+    """The company as seller on customer documents. Empty fields are
+    printed as "[FYLL I: ...]" placeholders, never guessed."""
+
+    legal_name: str | None = Field(default=None, max_length=200)
+    org_number: str | None = Field(default=None, max_length=20)
+    vat_number: str | None = Field(default=None, max_length=20)
+    f_skatt: bool | None = None
+    address: str | None = Field(default=None, max_length=300)
+    phone: str | None = Field(default=None, max_length=50)
+    email: str | None = Field(default=None, max_length=255)
+    bankgiro: str | None = Field(default=None, max_length=20)
+    payment_terms: str | None = Field(default=None, max_length=200)
+
+
 class PricesResponse(PricesUpdate):
     model_config = ConfigDict(from_attributes=True)
 
