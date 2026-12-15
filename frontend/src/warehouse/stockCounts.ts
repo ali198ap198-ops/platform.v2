@@ -511,6 +511,66 @@ export function walkOrder<T extends Walked>(lines: T[]): T[] {
   );
 }
 
+export type CountSort = "shelf" | "name" | "deviation";
+
+export const COUNT_SORT_LABELS: Record<CountSort, string> = {
+  shelf: "Hyllordning",
+  name: "Artikelnamn",
+  deviation: "Störst avvikelse",
+};
+
+type Sorted = Walked & Pick<StockCountLine, "counted" | "difference" | "difference_value">;
+
+/** The list in the order picked: the walk through the shelves (default),
+ * by article name, or the largest deviation first (by value where the
+ * value is known, else by quantity; uncounted and matching lines last, in
+ * walk order). Counting blind, deviations are not known yet. */
+export function sortLines<T extends Sorted>(lines: T[], sort: CountSort): T[] {
+  const walked = walkOrder(lines);
+  if (sort === "shelf") return walked;
+  if (sort === "name") {
+    return [...walked].sort(
+      (a, b) => a.part_name.localeCompare(b.part_name, "sv") || naturalCompare(a.article_number, b.article_number),
+    );
+  }
+  const size = (line: T) => (line.counted === null || !line.difference ? 0 : Math.abs(line.difference));
+  const value = (line: T) => (line.difference_value === null || size(line) === 0 ? 0 : Math.abs(Number(line.difference_value)));
+  return [...walked].sort((a, b) => value(b) - value(a) || size(b) - size(a));
+}
+
+type Counted = Pick<StockCountLine, "round" | "counted" | "entries">;
+
+/** Who else has counted the line this round, as first names: two people
+ * counting the same shelf would add up the same boxes twice. */
+export function otherCounters(line: Counted, userId: string, name: (email: string) => string): string[] {
+  const names = new Set<string>();
+  for (const entry of line.entries) {
+    if (entry.round === line.round && entry.user_id !== userId) names.add(name(entry.user_email));
+  }
+  return [...names];
+}
+
+/** "Snabbläge": every scan counts one more and is saved at once. A choice
+ * per device, like the blind count. */
+export const QUICK_SCAN_KEY = "faltkoll.count.quickScan";
+
+export function readQuickScan(storage: Pick<Storage, "getItem"> | undefined): boolean {
+  try {
+    return storage?.getItem(QUICK_SCAN_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function writeQuickScan(storage: Pick<Storage, "setItem" | "removeItem"> | undefined, on: boolean): void {
+  try {
+    if (on) storage?.setItem(QUICK_SCAN_KEY, "1");
+    else storage?.removeItem(QUICK_SCAN_KEY);
+  } catch {
+    // Private mode or full storage: the choice lasts for this visit.
+  }
+}
+
 export type CountFilter = "all" | "uncounted" | "deviations" | "unknowns";
 
 export const COUNT_FILTER_LABELS: Record<CountFilter, string> = {

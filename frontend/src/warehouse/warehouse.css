@@ -1655,8 +1655,13 @@
   gap: 4px;
   flex: 1 1 14rem;
 }
-.count-blind {
+.count-blind,
+.count-quick {
   min-height: var(--tap);
+}
+.count-toolbar > label:not(.workshop-checkbox) {
+  display: grid;
+  gap: 4px;
 }
 .count-place {
   scroll-margin-top: var(--space-4);

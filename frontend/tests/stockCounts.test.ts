@@ -37,6 +37,10 @@ import {
   totalWithPending,
   withSavedLines,
   withoutSaved,
+  otherCounters,
+  readQuickScan,
+  sortLines,
+  writeQuickScan,
 } from "../src/warehouse/stockCounts.ts";
 import { translateBackendMessage } from "../src/shared/messages.ts";
 import { isOwnCount } from "../src/warehouse/reviewConfirmation.ts";
@@ -490,5 +494,53 @@ describe("filtering what is left", () => {
       deviations: 2,
       unknowns: 2,
     });
+  });
+});
+
+describe("count order, other counters and quick scan", () => {
+  const lines = [
+    line("1", { location_code: "B2", part_name: "Oljefilter", counted: 4, difference: -1, difference_value: "-120.00" }),
+    line("2", { location_code: "A10", part_name: "Bromsbelägg", counted: 10, difference: 6, difference_value: "30.00" }),
+    line("3", { location_code: "A2", part_name: "Säkring", counted: null }),
+    line("4", { location_code: "A1", part_name: "Hydraulslang", counted: 2, difference: 0, difference_value: "0.00" }),
+  ];
+
+  it("walks the shelves by default and sorts by name in Swedish", () => {
+    assert.deepEqual(sortLines(lines, "shelf").map((item) => item.id), ["4", "3", "2", "1"]);
+    assert.deepEqual(sortLines(lines, "name").map((item) => item.id), ["2", "4", "1", "3"]);
+  });
+
+  it("puts the largest deviation by value first, then by quantity, and the rest in walk order", () => {
+    assert.deepEqual(sortLines(lines, "deviation").map((item) => item.id), ["1", "2", "4", "3"]);
+    const noValues = lines.map((item) => ({ ...item, difference_value: null }));
+    assert.deepEqual(sortLines(noValues, "deviation").map((item) => item.id), ["2", "1", "4", "3"]);
+  });
+
+  it("names the others who counted the line this round, not earlier rounds or oneself", () => {
+    const counted = line("5", {
+      round: 2,
+      counted: 3,
+      entries: [entry(1, 5, "sara@demo.se"), entry(2, 3, "patrik@demo.se"), entry(2, 1, "lager@demo.se"), entry(2, 2, "patrik@demo.se")],
+    });
+    const first = (email: string) => email.split("@")[0] ?? email;
+    assert.deepEqual(otherCounters(counted, "lager@demo.se", first), ["patrik"]);
+    assert.deepEqual(otherCounters(counted, "patrik@demo.se", first), ["lager"]);
+  });
+
+  it("remembers quick scan per device and survives storage that refuses", () => {
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => void store.set(key, value),
+      removeItem: (key: string) => void store.delete(key),
+    };
+    assert.equal(readQuickScan(storage), false);
+    writeQuickScan(storage, true);
+    assert.equal(readQuickScan(storage), true);
+    writeQuickScan(storage, false);
+    assert.equal(readQuickScan(storage), false);
+    const broken = { getItem: () => { throw new Error("no"); }, setItem: () => { throw new Error("no"); }, removeItem: () => { throw new Error("no"); } };
+    assert.equal(readQuickScan(broken), false);
+    writeQuickScan(broken, true);
   });
 });
