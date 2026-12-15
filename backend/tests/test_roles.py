@@ -475,3 +475,38 @@ def test_customer_admin_can_create_the_new_roles_but_not_another_admin(client):
         "email": "admin2@firma.se", "password": "Starkt-Lösen-2026", "role": ADMIN.value,
     })
     assert refused.status_code == 403
+
+
+def test_a_company_never_loses_its_last_active_administrator(client):
+    """Even the platform administrator cannot demote or deactivate the only
+    active administrator of a company; with a second one it works."""
+    from app.security.dependencies import CurrentUser, get_current_user
+    from app.tenants.db_models import TenantDB
+
+    with TestingSessionLocal() as db:
+        tenant = TenantDB(id=uuid.uuid4(), name="Firma", slug=f"f-{uuid.uuid4().hex[:6]}")
+        db.add(tenant)
+        db.commit()
+        tenant_id = tenant.id
+        only_admin = create_user(db, tenant_id, role=ADMIN.value).id
+        second = create_user(db, tenant_id, role=OFFICE.value).id
+        platform = create_user(db, None, role=UserRole.PLATFORM_ADMIN.value).id
+
+    client.app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+        user_id=str(platform), role=UserRole.PLATFORM_ADMIN, tenant_id=None,
+    )
+
+    demoted = client.patch(f"/users/{only_admin}/role", json={"role": OFFICE.value})
+    assert demoted.status_code == 409
+    assert "minst en aktiv administratör" in demoted.json()["detail"]
+    deactivated = client.patch(f"/users/{only_admin}/status", json={"is_active": False})
+    assert deactivated.status_code == 409
+
+    # Keeping the role is always fine.
+    assert client.patch(f"/users/{only_admin}/role", json={"role": ADMIN.value}).status_code == 200
+
+    # A second administrator: now the first one may step down.
+    assert client.patch(f"/users/{second}/role", json={"role": ADMIN.value}).status_code == 200
+    assert client.patch(f"/users/{only_admin}/status", json={"is_active": False}).status_code == 200
+    # ...but not the last one left.
+    assert client.patch(f"/users/{second}/role", json={"role": OFFICE.value}).status_code == 409

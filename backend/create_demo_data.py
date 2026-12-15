@@ -68,6 +68,8 @@ USERS = [
     ("lager@demo.se", UserRole.WAREHOUSE),
     ("patrik@demo.se", UserRole.TECHNICIAN),
     ("sara@demo.se", UserRole.TECHNICIAN),
+    # Read-only, e.g. an auditor or the owner who only looks.
+    ("revisor@demo.se", UserRole.VIEWER),
 ]
 
 # Phone numbers are in the range reserved for fiction (070-174 06 xx).
