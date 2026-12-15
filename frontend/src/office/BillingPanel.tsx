@@ -178,9 +178,15 @@ function BillingPanel({ apiRequest, detail, busy, isOffice, canInvoice, currentU
         <p className="job-note">Fakturerad till {party.customer.name}</p>
       )}
       {party.customer?.terms && <p className="job-note">Villkor: {party.customer.terms}</p>}
-      {isOffice && facts && (facts.customer_number || done) && (
+      {isOffice && facts && (facts.customer_number || facts.customer_reference || done) && (
         <p className="job-note">
-          {[facts.customer_number && `Kundnr ${facts.customer_number}`, done && `Utfört ${done}`].filter(Boolean).join(" · ")}
+          {[
+            facts.customer_number && `Kundnr ${facts.customer_number}`,
+            facts.customer_reference && `Er referens: ${facts.customer_reference}`,
+            done && `Utfört ${done}`,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         </p>
       )}
 

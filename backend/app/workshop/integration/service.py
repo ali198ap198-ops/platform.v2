@@ -653,6 +653,7 @@ def _invoice(db: Session, order: WorkOrderDB, basis: InvoiceBasisDB, customer: C
             "work_from_date": facts["work_from"], "work_to_date": facts["work_to"],
             "machine_number": facts["machine_number"], "registration_number": facts["registration_number"],
             "order_text": facts["order_text"], "technicians": ", ".join(facts["technicians"]) or None,
+            "customer_reference": facts["customer_reference"],
             "customer_name": basis.customer_name, "org_number": basis.customer_org_number,
             "address": basis.customer_address, "email": basis.customer_email, "terms": basis.customer_terms,
             "machine": basis.machine, "work_text": basis.work_text, "net_amount": basis.net_amount,

@@ -499,6 +499,8 @@ def invoice_basis(db: Session, tenant_id: uuid.UUID, work_order_id: uuid.UUID) -
     facts = detail["invoice_facts"]
     if facts["customer_number"]:
         party.insert(1, _p(f"Kundnr {facts['customer_number']}", styles["body"]))
+    if facts["customer_reference"]:
+        party.append(_p(f"Er referens: {facts['customer_reference']}", styles["body"]))
     story.append(_two_columns(
         [_p("FAKTURERAS TILL", styles["label"])] + party,
         [_p("MASKIN", styles["label"])] + machine_lines,
