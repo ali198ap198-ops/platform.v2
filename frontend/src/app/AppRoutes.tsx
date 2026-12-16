@@ -85,6 +85,7 @@ function AppRoutes({ user, onLogout }: Props) {
         <Route path="arbetsordrar/ny" element={only(office, <OfficeRoute user={user} view="new" />)} />
         <Route path="arbetsordrar/:jobId" element={only(office, <OfficeRoute user={user} view="orders" />)} />
         <Route path="kunder" element={only(office, <OfficeRoute user={user} view="registry" />)} />
+        <Route path="maskiner" element={only(office, <OfficeRoute user={user} view="machines" />)} />
         <Route path="priser" element={only(office, <OfficeRoute user={user} view="prices" />)} />
         <Route path="pyramid/:section?" element={only(office, <OfficeRoute user={user} view="pyramid" />)} />
 

@@ -854,3 +854,24 @@
   margin: 4px 0;
   padding-left: 18px;
 }
+
+/* A machine is chosen by searching, then from the narrowed list. */
+.machine-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* "Maskiner som tillhör X" above one customer's machines. */
+.registry-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+}
+
+.registry-link {
+  align-self: flex-start;
+  font-weight: 600;
+}

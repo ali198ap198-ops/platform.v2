@@ -7,9 +7,12 @@ import { workshopErrorMessage } from "../shared/messages";
 import type { ApiRequest, StockLocation, WorkshopUser } from "../shared/types";
 import { can } from "../shared/roles";
 import JobView from "../field/JobView";
+import MachinePicker from "../shared/MachinePicker";
+import { jobFields, matchesSearch } from "../shared/search";
 import ErpPanel from "./ErpPanel";
 import PricesPanel from "./PricesPanel";
-import RegistryPanel from "./RegistryPanel";
+import CustomersPanel from "./CustomersPanel";
+import MachinesPanel from "./MachinesPanel";
 import { activeMachines } from "./registryLogic";
 import { PRIORITIES, PRIORITY_LABELS, flagsPriority, formatHours, officeGroups, plannedText } from "../shared/jobLogic";
 import { todayIso } from "../shared/lots";
@@ -102,13 +105,10 @@ function OfficePage({ apiRequest, currentUser, view }: Props) {
     return { machine, customer };
   };
 
-  const query = search.trim().toLowerCase();
+  // Every word anywhere: "c63", "2192" or "2192 c63" find MK 2192 C63.
   const matches = (job: Job) => {
-    if (!query) return true;
     const { machine, customer } = describe(job);
-    return [job.order_number, job.description, machine?.machine_number, machine?.model, customer?.name]
-      .filter(Boolean)
-      .some((value) => String(value).toLowerCase().includes(query));
+    return matchesSearch(search, jobFields(job, machine, customer));
   };
   const groups = officeGroups(jobs.filter(matches));
   const today = todayIso();
@@ -158,7 +158,8 @@ function OfficePage({ apiRequest, currentUser, view }: Props) {
   const tabs: [OfficeView, string][] = [
     ["orders", "Översikt"],
     ...(plansJobs ? ([["new", "Ny arbetsorder"]] as [OfficeView, string][]) : []),
-    ["registry", "Kunder och maskiner"],
+    ["registry", "Kunder"],
+    ["machines", "Maskiner"],
     ["prices", "Priser"],
     ...(integrates ? ([["pyramid", "Pyramid"]] as [OfficeView, string][]) : []),
   ];
@@ -196,7 +197,8 @@ function OfficePage({ apiRequest, currentUser, view }: Props) {
             type="search"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Sök kund, maskin eller ordernummer"
+            placeholder="Sök kund, maskin, modell, reg.nr eller ordernummer"
+            aria-label="Sök arbetsorder"
           />
           {section(
             "Klara att fakturera",
@@ -224,8 +226,8 @@ function OfficePage({ apiRequest, currentUser, view }: Props) {
         <ErpPanel apiRequest={apiRequest} currentUser={currentUser} />
       ) : view === "prices" ? (
         <PricesPanel apiRequest={apiRequest} currentUser={currentUser} canEdit={setsPrices} />
-      ) : (
-        <RegistryPanel
+      ) : view === "machines" ? (
+        <MachinesPanel
           apiRequest={apiRequest}
           canEdit={managesRegistry}
           canPlan={plansJobs}
@@ -233,6 +235,14 @@ function OfficePage({ apiRequest, currentUser, view }: Props) {
           machines={machines}
           onChanged={reload}
           onNewJob={(machineId) => navigate(`${PATHS.newWorkOrder}?maskin=${encodeURIComponent(machineId)}`)}
+        />
+      ) : (
+        <CustomersPanel
+          apiRequest={apiRequest}
+          canEdit={managesRegistry}
+          customers={customers}
+          machines={machines}
+          onChanged={reload}
         />
       )}
     </div>
@@ -294,17 +304,10 @@ function NewJobForm({
     <form className="job-card job-form" onSubmit={submit}>
       <h2>Ny arbetsorder</h2>
       <p className="job-note">Ordernumret sätts automatiskt. Kund och adress följer med maskinen.</p>
-      <label className="job-field">
+      <div className="job-field">
         <span>Maskin</span>
-        <select value={machineId} onChange={(event) => setMachineId(event.target.value)}>
-          <option value="">Ingen maskin</option>
-          {machines.map((machine) => (
-            <option key={machine.id} value={machine.id}>
-              {machine.machine_number} · {machine.model} · {customerById.get(machine.customer_id)?.name ?? ""}
-            </option>
-          ))}
-        </select>
-      </label>
+        <MachinePicker machines={machines} customerById={customerById} value={machineId} onChange={setMachineId} />
+      </div>
       {customer && (
         <p className="job-note">
           {customer.name}
