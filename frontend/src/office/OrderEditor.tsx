@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
+import MachinePicker from "../shared/MachinePicker";
 import { activeMachines } from "./registryLogic";
 import type { Customer, Job, Machine } from "../shared/jobTypes";
 
@@ -26,7 +27,7 @@ function OrderEditor({ job, machines, customers, busy, onSave }: Props) {
   if (machines && (machineId || null) !== job.machine_id) body.machine_id = machineId || null;
   const changed = Object.keys(body).length > 0;
   const choices = machines ? activeMachines(machines, customers ?? [], job.machine_id) : [];
-  const owner = (machine: Machine) => customers?.find((c) => c.id === machine.customer_id)?.name ?? "";
+  const customerById = useMemo(() => new Map((customers ?? []).map((c) => [c.id, c])), [customers]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -58,17 +59,10 @@ function OrderEditor({ job, machines, customers, busy, onSave }: Props) {
           />
         </label>
         {machines && (
-          <label className="job-field">
+          <div className="job-field">
             <span>Maskin</span>
-            <select value={machineId} onChange={(event) => setMachineId(event.target.value)}>
-              <option value="">Ingen maskin</option>
-              {choices.map((machine) => (
-                <option key={machine.id} value={machine.id}>
-                  {machine.machine_number} · {machine.model} · {owner(machine)}
-                </option>
-              ))}
-            </select>
-          </label>
+            <MachinePicker machines={choices} customerById={customerById} value={machineId} onChange={setMachineId} />
+          </div>
         )}
         <div className="job-row">
           <button type="submit" className="button primary" disabled={busy || !changed}>

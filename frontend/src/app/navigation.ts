@@ -8,6 +8,7 @@ export const PATHS = {
   workOrders: "/arbetsordrar",
   newWorkOrder: "/arbetsordrar/ny",
   registry: "/kunder",
+  machines: "/maskiner",
   prices: "/priser",
   pyramid: "/pyramid",
   warehouse: "/lager",
@@ -47,7 +48,7 @@ export function navigationFor(role: UserRole): NavItem[] {
     items.push(
       worksInTheField(role)
         ? { key: "jobs", label: "Mina jobb", path: PATHS.myJobs }
-        : { key: "jobs", label: "Arbetsordrar", path: PATHS.workOrders, also: [PATHS.registry, PATHS.prices, PATHS.pyramid] },
+        : { key: "jobs", label: "Arbetsordrar", path: PATHS.workOrders, also: [PATHS.registry, PATHS.machines, PATHS.prices, PATHS.pyramid] },
     );
     // An office role that also works on jobs (the administrator) has both
     // lists, so one account can see and do everything.
@@ -91,12 +92,13 @@ export function startPath(role: UserRole): string {
 }
 
 // The office's tabs.
-export type OfficeView = "orders" | "new" | "registry" | "prices" | "pyramid";
+export type OfficeView = "orders" | "new" | "registry" | "machines" | "prices" | "pyramid";
 
 export const OFFICE_PATHS: Record<OfficeView, string> = {
   orders: PATHS.workOrders,
   new: PATHS.newWorkOrder,
   registry: PATHS.registry,
+  machines: PATHS.machines,
   prices: PATHS.prices,
   pyramid: PATHS.pyramid,
 };

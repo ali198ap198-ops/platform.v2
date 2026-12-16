@@ -48,6 +48,7 @@ describe("navigationFor", () => {
     assert.equal(activeItem(office, "/arbetsordrar/abc")?.key, "jobs");
     assert.equal(activeItem(office, "/pyramid/korningar")?.key, "jobs");
     assert.equal(activeItem(office, "/kunder")?.key, "jobs");
+    assert.equal(activeItem(office, "/maskiner")?.key, "jobs");
     assert.equal(activeItem(office, "/lager/artiklar")?.key, "warehouse");
     const admin = navigationFor("customer_admin");
     assert.equal(activeItem(admin, "/arbetsordrar/abc")?.key, "jobs");
@@ -89,7 +90,7 @@ describe("addresses", () => {
     assert.equal(mayOpenOfficeView("viewer", "pyramid"), false);
     assert.equal(mayOpenOfficeView("office", "pyramid"), true);
     assert.equal(mayOpenOfficeView("office", "new"), true);
-    assert.deepEqual(Object.values(OFFICE_PATHS), ["/arbetsordrar", "/arbetsordrar/ny", "/kunder", "/priser", "/pyramid"]);
+    assert.deepEqual(Object.values(OFFICE_PATHS), ["/arbetsordrar", "/arbetsordrar/ny", "/kunder", "/maskiner", "/priser", "/pyramid"]);
   });
 
   it("gives every warehouse tab and Pyramid section an address that leads back to it", () => {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useApiClient, useApiQuery } from "../api/query";
 import { useOffline } from "../offline/OfflineContext";
 import { projectJobList } from "../offline/projection";
@@ -8,6 +8,7 @@ import type { ApiRequest, StockLocation, WorkshopUser } from "../shared/types";
 import JobView from "./JobView";
 import { PRIORITY_LABELS, flagsPriority, STATUS_LABELS, isClosed, jobDay, myJobs, plannedDayText } from "../shared/jobLogic";
 import { todayIso } from "../shared/lots";
+import { jobFields, searchList } from "../shared/search";
 import type { Customer, Job, Machine, StockPart } from "../shared/jobTypes";
 
 type Props = {
@@ -68,6 +69,14 @@ function usePrefetchJobs(jobs: Job[], userId: string, online: boolean) {
   }, [client, jobs, userId, online]);
 }
 
+// Every job the technician has finished, newest first (the page lists
+// only the latest few).
+function allDone(jobs: Job[], userId: string): Job[] {
+  return jobs
+    .filter((job) => job.assigned_to === userId && isClosed(job.status))
+    .sort((a, b) => (b.completed_at ?? "").localeCompare(a.completed_at ?? ""));
+}
+
 // "Mina jobb": the technician's start page, made for a phone.
 function MyJobsPage({ apiRequest, currentUser, openJobId: selected, onOpenJob: open }: Props) {
   const { jobs: serverJobs, machines, customers, parts, locations, loading, failed, reload } = useJobData();
@@ -80,6 +89,7 @@ function MyJobsPage({ apiRequest, currentUser, openJobId: selected, onOpenJob: o
 
   const machineById = useMemo(() => new Map(machines.map((m) => [m.id, m])), [machines]);
   const customerById = useMemo(() => new Map(customers.map((c) => [c.id, c])), [customers]);
+  const [search, setSearch] = useState("");
 
   if (selected) {
     return (
@@ -98,6 +108,15 @@ function MyJobsPage({ apiRequest, currentUser, openJobId: selected, onOpenJob: o
 
   const today = todayIso();
   const { running, today: todays, upcoming, unplanned, free, done } = myJobs(jobs, currentUser.id, today);
+  // Searching looks through every list on the page and all finished jobs:
+  // "c63", "2192" or "2192 c63" find the job on MK 2192 C63.
+  const searching = search.trim() !== "";
+  const hits = searching
+    ? searchList([...running, ...todays, ...upcoming, ...unplanned, ...free, ...allDone(jobs, currentUser.id)], search, (job) => {
+        const machine = job.machine_id ? machineById.get(job.machine_id) : undefined;
+        return jobFields(job, machine, machine ? customerById.get(machine.customer_id) : undefined);
+      })
+    : [];
 
   const card = (job: Job) => {
     const machine = job.machine_id ? machineById.get(job.machine_id) : undefined;
@@ -149,8 +168,25 @@ function MyJobsPage({ apiRequest, currentUser, openJobId: selected, onOpenJob: o
         </button>
       </div>
       {error && <p className="job-error">{error}</p>}
+      <input
+        className="job-search"
+        type="search"
+        value={search}
+        onChange={(event) => setSearch(event.target.value)}
+        placeholder="Sök maskin, modell, kund eller ordernummer"
+        aria-label="Sök bland jobben"
+      />
       {loading ? (
         <p className="job-note">Hämtar jobb...</p>
+      ) : searching ? (
+        <>
+          <h2 className="job-subhead">
+            Sökträffar <span className="count">{hits.length}</span>
+          </h2>
+          <ul className="job-list">
+            {hits.length ? hits.map(card) : <li className="job-empty">Inget jobb matchar "{search.trim()}".</li>}
+          </ul>
+        </>
       ) : (
         <>
           {running.length > 0 && (

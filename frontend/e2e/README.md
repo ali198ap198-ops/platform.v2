@@ -10,6 +10,7 @@ database. They run in CI (`.github/workflows/ci.yml`, job "End-to-end").
 | `2-stock-count.spec.ts` | The warehouse worker counts zone A on a phone and sends it for review; the administrator approves it. |
 | `3-offline.spec.ts` | The app opens without a connection after it was closed; a job is started and gets a part, travel, a photo and text offline; all of it reaches the server once. A travel row whose answer is lost is sent again with the same key and answered from the server's record, not made twice. Two texts written at the same time: the later one wins and the other is kept as an earlier version. |
 | `4-personas-and-roles.spec.ts` | Every demo role (admin, office, warehouse, technician, reader) lands on its start page with only its own menu items, on a computer and on a phone (390×844, no sideways scroll, finger-sized tabs). Beginner mistakes: a wrong password gives a Swedish message, an address the role lacks gives "Sidan finns inte". The server refuses what a role may not do even outside the app. The office fills in the seller's details and gets the invoice basis PDF. No page logs an error. |
+| `5-search-and-registry.spec.ts` | The technician finds a job on "Mina jobb" by the model, part of the MK number or both ("r450", "0877", "scania 0877"). The office has customers (/kunder) and machine cards (/maskiner) on separate pages, searches both, goes from a customer to their machines, and picks a machine for a new order by typing the model. |
 
 Each test checks the result through the API as well as on screen.
 

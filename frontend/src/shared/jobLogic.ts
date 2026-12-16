@@ -2,6 +2,7 @@
 
 import type { ChargeKind, Job, PhotoKind, Priority, StockPart, WorkOrderStatus } from "./jobTypes";
 import { addDays } from "./lots.ts";
+import { searchList } from "./search.ts";
 
 export const PRIORITY_LABELS: Record<Priority, string> = {
   urgent: "Akut",
@@ -129,19 +130,16 @@ export function partForCode(parts: StockPart[], code: string): CodeMatch | null 
 
 /**
  * Parts matching what was typed or scanned. An exact barcode, article
- * number or alias gives that part only; otherwise name, number or shelf
- * containing the text, at most `limit`.
+ * number or alias gives that part only; otherwise parts whose name,
+ * number or shelf hold every word typed, best first, at most `limit`.
  */
 export function findParts(parts: StockPart[], query: string, limit = 6): StockPart[] {
   const q = normalize(query);
   if (!q) return [];
   const exact = partForCode(parts, query);
   if (exact) return [exact.part];
-  return parts
-    .filter((part) =>
-      normalize(`${part.name} ${part.article_number} ${part.location ?? ""}`).includes(q),
-    )
-    .slice(0, limit);
+  // Every word somewhere, in any order: "fram broms" or "4410".
+  return searchList(parts, query, (part) => [part.name, part.article_number, part.location]).slice(0, limit);
 }
 
 export type JobDay = "overdue" | "today" | "upcoming" | "unplanned";
