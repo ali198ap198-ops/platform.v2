@@ -90,7 +90,7 @@ describe("addresses", () => {
     assert.equal(mayOpenOfficeView("viewer", "pyramid"), false);
     assert.equal(mayOpenOfficeView("office", "pyramid"), true);
     assert.equal(mayOpenOfficeView("office", "new"), true);
-    assert.deepEqual(Object.values(OFFICE_PATHS), ["/arbetsordrar", "/arbetsordrar/ny", "/kunder", "/maskiner", "/foretaget", "/pyramid"]);
+    assert.deepEqual(Object.values(OFFICE_PATHS), ["/arbetsordrar", "/schema", "/arbetsordrar/ny", "/kunder", "/maskiner", "/foretaget", "/pyramid"]);
   });
 
   it("gives every warehouse tab and Pyramid section an address that leads back to it", () => {

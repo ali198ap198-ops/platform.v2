@@ -90,6 +90,7 @@ function AppRoutes({ user, onLogout }: Props) {
         <Route path="arbetsordrar" element={only(office, <OfficeRoute user={user} view="orders" />)} />
         <Route path="arbetsordrar/ny" element={only(office, <OfficeRoute user={user} view="new" />)} />
         <Route path="arbetsordrar/:jobId" element={only(office, <OfficeRoute user={user} view="orders" />)} />
+        <Route path="schema" element={only(office, <OfficeRoute user={user} view="schedule" />)} />
         <Route path="kunder/:customerId?" element={only(office, <OfficeRoute user={user} view="registry" />)} />
         <Route path="maskiner" element={only(office, <OfficeRoute user={user} view="machines" />)} />
         <Route path="foretaget" element={only(office, <OfficeRoute user={user} view="company" />)} />
