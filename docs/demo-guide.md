@@ -238,6 +238,13 @@ Som `admin@demo.se`:
 - **Arbetsordrar › Företaget:** loggan, företagsuppgifterna och priserna,
   sparade med en knapp. Ett pris på ordern går före kundens, och kundens
   före företagets.
+- **Lägg upp lagret** (även för `lager@demo.se` och `kontor@demo.se`): välj
+  en Excel- eller CSV-fil med artiklar, kunder eller maskiner, till exempel
+  en export från Winbas eller Pyramid. Appen gissar vad filen är och vilken
+  kolumn som är vad, visar vad som blir nytt och ändrat och vilka rader som
+  är fel, och lägger in allt med en knapp. Nya artiklar får sitt saldo som
+  startsaldo; maskiner kopplas till ägaren och en okänd ägare läggs till som
+  kund. Mallar finns att ladda ner för den som inte har någon fil.
 
 ## 7. Det som ännu inte finns
 

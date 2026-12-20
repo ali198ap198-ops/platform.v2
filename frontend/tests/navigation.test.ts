@@ -27,11 +27,11 @@ const labels = (role: UserRole) => navigationFor(role).map((item) => item.label)
 describe("navigationFor", () => {
   it("gives each role only the pages it may use", () => {
     assert.deepEqual(labels("technician"), ["Mina jobb", "Lager", "AI-assistent"]);
-    assert.deepEqual(labels("warehouse"), ["Lager", "Mina jobb", "AI-assistent"]);
-    assert.deepEqual(labels("office"), ["Arbetsordrar", "Lager", "AI-assistent"]);
+    assert.deepEqual(labels("warehouse"), ["Lager", "Mina jobb", "Lägg upp lagret", "AI-assistent"]);
+    assert.deepEqual(labels("office"), ["Arbetsordrar", "Lager", "Lägg upp lagret", "AI-assistent"]);
     assert.deepEqual(labels("viewer"), ["Arbetsordrar", "Lager"]);
     // The administrator has everything: the office's list and "Mina jobb".
-    assert.deepEqual(labels("customer_admin"), ["Arbetsordrar", "Mina jobb", "Lager", "AI-assistent", "Dokumentation", "Användare", "Ändringslogg", "Rapporterade problem"]);
+    assert.deepEqual(labels("customer_admin"), ["Arbetsordrar", "Mina jobb", "Lager", "Lägg upp lagret", "AI-assistent", "Dokumentation", "Användare", "Ändringslogg", "Rapporterade problem"]);
     // No workshop data for a platform administrator.
     assert.deepEqual(labels("platform_admin"), ["AI-assistent", "Dokumentation", "Användare", "Ändringslogg", "Rapporterade problem"]);
   });

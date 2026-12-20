@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
-import { ChevronRight, Plus } from "lucide-react";
+import { ChevronRight, FileUp, Plus } from "lucide-react";
 import { PATHS, customerPath } from "../app/navigation";
 import { customerFields, searchList } from "../shared/search";
 import type { ApiRequest } from "../shared/types";
@@ -87,6 +87,11 @@ function CustomersPanel({ apiRequest, canEdit, canPlan, customers, machines, job
           <button type="button" className="button primary" onClick={() => setAdding(true)}>
             <Plus size={16} aria-hidden="true" /> Ny kund
           </button>
+        )}
+        {canEdit && !adding && (
+          <Link className="button" to={`${PATHS.setup}?lista=customers`}>
+            <FileUp size={16} aria-hidden="true" /> Läs in från fil
+          </Link>
         )}
       </div>
 

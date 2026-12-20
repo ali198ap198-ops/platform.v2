@@ -64,6 +64,7 @@ varje pull request och i [`PROJECT_GUIDE.md`](../PROJECT_GUIDE.md).
 | [#54](https://github.com/ali198ap198-ops/platform.v2/pull/54) | Kundlista: tryck på en kund och se kontaktuppgifter, maskinerna den äger och alla dess arbetsordrar (`/kunder/<id>`). |
 | [#55](https://github.com/ali198ap198-ops/platform.v2/pull/55) | Företaget (`/foretaget`, ersätter Priser): logga, företagsuppgifter och priser på en sida med en Spara-knapp. Loggan står överst på servicerapporter och fakturaunderlag. |
 | [#56](https://github.com/ali198ap198-ops/platform.v2/pull/56) | E-post från appen: "Skicka med e-post" på en order skickar servicerapporten eller fakturaunderlaget till kunden och arbetsordern (ny PDF) till teknikern; en dags arbetsordrar till varje tekniker i ett mejl. SMTP i `.env`; utan server bara i loggen (utveckling) eller avstängt (produktion). |
+| [#57](https://github.com/ali198ap198-ops/platform.v2/pull/57) | Lägg upp lagret (`/lagg-upp`): läs in artiklar med saldo och beställningspunkt, kunder och maskiner från Excel (.xlsx) eller CSV i vilket vanligt format som helst. Appen föreslår kolumnerna från rubrikerna (Winbas, Pyramid, egna), kontrollerar hela filen och sparar allt eller inget. Startsaldo bara för nya artiklar; maskiner kopplas till ägaren på kundnummer eller namn och en ny ägare blir kund. "Läs in från fil" på Kunder, Maskiner och Artiklar. Ingen migrering. |
 
 ## Databasen
 

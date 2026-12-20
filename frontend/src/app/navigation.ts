@@ -14,6 +14,8 @@ export const PATHS = {
   prices: "/priser",
   pyramid: "/pyramid",
   warehouse: "/lager",
+  // Lägg upp lagret: the company's own lists read in from a file.
+  setup: "/lagg-upp",
   chat: "/ai",
   documents: "/dokumentation",
   users: "/anvandare",
@@ -21,7 +23,7 @@ export const PATHS = {
   feedback: "/feedback",
 } as const;
 
-export type NavKey = "jobs" | "myJobs" | "warehouse" | "chat" | "documents" | "users" | "audit" | "feedback";
+export type NavKey = "jobs" | "myJobs" | "warehouse" | "setup" | "chat" | "documents" | "users" | "audit" | "feedback";
 
 export type NavItem = {
   key: NavKey;
@@ -46,6 +48,12 @@ export function myJobPath(jobId: string): string {
   return `${PATHS.myJobs}/${encodeURIComponent(jobId)}`;
 }
 
+/** Whether the role may read in its own lists: articles (stock) or
+ * customers and machines (office). */
+export function maySetUp(role: UserRole): boolean {
+  return WORKSHOP_ROLES.includes(role) && (can(role, "manage_parts") || can(role, "manage_registry"));
+}
+
 /** The menu: only pages the role may use, since the others answer 403.
  * Workshop data is tenant data, so a platform administrator gets none of
  * it. */
@@ -63,6 +71,7 @@ export function navigationFor(role: UserRole): NavItem[] {
     // The warehouse starts in the warehouse; its job list comes second.
     if (role === "warehouse") items.unshift({ key: "warehouse", label: "Lager", path: PATHS.warehouse });
     else items.push({ key: "warehouse", label: "Lager", path: PATHS.warehouse });
+    if (maySetUp(role)) items.push({ key: "setup", label: "Lägg upp lagret", path: PATHS.setup });
   }
   if (canUseAiAssistant(role)) items.push({ key: "chat", label: "AI-assistent", path: PATHS.chat });
   if (canManageDocuments(role)) items.push({ key: "documents", label: "Dokumentation", path: PATHS.documents });

@@ -56,6 +56,7 @@ class AuditAction(str, Enum):
     STOCK_COUNT_CANCELLED = "stock_count.cancelled"
     INTEGRATION_SETTINGS_CHANGED = "integration.settings_changed"
     INTEGRATION_IMPORTED = "integration.imported"
+    SETUP_IMPORTED = "setup_import.saved"
     INTEGRATION_EXPORTED = "integration.exported"
     PURCHASE_ORDER_ORDERED = "purchase_order.ordered"
     PURCHASE_ORDER_CANCELLED = "purchase_order.cancelled"

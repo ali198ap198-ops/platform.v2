@@ -79,6 +79,7 @@ export const AUDIT_FILTERS: ReadonlyArray<{ label: string; actions: readonly str
     label: "Pyramid",
     actions: ["integration.settings_changed", "integration.imported", "integration.exported"],
   },
+  { label: "Lägg upp lagret", actions: ["setup_import.saved"] },
   {
     label: "Inköp",
     actions: ["purchase_order.ordered", "purchase_order.cancelled", "purchase_order.closed"],
@@ -92,12 +93,15 @@ const INTEGRATION_ENTITY_TEXT: Record<string, string> = {
   invoices: "fakturaunderlag",
 };
 
+const SETUP_ENTITY_TEXT: Record<string, string> = { parts: "artiklar", customers: "kunder", machines: "maskiner" };
+
 function integrationEntity(value: unknown): string {
   return typeof value === "string" ? INTEGRATION_ENTITY_TEXT[value] ?? value : "–";
 }
 
 // Who changed a customer or a part's price: "(import från Pyramid)".
 function viaImport(entry: AuditEntry): string {
+  if (entry.details.setup_import === true) return " (inläst från fil)";
   return typeof entry.details.import_run_id === "string" ? " (import från Pyramid)" : "";
 }
 
@@ -317,6 +321,13 @@ export function describeEntry(entry: AuditEntry): string {
       return (
         `Importerade ${integrationEntity(d.entity)} från Pyramid (${text(d.file_name)}): ` +
         `${swedishNumber(d.created)} nya, ${swedishNumber(d.updated)} ändrade, ${swedishNumber(d.linked)} kopplade`
+      );
+    case "setup_import.saved":
+      return (
+        `Läste in ${SETUP_ENTITY_TEXT[String(d.entity)] ?? text(d.entity)} från fil (${text(d.file_name)}): ` +
+        `${swedishNumber(d.created)} nya, ${swedishNumber(d.updated)} ändrade` +
+        (Number(d.opening_balances) ? `, ${swedishNumber(d.opening_balances)} med startsaldo` : "") +
+        (Number(d.new_customers) ? `, ${swedishNumber(d.new_customers)} nya kunder` : "")
       );
     case "integration.exported":
       return d.entity === "invoices"
