@@ -961,3 +961,128 @@ a.job-list-item {
     justify-content: center;
   }
 }
+
+/* Företaget (office/CompanyPage.tsx): logo, details and prices, one Spara
+   in a bar that stays at the bottom of the screen. */
+.company-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding-bottom: var(--space-2);
+}
+
+.company-page small {
+  display: block;
+  margin-top: 2px;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: var(--space-3) var(--space-4);
+}
+
+.form-grid .job-field {
+  margin: 0;
+}
+
+.job-note.ok {
+  color: var(--color-success-text);
+  font-weight: 600;
+}
+
+.logo-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.logo-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 240px;
+  height: 110px;
+  padding: var(--space-3);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+  background: #fff;
+}
+
+.logo-preview.empty {
+  border-style: dashed;
+  background: var(--color-surface-sunken);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.logo-preview img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.logo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.save-bar {
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+/* With changes not yet saved the bar follows along at the bottom. */
+.save-bar.floating {
+  position: sticky;
+  bottom: var(--space-3);
+  box-shadow: var(--shadow-overlay);
+}
+
+.save-bar-status {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.save-bar .button {
+  min-width: 140px;
+}
+
+.job-error-text {
+  color: var(--color-danger-text);
+  font-weight: 600;
+}
+
+.job-ok-text {
+  color: var(--color-success-text);
+  font-weight: 600;
+}
+
+@media (max-width: 700px) {
+  .save-bar {
+    flex-wrap: wrap;
+  }
+
+  /* Above the tab bar at the bottom of the phone. */
+  .save-bar.floating {
+    bottom: calc(72px + env(safe-area-inset-bottom));
+  }
+
+  .save-bar .button {
+    width: 100%;
+  }
+
+  .logo-preview {
+    width: 100%;
+  }
+}

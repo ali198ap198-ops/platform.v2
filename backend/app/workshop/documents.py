@@ -22,6 +22,7 @@ from reportlab.lib.enums import TA_RIGHT
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
+from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
@@ -60,6 +61,11 @@ INSET = MARGIN + 6
 CONTENT_WIDTH = PAGE_WIDTH - 2 * INSET
 GREY = colors.HexColor("#64748b")
 LINE = colors.HexColor("#cbd5e1")
+# The header's line from the top of the page, without and with a logo.
+HEADER_PLAIN = 14 * mm
+HEADER_WITH_LOGO = 22 * mm
+LOGO_HEIGHT = 15 * mm
+LOGO_MAX_WIDTH = 55 * mm
 WARN = colors.HexColor("#b45309")
 
 CHARGE_TEXT = {"travel_time": "Restid", "callout": "Framkörning", "mileage": "Milersättning"}
@@ -182,10 +188,12 @@ class _NumberedCanvas(canvas.Canvas):
     """Draws the header and "Sida x av y" on every page once the number
     of pages is known."""
 
-    def __init__(self, *args, header: tuple[str, str, str], footer: tuple[str, ...] = (), **kwargs):
+    def __init__(self, *args, header: tuple[str, str, str], footer: tuple[str, ...] = (),
+                 logo: ImageReader | None = None, **kwargs):
         super().__init__(*args, **kwargs)
         self._header = header
         self._footer = footer
+        self._logo = logo
         self._pages: list[dict] = []
 
     def showPage(self):  # noqa: N802 (reportlab's name)
@@ -203,14 +211,28 @@ class _NumberedCanvas(canvas.Canvas):
     def _draw_frame(self, total: int) -> None:
         regular, bold, _ = fonts()
         company, title, reference = self._header
+        line_y = PAGE_HEIGHT - (HEADER_WITH_LOGO if self._logo is not None else HEADER_PLAIN)
+        text_y = line_y + 2 * mm
+        name_x = INSET
+        if self._logo is not None:
+            # The logo stands on the line, at most LOGO_HEIGHT high and
+            # LOGO_MAX_WIDTH wide, its proportions kept; the name follows it.
+            width, height = self._logo.getSize()
+            scale = min(LOGO_HEIGHT / height, LOGO_MAX_WIDTH / width)
+            self.drawImage(self._logo, INSET, line_y + 1.5 * mm, width * scale, height * scale, mask="auto")
         self.setStrokeColor(LINE)
         self.setLineWidth(0.5)
-        self.line(INSET, PAGE_HEIGHT - 14 * mm, PAGE_WIDTH - INSET, PAGE_HEIGHT - 14 * mm)
+        self.line(INSET, line_y, PAGE_WIDTH - INSET, line_y)
         self.setFont(bold, 9)
         self.setFillColor(colors.black)
-        self.drawString(INSET, PAGE_HEIGHT - 12 * mm, printable(company))
+        if self._logo is not None:
+            # Next to a logo the name and the document stand on two lines
+            # at the right.
+            self.drawRightString(PAGE_WIDTH - INSET, text_y + 4.5 * mm, printable(company))
+        else:
+            self.drawString(name_x, text_y, printable(company))
         self.setFont(regular, 9)
-        self.drawRightString(PAGE_WIDTH - INSET, PAGE_HEIGHT - 12 * mm, printable(f"{title} · {reference}"))
+        self.drawRightString(PAGE_WIDTH - INSET, text_y, printable(f"{title} · {reference}"))
         self.setFillColor(GREY)
         self.setFont(regular, 8)
         self.drawRightString(PAGE_WIDTH - INSET, 10 * mm, f"Sida {self._pageNumber} av {total}")
@@ -219,14 +241,31 @@ class _NumberedCanvas(canvas.Canvas):
             self.drawString(INSET, (10 + 3.2 * (len(self._footer) - 1 - index)) * mm, printable(line))
 
 
-def _render(story: list, header: tuple[str, str, str], title: str, footer: tuple[str, ...] = ()) -> bytes:
+def _logo_reader(png: bytes | None) -> ImageReader | None:
+    """The company's logo for the header; None without one, or if the
+    stored image cannot be read (the document is still made)."""
+    if not png:
+        return None
+    try:
+        reader = ImageReader(io.BytesIO(png))
+        reader.getSize()
+        return reader
+    except Exception:  # noqa: BLE001 (a broken logo must not stop the PDF)
+        logger.warning("The company logo could not be read; the PDF is made without it")
+        return None
+
+
+def _render(story: list, header: tuple[str, str, str], title: str, footer: tuple[str, ...] = (),
+            logo: bytes | None = None) -> bytes:
     buffer = io.BytesIO()
+    reader = _logo_reader(logo)
+    top = (HEADER_WITH_LOGO if reader is not None else HEADER_PLAIN) + 6 * mm
     document = SimpleDocTemplate(
         buffer, pagesize=A4, leftMargin=MARGIN, rightMargin=MARGIN,
-        topMargin=20 * mm, bottomMargin=(16 + 3.2 * len(footer)) * mm, title=printable(title),
+        topMargin=top, bottomMargin=(16 + 3.2 * len(footer)) * mm, title=printable(title),
         author=printable(header[0]), creator="Fältkoll",
     )
-    document.build(story, canvasmaker=partial(_NumberedCanvas, header=header, footer=footer))
+    document.build(story, canvasmaker=partial(_NumberedCanvas, header=header, footer=footer, logo=reader))
     return buffer.getvalue()
 
 
@@ -431,7 +470,8 @@ def service_report(db: Session, tenant_id: uuid.UUID, work_order_id: uuid.UUID) 
     story += [Spacer(0, 8 * mm), KeepTogether([signature])]
 
     reference = f"Arbetsorder {order.order_number}"
-    pdf = _render(story, (company, "Servicerapport", reference), f"Servicerapport {order.order_number}", footer)
+    pdf = _render(story, (company, "Servicerapport", reference), f"Servicerapport {order.order_number}", footer,
+                  billing.company_logo(db, tenant_id))
     return pdf, f"servicerapport-{order.order_number}.pdf"
 
 
@@ -569,5 +609,6 @@ def invoice_basis(db: Session, tenant_id: uuid.UUID, work_order_id: uuid.UUID) -
     )]
 
     reference = f"Arbetsorder {order.order_number}"
-    pdf = _render(story, (company, "Fakturaunderlag", reference), f"Fakturaunderlag {order.order_number}", footer)
+    pdf = _render(story, (company, "Fakturaunderlag", reference), f"Fakturaunderlag {order.order_number}", footer,
+                  billing.company_logo(db, tenant_id))
     return pdf, f"fakturaunderlag-{order.order_number}.pdf"

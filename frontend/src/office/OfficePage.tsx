@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { ChevronRight, Plus, RefreshCw } from "lucide-react";
 import { useApiQuery } from "../api/query";
@@ -10,7 +10,7 @@ import JobView from "../field/JobView";
 import MachinePicker from "../shared/MachinePicker";
 import { jobFields, matchesSearch } from "../shared/search";
 import ErpPanel from "./ErpPanel";
-import PricesPanel from "./PricesPanel";
+import CompanyPage from "./CompanyPage";
 import CustomersPanel from "./CustomersPanel";
 import MachinesPanel from "./MachinesPanel";
 import { activeMachines } from "./registryLogic";
@@ -77,6 +77,11 @@ function OfficePage({ apiRequest, currentUser, view }: Props) {
   const newJobMachine = useSearchParams()[0].get("maskin") ?? "";
   const notice = (useLocation().state as OfficeLocationState)?.notice ?? "";
   const [search, setSearch] = useState("");
+  // On a phone the tabs slide sideways: keep the open one in view.
+  const tabsRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    tabsRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [view, selected]);
 
   const machineById = useMemo(() => new Map(machines.map((m) => [m.id, m])), [machines]);
   const customerById = useMemo(() => new Map(customers.map((c) => [c.id, c])), [customers]);
@@ -162,20 +167,20 @@ function OfficePage({ apiRequest, currentUser, view }: Props) {
     ...(plansJobs ? ([["new", "Ny arbetsorder"]] as [OfficeView, string][]) : []),
     ["registry", "Kunder"],
     ["machines", "Maskiner"],
-    ["prices", "Priser"],
+    ["company", "Företaget"],
     ...(integrates ? ([["pyramid", "Pyramid"]] as [OfficeView, string][]) : []),
   ];
 
   return (
     <div className="job-page wide">
       <div className="job-row spread">
-        <h1>Arbetsordrar</h1>
+        <h1>{view === "orders" || view === "new" ? "Arbetsordrar" : tabs.find(([id]) => id === view)?.[1]}</h1>
         <button type="button" className="button ghost" onClick={reload} aria-label="Uppdatera">
           <RefreshCw size={18} />
         </button>
       </div>
 
-      <nav className="segmented page-tabs" aria-label="Kontoret">
+      <nav className="segmented page-tabs" aria-label="Kontoret" ref={tabsRef}>
         {tabs.map(([id, label]) => (
           <Link key={id} to={OFFICE_PATHS[id]} aria-current={view === id ? "page" : undefined}>
             {id === "new" && <Plus size={16} aria-hidden="true" />} {label}
@@ -226,8 +231,8 @@ function OfficePage({ apiRequest, currentUser, view }: Props) {
         />
       ) : view === "pyramid" && integrates ? (
         <ErpPanel apiRequest={apiRequest} currentUser={currentUser} />
-      ) : view === "prices" ? (
-        <PricesPanel apiRequest={apiRequest} currentUser={currentUser} canEdit={setsPrices} />
+      ) : view === "company" ? (
+        <CompanyPage apiRequest={apiRequest} currentUser={currentUser} canEdit={setsPrices} />
       ) : view === "machines" ? (
         <MachinesPanel
           apiRequest={apiRequest}

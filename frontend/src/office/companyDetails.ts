@@ -43,3 +43,9 @@ export function companyPayload(form: CompanyForm): CompanyDetails {
   ) as Record<TextKey, string | null>;
   return { ...values, f_skatt: form.f_skatt === "" ? null : form.f_skatt === "yes" };
 }
+
+/** How many of the details printed on the customer's PDF are still empty
+ * (each is printed as "[FYLL I: ...]"). */
+export function missingCompanyFields(form: CompanyForm): number {
+  return COMPANY_FIELDS.filter((field) => !form[field.key].trim()).length + (form.f_skatt === "" ? 1 : 0);
+}

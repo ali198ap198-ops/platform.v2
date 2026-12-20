@@ -395,7 +395,9 @@ name) and `Cache-Control: no-store`. Nothing is stored on the server.
   marked preliminary. Rows without a price are marked and left out of the
   sum.
 - Both PDFs are A4 with the company (tenant) name and the order number at
-  the top of each page and "Sida x av y" at the bottom (reportlab, with
+  the top of each page (and the company's logo, when it has one: `PUT
+  /workshop/company-logo`, stored as a PNG of at most 600 px in
+  `workshop_settings.logo_png`) and "Sida x av y" at the bottom (reportlab, with
   the fonts in `PDF_FONT_DIR`).
 - **Stock value list** (`GET /workshop/reports/stock-value.csv` or
   `.xlsx`): every balance that is not zero or is flagged for a count,

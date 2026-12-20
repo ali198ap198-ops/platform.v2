@@ -235,8 +235,9 @@ Som `admin@demo.se`:
   En avaktiverad användare loggas ut överallt.
 - **Ändringslogg:** vem som har ändrat användare, priser, underlag,
   fakturerat och godkänt, och när.
-- **Arbetsordrar › Priser:** företagets priser. Ett pris på ordern går före
-  kundens, och kundens före företagets.
+- **Arbetsordrar › Företaget:** loggan, företagsuppgifterna och priserna,
+  sparade med en knapp. Ett pris på ordern går före kundens, och kundens
+  före företagets.
 
 ## 7. Det som ännu inte finns
 
