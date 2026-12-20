@@ -48,6 +48,7 @@ export const AUDIT_FILTERS: ReadonlyArray<{ label: string; actions: readonly str
       "work_order.text_adjusted",
       "work_order.reopened",
       "work_order.invoiced",
+      "work_order.emailed",
       "work_order.charge_removed",
       "work_order.photo_removed",
     ],
@@ -254,6 +255,13 @@ export function describeEntry(entry: AuditEntry): string {
       return `Arkiverade maskinen ${text(d.machine_number)}`;
     case "machine.restored":
       return `Återställde maskinen ${text(d.machine_number)}`;
+    case "work_order.emailed": {
+      const what = { service_report: "servicerapporten", invoice_basis: "fakturaunderlaget", job_sheet: "arbetsordern" }[
+        String(d.document)
+      ];
+      const to = Array.isArray(d.to) ? d.to.join(", ") : text(d.to);
+      return `Mejlade ${what ?? text(d.document)} för order ${text(d.order_number)} till ${to}`;
+    }
     case "work_order.reopened":
       return `Öppnade order ${text(d.order_number)} igen`;
     case "work_order.invoiced":

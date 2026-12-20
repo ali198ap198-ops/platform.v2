@@ -146,6 +146,7 @@ committed.
 | `WORKSHOP_MILEAGE_RATE` | empty | Price per kilometre excluding VAT; empty leaves the rows for the office to price. A default |
 | `WORKSHOP_VAT_PERCENT` | `25` | VAT on the invoice basis, 0–100. A default |
 | `WORKSHOP_TIMEZONE` | `Europe/Stockholm` | The workshop's time zone (IANA name): what "today" is when a batch counts as expired; checked at start |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_SECURITY`, `MAIL_FROM` | empty, `587`, empty, empty, `starttls`, empty | E-mail from the app (`app/workshop/mail.py`). Empty `SMTP_HOST`: outside production a mail is only logged; in production sending is off (503) and the app says so. `MAIL_FROM` is required in production when `SMTP_HOST` is set |
 | `PDF_FONT_DIR` | `/usr/share/fonts/truetype/dejavu` | Folder with `DejaVuSans.ttf` and `DejaVuSans-Bold.ttf` for the PDFs. The Docker image installs them (`fonts-dejavu-core`). Without them, outside production, the PDFs use Helvetica, which prints characters outside Windows-1252 (such as Ł or ő) as "?" |
 
 With `ENVIRONMENT=production` the backend refuses to start, and names every

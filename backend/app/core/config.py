@@ -115,6 +115,21 @@ class Settings(BaseSettings):
     # European ones as "?". Production refuses to start without them.
     PDF_FONT_DIR: Path = Path("/usr/share/fonts/truetype/dejavu")
 
+    # E-mail from the app (documents to customers and technicians). Empty
+    # SMTP_HOST: outside production the mail is only written to the log
+    # (and kept for the tests); in production sending is switched off and
+    # the app says so. MAIL_FROM is the sender address, e.g.
+    # noreply@havra.se; the company's name is shown as the sender and its
+    # e-mail (Företaget) gets the replies.
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = Field(default=587, ge=1, le=65535)
+    SMTP_USERNAME: str = ""
+    SMTP_PASSWORD: str = ""
+    # starttls (port 587), ssl (port 465) or none (a local relay only).
+    SMTP_SECURITY: Literal["starttls", "ssl", "none"] = "starttls"
+    MAIL_FROM: str = ""
+    SMTP_TIMEOUT_SECONDS: float = Field(default=20, gt=0, le=120)
+
     @field_validator("WORKSHOP_TRAVEL_RATE", "WORKSHOP_CALLOUT_FEE", "WORKSHOP_MILEAGE_RATE",
                      mode="before")
     @classmethod
@@ -166,6 +181,8 @@ class Settings(BaseSettings):
             problems.append("CORS_ORIGINS must list the site's https:// origins")
         if self.API_DOCS:
             problems.append("API_DOCS must be false")
+        if self.SMTP_HOST and "@" not in self.MAIL_FROM:
+            problems.append("MAIL_FROM must be the sender's e-mail address when SMTP_HOST is set")
         if not all((self.PDF_FONT_DIR / name).is_file() for name in PDF_FONTS):
             problems.append(f"PDF_FONT_DIR must hold {' and '.join(PDF_FONTS)}")
 
