@@ -2,7 +2,14 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { emailDocumentText, emailOptions, parseRecipients } from "../src/shared/emailLogic.ts";
+import {
+  emailDocumentText,
+  emailOptions,
+  hasRecipient,
+  parseRecipients,
+  recipientChoices,
+  toggleRecipient,
+} from "../src/shared/emailLogic.ts";
 
 describe("e-mail recipients", () => {
   it("reads several addresses, each once", () => {
@@ -41,5 +48,37 @@ describe("what can be e-mailed from an order", () => {
   });
   it("a reader: nothing", () => {
     assert.deepEqual(emailOptions({ ...base, mayWork: false, status: "open", isOffice: false, canInvoice: false }), []);
+  });
+});
+
+describe("choosing who gets the mail", () => {
+  it("a tap adds the address, a second tap takes it away, typed ones stay", () => {
+    assert.equal(toggleRecipient("", "kund@x.se"), "kund@x.se");
+    assert.equal(toggleRecipient("egen@y.se", "kund@x.se"), "egen@y.se, kund@x.se");
+    assert.equal(toggleRecipient("egen@y.se, Kund@X.se", "kund@x.se"), "egen@y.se");
+    assert.ok(hasRecipient("a@b.se; KUND@x.se", "kund@x.se"));
+    assert.ok(!hasRecipient("a@b.se", "kund@x.se"));
+  });
+
+  it("lists the customer, me and the technicians, each address once", () => {
+    const choices = recipientChoices({
+      customerName: "Ekholms Åkeri",
+      customerEmail: "ekonomi@ekholm.se",
+      people: [
+        { id: "1", email: "patrik@demo.se", name: "Patrik" },
+        { id: "2", email: "sara@demo.se", name: "Sara" },
+        { id: "3", email: "EKONOMI@ekholm.se", name: "Ekonomi" },
+      ],
+      me: { id: "2", email: "sara@demo.se" },
+    });
+    assert.deepEqual(choices, [
+      { label: "Kunden (Ekholms Åkeri)", email: "ekonomi@ekholm.se" },
+      { label: "Mig själv", email: "sara@demo.se" },
+      { label: "Patrik", email: "patrik@demo.se" },
+    ]);
+  });
+
+  it("leaves out a customer without e-mail", () => {
+    assert.deepEqual(recipientChoices({ customerName: "X", customerEmail: "", people: [], me: null }), []);
   });
 });

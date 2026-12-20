@@ -24,15 +24,25 @@ test('kontoret mejlar arbetsordern till teknikern', async ({ browser }) => {
   await page.getByRole('button', { name: 'Skicka', exact: true }).click()
   await expect(page.getByText('"inte-en-adress" ser inte ut som en e-postadress.')).toBeVisible()
 
-  await page.getByLabel('Till', { exact: true }).fill('patrik@demo.se')
+  // Anyone can be picked: tap a person to add them, tap again to remove.
+  const till = page.getByLabel('Till', { exact: true })
+  const person = (name: string) => page.getByRole('group', { name: 'Välj mottagare' }).getByRole('button', { name })
+  await till.fill('')
+  await person('Patrik').click()
+  await person('Sara').click()
+  await expect(till).toHaveValue('patrik@demo.se, sara@demo.se')
+  await person('Sara').click()
+  await person('Mig själv').click()
+  await expect(person('Patrik')).toHaveAttribute('aria-pressed', 'true')
+  await expect(till).toHaveValue('patrik@demo.se, kontor@demo.se')
   await page.getByLabel('Meddelande (valfritt)').fill('Ta med nya bromsbelägg.')
   await page.getByRole('button', { name: 'Skicka', exact: true }).click()
-  await expect(page.getByText(/Testläge: .*patrik@demo\.se/)).toBeVisible()
+  await expect(page.getByText(/Testläge: .*patrik@demo\.se, kontor@demo\.se/)).toBeVisible()
 
   const log = await apiGet<{ details: { document: string; to: string[]; order_number: string } }[]>(
     'admin@demo.se',
     '/audit-log?action=work_order.emailed',
   )
-  expect(log[0]?.details).toEqual({ order_number: '1004', document: 'job_sheet', to: ['patrik@demo.se'] })
+  expect(log[0]?.details).toEqual({ order_number: '1004', document: 'job_sheet', to: ['patrik@demo.se', 'kontor@demo.se'] })
   await context.close()
 })

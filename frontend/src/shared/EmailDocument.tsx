@@ -3,7 +3,16 @@ import { Mail, Send } from "lucide-react";
 import { useApiQuery } from "../api/query";
 import { workshopErrorMessage } from "./messages";
 import type { ApiRequest } from "./types";
-import { emailDocumentText, parseRecipients, type EmailDocumentKind } from "./emailLogic";
+import type { Person } from "./jobTypes";
+import { personName } from "./utils";
+import {
+  emailDocumentText,
+  hasRecipient,
+  parseRecipients,
+  recipientChoices,
+  toggleRecipient,
+  type EmailDocumentKind,
+} from "./emailLogic";
 
 type Option = {
   kind: EmailDocumentKind;
@@ -18,15 +27,19 @@ type Props = {
   orderNumber: string;
   // The documents this user may send, the first chosen to begin with.
   options: Option[];
+  // Quick choices under "Till", besides the company's technicians.
+  customer: { name: string; email: string } | null;
+  me: { id: string; email: string } | null;
 };
 
 type EmailStatus = { enabled: boolean; mode: "smtp" | "log" | "off" };
 
 // "Skicka med e-post": a document of the order as a PDF to the customer or
 // the technician, with an optional message instead of the standard one.
-function EmailDocument({ apiRequest, jobPath, orderNumber, options }: Props) {
+function EmailDocument({ apiRequest, jobPath, orderNumber, options, customer, me }: Props) {
   const status = useApiQuery<EmailStatus>("/workshop/email-status");
   const [open, setOpen] = useState(false);
+  const technicians = useApiQuery<Person[]>(open ? "/workshop/technicians" : null);
   const [kind, setKind] = useState<EmailDocumentKind>(options[0]?.kind ?? "service_report");
   const [to, setTo] = useState("");
   const [message, setMessage] = useState("");
@@ -42,6 +55,12 @@ function EmailDocument({ apiRequest, jobPath, orderNumber, options }: Props) {
 
   if (options.length === 0) return null;
   const enabled = status.data?.enabled ?? true;
+  const choices = recipientChoices({
+    customerName: customer?.name ?? "",
+    customerEmail: customer?.email ?? "",
+    people: (technicians.data ?? []).map((person) => ({ ...person, name: personName(person.email) })),
+    me,
+  });
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -128,6 +147,27 @@ function EmailDocument({ apiRequest, jobPath, orderNumber, options }: Props) {
           placeholder="namn@foretag.se – flera med komma emellan"
         />
       </label>
+      {choices.length > 0 && (
+        <div className="email-choices" role="group" aria-label="Välj mottagare">
+          <span className="muted">Tryck för att lägga till eller ta bort:</span>
+          {choices.map((choice) => {
+            const chosen = hasRecipient(to, choice.email);
+            return (
+              <button
+                key={choice.email}
+                type="button"
+                className={chosen ? "email-choice chosen" : "email-choice"}
+                aria-pressed={chosen}
+                title={choice.email}
+                onClick={() => setTo((current) => toggleRecipient(current, choice.email))}
+              >
+                {choice.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+      <p className="job-note">Du kan också skriva vilken e-postadress som helst, flera med komma emellan.</p>
       {!options.find((option) => option.kind === kind)?.suggested && (
         <p className="job-note">
           {kind === "job_sheet"

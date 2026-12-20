@@ -894,6 +894,8 @@ function JobView({
             customerEmail: customer?.email ?? "",
             technicianEmail: technicians?.find((person) => person.id === job.assigned_to)?.email ?? "",
           })}
+          customer={customer ? { name: customer.name, email: customer.email ?? "" } : null}
+          me={currentUser.email ? { id: currentUser.id, email: currentUser.email } : null}
         />
       </div>
     </div>

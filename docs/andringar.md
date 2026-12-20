@@ -67,6 +67,7 @@ varje pull request och i [`PROJECT_GUIDE.md`](../PROJECT_GUIDE.md).
 | [#57](https://github.com/ali198ap198-ops/platform.v2/pull/57) | Lägg upp lagret (`/lagg-upp`): läs in artiklar med saldo och beställningspunkt, kunder och maskiner från Excel (.xlsx) eller CSV i vilket vanligt format som helst. Appen föreslår kolumnerna från rubrikerna (Winbas, Pyramid, egna), kontrollerar hela filen och sparar allt eller inget. Startsaldo bara för nya artiklar; maskiner kopplas till ägaren på kundnummer eller namn och en ny ägare blir kund. "Läs in från fil" på Kunder, Maskiner och Artiklar. Ingen migrering. |
 | [#58](https://github.com/ali198ap198-ops/platform.v2/pull/58) | Schema (`/schema`, flik under Arbetsordrar): teknikernas vecka med en rad per tekniker och en kolumn per dag. Dra ett jobb till en tekniker och dag, eller tryck på jobbet och välj; "Att planera" visar jobb utan dag och försenade. Kuvertet vid en dag mejlar dagens arbetsordrar till varje tekniker. Helgen visas på begäran; på lördag och söndag öppnar nästa vecka. Bara frontend. |
 | [#59](https://github.com/ali198ap198-ops/platform.v2/pull/59) | Företagets logga syns i menyn under Fältkoll för alla i verkstaden, och byts direkt när en ny sparas under Företaget. Bara frontend. |
+| [#60](https://github.com/ali198ap198-ops/platform.v2/pull/60) | "Skicka med e-post": välj själv vem mejlet går till. Under Till finns knappar för kunden, Mig själv och varje tekniker (tryck för att lägga till eller ta bort), och vilken adress som helst kan skrivas in, flera med komma. Bara frontend. |
 
 ## Databasen
 

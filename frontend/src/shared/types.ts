@@ -618,6 +618,9 @@ export type AppUser = {
 export type WorkshopUser = {
   id: string;
   role: UserRole;
+  // The signed-in user's address (from /auth/me), for "Mig själv" in
+  // "Skicka med e-post".
+  email?: string;
 };
 
 // Purchasing (/workshop/suppliers, /purchase-suggestions, /purchase-orders).

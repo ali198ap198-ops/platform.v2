@@ -49,3 +49,52 @@ export function emailOptions(input: {
   if (input.mayWork) options.push({ kind: "service_report", suggested: input.customerEmail });
   return options;
 }
+
+export type RecipientChoice = { label: string; email: string };
+
+function addressesIn(text: string): string[] {
+  return text
+    .split(/[\s,;]+/)
+    .map((part) => part.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+/** Whether the "Till" text already holds this address (case ignored). */
+export function hasRecipient(text: string, email: string): boolean {
+  return addressesIn(text).includes(email.trim().toLowerCase());
+}
+
+/** Tapping a quick choice: adds the address to "Till", or takes it away
+ * when it is there. Whatever else was typed stays, written "a, b". */
+export function toggleRecipient(text: string, email: string): string {
+  const wanted = email.trim().toLowerCase();
+  const parts = text
+    .split(/[\s,;]+/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const kept = parts.filter((part) => part.toLowerCase() !== wanted);
+  return (kept.length === parts.length ? [...parts, email.trim()] : kept).join(", ");
+}
+
+/** The people to pick from under "Till": the customer, the company's
+ * technicians by name, and the user (as "Mig själv"). Each address once,
+ * empty ones left out. */
+export function recipientChoices(input: {
+  customerName: string;
+  customerEmail: string;
+  people: { id: string; email: string; name: string }[];
+  me: { id: string; email: string } | null;
+}): RecipientChoice[] {
+  const choices: RecipientChoice[] = [];
+  const add = (label: string, email: string) => {
+    const address = email.trim();
+    if (!address || choices.some((choice) => choice.email.toLowerCase() === address.toLowerCase())) return;
+    choices.push({ label, email: address });
+  };
+  if (input.customerEmail) add(input.customerName ? `Kunden (${input.customerName})` : "Kunden", input.customerEmail);
+  if (input.me?.email) add("Mig själv", input.me.email);
+  for (const person of input.people) {
+    if (person.id !== input.me?.id) add(person.name, person.email);
+  }
+  return choices;
+}
