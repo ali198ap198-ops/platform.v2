@@ -16,7 +16,11 @@ export type FileDescription = {
   sample: (string | null)[][];
   rows: number;
   entity: SetupEntity;
+  // The system that wrote the file, when its column titles tell.
+  source: "winbas" | "pyramid" | null;
   suggestions: Record<SetupEntity, Mapping>;
+  // Fields whose column was guessed from its values, not its title.
+  guessed: Record<SetupEntity, string[]>;
 };
 
 export type SetupProblem = { code: string; row?: number; field?: string; column?: string; value?: string };
@@ -99,6 +103,24 @@ export const SETUP_FIELDS: Record<SetupEntity, SetupField[]> = {
     { name: "customer_name", label: "Ägare (kundnamn)", hint: "Kundnummer eller namn behövs" },
   ],
 };
+
+/** One line on what the app recognised in the file, or "" when nothing
+ * was chosen for the user. */
+export function recognisedText(description: FileDescription, entity: SetupEntity): string {
+  const chosen = Object.values(description.suggestions[entity] ?? {}).filter(Boolean).length;
+  if (chosen === 0) return "";
+  const system = description.source === "winbas" ? "Winbas" : description.source === "pyramid" ? "Pyramid" : "";
+  const columns = chosen === 1 ? "1 kolumn" : `${chosen} kolumner`;
+  return system
+    ? `Filen känns igen som en export från ${system}. ${columns} är redan valda, kolla dem och gå vidare.`
+    : `${columns} är redan valda utifrån rubrikerna och innehållet. Kolla dem och gå vidare.`;
+}
+
+/** Whether the field's column was guessed from its values and is still
+ * the one the app picked. */
+export function guessedFromValues(description: FileDescription, entity: SetupEntity, field: string, mapping: Mapping): boolean {
+  return (description.guessed?.[entity] ?? []).includes(field) && mapping[field] === description.suggestions[entity]?.[field];
+}
 
 export function fieldLabel(entity: SetupEntity, name: string | undefined): string {
   return SETUP_FIELDS[entity].find((field) => field.name === name)?.label ?? name ?? "";

@@ -190,3 +190,16 @@
     padding: var(--space-3);
   }
 }
+
+/* "Filen känns igen som en export från Pyramid ..." above the columns. */
+.setup-recognised {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-success-text);
+}
+
+.setup-guessed {
+  color: var(--color-accent-text);
+  font-size: 0.85em;
+}

@@ -91,62 +91,127 @@ def _f(name, kind="text", max_length=None, names=(), required=False) -> SetupFie
     return SetupField(Field(name, kind, max_length), tuple(names), required)
 
 
+# The names come from the systems' own column titles where they are
+# published (Winbas help: Produktnummer/Nummer, Benämning, Lagersaldo,
+# Lagerplacering, Beställningspunkt, Max lagerantal, Inpris, Pris 1;
+# Pyramid: Artikelkod, Benämning, Varugrupp, Kalkylpris, Pris exkl,
+# Saldo, Momskod) and from lists people keep themselves, best first.
 PART_FIELDS = (
     _f("article_number", max_length=100, required=True, names=(
-        "artikelnr", "artikelnummer", "artnr", "artikelkod", "artikelid", "artikel", "art",
-        "reservdelsnr", "reservdelsnummer", "detaljnr", "produktnr", "itemno", "partno", "partnumber", "sku")),
+        "artikelnr", "artikelnummer", "artnr", "artikelkod", "produktnummer", "produktnr", "prodnr",
+        "artikelid", "artikel", "art", "reservdelsnr", "reservdelsnummer", "detaljnr", "detaljnummer",
+        "varunr", "varunummer", "itemno", "itemnumber", "partno", "partnumber", "articlenumber", "sku",
+        "nummer", "nr", "kod", "id")),
     _f("name", max_length=255, names=(
-        "benamning", "artikelnamn", "artikelbenamning", "produktnamn", "namn", "name", "beskrivning")),
-    _f("description", max_length=2000, names=("beskrivning", "langtext", "text", "description", "info")),
-    _f("unit", max_length=10, names=("enhet", "enh", "eh", "unit", "forpackning")),
+        "benamning", "artikelnamn", "artikelbenamning", "produktnamn", "produktbenamning", "varunamn",
+        "varubenamning", "benamning1", "namn", "name", "itemname", "beskrivning")),
+    _f("description", max_length=2000, names=(
+        "beskrivning", "langtext", "benamning2", "extratext", "langbeskrivning", "text", "description", "info")),
+    _f("unit", max_length=10, names=(
+        "enhet", "enh", "eh", "enhetskod", "forsaljningsenhet", "lagerenhet", "unit", "forpackning")),
     _f("unit_price", "money", names=(
-        "utpris", "forsaljningspris", "pris", "apris", "listpris", "kundpris", "utprisexmoms", "price")),
+        "utpris", "forsaljningspris", "pris1", "prislista1", "utpris1", "grundpris", "prisexkl",
+        "prisexklmoms", "prisexmoms", "utprisexmoms", "listpris", "bruttopris", "pris", "apris",
+        "kundpris", "nettopris", "price", "salesprice")),
     _f("purchase_price", "money", names=(
-        "inpris", "inkopspris", "kostpris", "snittinpris", "snittpris", "anskaffningspris", "cost")),
+        "inpris", "inkopspris", "kalkylpris", "kostpris", "senasteinpris", "fastinpris", "standardinpris",
+        "snittinpris", "snittpris", "genomsnittsinpris", "anskaffningspris", "sjalvkostnad", "cost",
+        "purchaseprice")),
     _f("quantity", "quantity", names=(
-        "saldo", "lagersaldo", "ilager", "antalilager", "lager", "antal", "disponibelt", "qty", "quantity")),
+        "lagersaldo", "saldo", "ilager", "antalilager", "fysisktsaldo", "saldototalt", "totaltsaldo",
+        "lagerantal", "lager", "antal", "disponibelt", "disponibeltantal", "qty", "quantity", "stock", "onhand")),
     _f("min_level", "quantity", names=(
-        "bestallningspunkt", "bestpunkt", "minsaldo", "minlager", "min", "minimum", "reorderpoint")),
+        "bestallningspunkt", "bestpunkt", "bestpkt", "minsaldo", "minlager", "minantal", "minimilager",
+        "sakerhetslager", "min", "minimum", "reorderpoint")),
 )
 
 CUSTOMER_FIELDS = (
     _f("customer_number", max_length=50, names=(
-        "kundnr", "kundnummer", "kundid", "kundkod", "customerno", "customernumber")),
+        "kundnr", "kundnummer", "kundkod", "kundid", "customerno", "customernumber", "customerid",
+        "nummer", "nr", "kod", "id")),
     _f("name", max_length=255, required=True, names=(
-        "kundnamn", "namn", "foretag", "foretagsnamn", "bolagsnamn", "firma", "kund", "name", "company")),
+        "kundnamn", "namn", "namn1", "foretag", "foretagsnamn", "bolagsnamn", "firma", "fakturanamn",
+        "kund", "name", "company", "soknamn")),
     _f("org_number", max_length=20, names=(
-        "orgnr", "organisationsnummer", "orgnummer", "personnrorgnr", "orgnrpersonnr", "orgno")),
+        "orgnr", "organisationsnummer", "organisationsnr", "orgnummer", "personnrorgnr", "orgnrpersonnr",
+        "personorgnr", "orgno", "personnummer")),
     _f("address", max_length=255, names=(
-        "adress", "gatuadress", "postadress", "utdelningsadress", "besoksadress", "adress1", "address")),
-    _f("postal_code", max_length=10, names=("postnr", "postnummer", "zip", "zipcode")),
-    _f("city", max_length=100, names=("ort", "postort", "stad", "city")),
+        "adress", "gatuadress", "postadress", "utdelningsadress", "fakturaadress", "besoksadress",
+        "adress1", "gatuadress1", "postadress1", "address", "street")),
+    _f("postal_code", max_length=10, names=(
+        "postnr", "postnummer", "postnr1", "postnummer1", "fakturapostnr", "zip", "zipcode", "postcode")),
+    _f("city", max_length=100, names=("ort", "postort", "ort1", "fakturaort", "stad", "city", "town")),
     _f("phone", max_length=50, names=(
-        "telefon", "tel", "telefonnr", "telefonnummer", "mobil", "mobilnr", "mobiltelefon", "phone")),
+        "telefon", "tel", "telefonnr", "telefonnummer", "telnr", "telefon1", "tel1", "vaxel", "mobil",
+        "mobilnr", "mobilnummer", "mobiltelefon", "phone")),
     _f("email", "email", max_length=255, names=(
-        "epost", "email", "epostadress", "emailadress", "mail", "fakturaepost")),
-    _f("hourly_rate", "money", names=("timpris", "timdebitering", "debiteringspris")),
+        "epost", "email", "epostadress", "emailadress", "mailadress", "mail", "epost1", "fakturaepost",
+        "epostfaktura", "fakturamail", "emailfaktura")),
+    _f("hourly_rate", "money", names=("timpris", "timdebitering", "debiteringspris", "timkostnad")),
     _f("parts_discount_percent", "percent", names=(
-        "rabatt", "rabattprocent", "materialrabatt", "delrabatt", "artikelrabatt")),
-    _f("terms", max_length=2000, names=("betalningsvillkor", "villkor", "betvillkor")),
+        "rabatt", "rabattprocent", "rabattsats", "materialrabatt", "delrabatt", "artikelrabatt")),
+    _f("terms", max_length=2000, names=("betalningsvillkor", "villkor", "betvillkor", "betvillk")),
 )
 
 MACHINE_FIELDS = (
     _f("machine_number", max_length=50, names=(
-        "maskinnr", "maskinnummer", "mknr", "mk", "internnr", "maskinid", "fordonsnr", "objektnr")),
-    _f("make", max_length=100, names=("fabrikat", "marke", "tillverkare", "make", "brand")),
+        "maskinnr", "maskinnummer", "mknr", "mk", "internnr", "internnummer", "maskinid", "fordonsnr",
+        "fordonsnummer", "objektnr", "objektnummer", "objektkod", "inventarienr", "inventarienummer",
+        "nummer", "nr", "id")),
+    _f("make", max_length=100, names=("fabrikat", "marke", "tillverkare", "make", "brand", "manufacturer")),
     _f("model", max_length=255, names=(
-        "modell", "maskinmodell", "maskintyp", "maskin", "typ", "model", "benamning", "beskrivning")),
+        "modell", "maskinmodell", "modellbeteckning", "maskintyp", "maskin", "typ", "model", "benamning",
+        "beskrivning")),
     _f("registration_number", max_length=30, names=(
-        "regnr", "registreringsnummer", "regnummer", "reg", "registrering")),
+        "regnr", "registreringsnummer", "registreringsnr", "regnummer", "reg", "registrering")),
     _f("serial_number", max_length=100, names=(
-        "serienr", "serienummer", "tillverkningsnr", "tillverkningsnummer", "chassinr", "serial")),
-    _f("year", "quantity", names=("arsmodell", "modellar", "tillverkningsar", "ar", "year")),
-    _f("notes", max_length=2000, names=("anteckning", "anteckningar", "notering", "kommentar", "notes")),
-    _f("customer_number", max_length=50, names=("kundnr", "kundnummer", "agarnr", "kundid")),
+        "serienr", "serienummer", "tillverkningsnr", "tillverkningsnummer", "tillvnr", "chassinr",
+        "chassinummer", "vin", "serial", "serialnumber")),
+    _f("year", "quantity", names=(
+        "arsmodell", "modellar", "tillverkningsar", "tillvar", "ar", "year")),
+    _f("notes", max_length=2000, names=("anteckning", "anteckningar", "notering", "noteringar", "kommentar",
+                                        "notes")),
+    _f("customer_number", max_length=50, names=("kundnr", "kundnummer", "kundkod", "agarnr", "kundid")),
     _f("customer_name", max_length=255, names=("kundnamn", "kund", "agare", "agarnamn", "namn", "foretag")),
 )
 
 SETUP_FIELDS = {"parts": PART_FIELDS, "customers": CUSTOMER_FIELDS, "machines": MACHINE_FIELDS}
+
+# A column whose title holds one of these is not the field even when the
+# title starts or ends with one of its names: "Leverantörens artikelnummer"
+# is not ours, "Orderantal" is no balance, "Prisändringsdatum" no price.
+_NOT = {
+    "article_number": ("lev", "alternativ", "ean", "kund", "streck"),
+    "name": ("lev", "kund", "lagerplats", "grupp", "kontakt", "anvandar"),
+    "description": ("lev",),
+    "unit_price": ("datum", "valuta", "faktor", "andr", "kalkyl", "kost"),
+    "purchase_price": ("datum", "valuta", "faktor", "andr"),
+    "quantity": ("order", "bestallt", "reserv", "tillverk", "max", "min", "punkt", "varde", "pris",
+                 "forpack", "datum"),
+    "min_level": ("max",),
+    "customer_number": ("lev", "org", "person", "tel", "post", "fax", "mobil"),
+    "name_customers": ("lev", "kontakt", "anvandar", "fil"),
+    "org_number": (),
+    "address": ("epost", "mail", "webb", "hemsida", "www", "ip"),
+    "phone": ("fax",),
+    "registration_number": (),
+}
+
+# Names that are only trusted when they are the whole title: "Nummer" is
+# the article in Winbas, but "Telefonnummer" is not.
+_WHOLE_ONLY = {"nummer", "nr", "kod", "id", "namn", "name", "pris", "antal", "lager", "art", "artikel",
+               "text", "typ", "ar", "min", "reg", "mk", "kund", "maskin", "mail", "tel", "info", "ort",
+               "stad", "enh", "eh", "vin", "minimum", "year", "make", "model", "brand", "unit", "cost",
+               "stock", "price", "foretag", "firma", "modell"}
+
+# Titles that tell which system wrote the file.
+_SOURCES = {
+    "winbas": {"produktnummer", "produktnr", "lagerplacering", "produktgrupp", "maxlagerantal", "pris1",
+               "prislista1", "orderantal", "bestalltantal", "soknamn", "leverantorensartikelnummer",
+               "kundnummer"},
+    "pyramid": {"artikelkod", "varugrupp", "kalkylpris", "grundpris", "prisexkl", "kundkod", "momskod",
+                "leverantorskod", "objektkod", "artikeltyp"},
+}
 
 
 def _plain(text: str) -> str:
@@ -157,38 +222,156 @@ def _plain(text: str) -> str:
     return re.sub(r"[^a-z0-9]", "", text)
 
 
-def suggest(entity: str, headers: list[str]) -> dict[str, str | None]:
-    """The column that most likely holds each field, or None. A column is
-    suggested for one field at most."""
-    plain = {}
+def _score(entity: str, item: SetupField, title: str) -> int:
+    """How well a column title (plain) names the field: 0 is not at all.
+    The whole title beats a title that starts or ends with a name; earlier
+    names beat later ones."""
+    if not title:
+        return 0
+    bare = title.rstrip("0123456789") or title
+    banned = _NOT.get(f"{item.field.name}_{entity}", _NOT.get(item.field.name, ()))
+    best = 0
+    for rank, name in enumerate(item.names):
+        if title == name:
+            return 1000 - rank
+        if bare == name and name not in _WHOLE_ONLY:
+            best = max(best, 800 - rank)
+        elif (len(name) >= 5 and name not in _WHOLE_ONLY and (title.startswith(name) or title.endswith(name))
+              and not any(word in title.replace(name, "", 1) for word in banned)):
+            best = max(best, 500 - rank)
+    return best
+
+
+def _assign(entity: str, headers: list[str]) -> dict[str, str | None]:
+    """The best column per field by title, each column for one field."""
+    pairs = []
     for header in headers:
-        plain.setdefault(_plain(header), header)
+        title = _plain(header)
+        for order, item in enumerate(SETUP_FIELDS[entity]):
+            score = _score(entity, item, title)
+            if score:
+                pairs.append((score, -order, item.field.name, header))
+    result: dict[str, str | None] = {item.field.name: None for item in SETUP_FIELDS[entity]}
     taken: set[str] = set()
-    result: dict[str, str | None] = {}
-    for item in SETUP_FIELDS[entity]:
-        result[item.field.name] = None
-        for name in item.names:
-            header = plain.get(name)
-            if header is not None and header not in taken:
-                result[item.field.name] = header
-                taken.add(header)
-                break
+    for _, _, name, header in sorted(pairs, reverse=True):
+        if result[name] is None and header not in taken:
+            result[name] = header
+            taken.add(header)
     return result
+
+
+def suggest(entity: str, headers: list[str]) -> dict[str, str | None]:
+    """The column that most likely holds each field by its title, or None.
+    A column is suggested for one field at most."""
+    return _assign(entity, headers)
+
+
+# What a column holds when its title says nothing: the shape of its values.
+_EMAIL = re.compile(r"^[^\s@,;]+@[^\s@,;]+\.[a-z]{2,}$", re.IGNORECASE)
+_ORG_NUMBER = re.compile(r"^(16|19|20)?\d{6}-?\d{4}$")
+_POSTAL_CODE = re.compile(r"^(SE-?)?\d{3} ?\d{2}$", re.IGNORECASE)
+_PHONE = re.compile(r"^(\+\d{1,3}|00\d{1,3}|0)[\d\s\-()/]{5,18}$")
+# "Postadress" in many systems: postal code and town ("123 45 Ort").
+_POSTAL_TOWN = re.compile(r"^(SE-?)?\d{3} ?\d{2}\s+\D", re.IGNORECASE)
+_REGISTRATION = re.compile(r"^[A-ZÅÄÖ]{3} ?\d{2}[A-Z0-9]$", re.IGNORECASE)
+_UNITS = {"st", "st.", "styck", "pcs", "m", "meter", "mm", "cm", "kg", "g", "l", "liter", "lit", "h", "tim",
+          "timme", "par", "set", "sats", "forp", "förp", "förp.", "pkt", "paket", "rle", "rulle", "fl", "flaska",
+          "dunk", "hink", "ask", "kartong", "m2", "m3", "pall", "ea"}
+
+_SHAPES = (
+    ("customers", "email", lambda text: bool(_EMAIL.match(text))),
+    ("customers", "org_number", lambda text: bool(_ORG_NUMBER.match(text))),
+    ("customers", "postal_code", lambda text: bool(_POSTAL_CODE.match(text))),
+    ("customers", "city", lambda text: bool(_POSTAL_TOWN.match(text))),
+    ("customers", "phone", lambda text: bool(_PHONE.match(text)) and sum(c.isdigit() for c in text) >= 7),
+    ("machines", "registration_number", lambda text: bool(_REGISTRATION.match(text))),
+    ("machines", "year", lambda text: text.isdigit() and 1950 <= int(text) <= date.today().year + 1),
+    ("parts", "unit", lambda text: text.strip().lower() in _UNITS),
+)
+
+
+def _column_values(table: "Table", header: str, limit: int = 200) -> list[str]:
+    index = table.headers.index(header)
+    values = []
+    for _, cells in table.rows:
+        if cells[index]:
+            values.append(cells[index].strip())
+            if len(values) >= limit:
+                break
+    return values
+
+
+def _by_content(table: "Table", entity: str, mapping: dict[str, str | None]) -> list[str]:
+    """Fields still without a column whose values clearly match a free
+    column (at least 4 of 5 filled cells): e-mail, org. number, postal
+    code, "postal code and town" (as the town; saved with the address),
+    phone, registration number, year, unit. Filled into mapping;
+    returns the fields guessed."""
+    taken = {column for column in mapping.values() if column}
+    guessed = []
+    for shape_entity, name, fits in _SHAPES:
+        if shape_entity != entity:
+            continue
+        if mapping.get(name, "missing") is not None:
+            continue
+        for header in table.headers:
+            if header in taken:
+                continue
+            values = _column_values(table, header)
+            if len(values) >= 1 and sum(1 for value in values if fits(value)) >= max(1, 0.8 * len(values)):
+                mapping[name] = header
+                taken.add(header)
+                guessed.append(name)
+                break
+    return guessed
+
+
+def recognise(table: "Table") -> dict:
+    """Everything the file's titles and values tell: which list it is,
+    which system wrote it, the column per field and the fields guessed
+    from their values."""
+    plain = {_plain(header) for header in table.headers}
+    hits = {source: len(plain & names) for source, names in _SOURCES.items()}
+    source = max(hits, key=hits.get) if max(hits.values()) and len(set(hits.values())) > 1 else None
+    suggestions, guessed = {}, {}
+    for entity in ENTITIES:
+        suggestions[entity] = _assign(entity, table.headers)
+        guessed[entity] = _by_content(table, entity, suggestions[entity])
+    return {"entity": _entity(suggestions), "source": source, "suggestions": suggestions, "guessed": guessed}
+
+
+# Titles that fit any list: they count half when telling the lists apart.
+_GENERIC = {"nummer", "nr", "kod", "id", "namn", "name", "benamning", "beskrivning", "kund"}
+
+
+def _entity(suggestions: dict[str, dict[str, str | None]]) -> str:
+    """The list whose fields the columns fit best; articles on a tie."""
+    def weight(entity: str) -> float:
+        return sum(0.5 if _plain(column) in _GENERIC else 1.0
+                   for column in suggestions[entity].values() if column)
+
+    scores = {entity: weight(entity) for entity in ENTITIES}
+    if not suggestions["parts"]["article_number"]:
+        scores["parts"] = 0
+    best = max(scores.values())
+    return next(entity for entity in ENTITIES if scores[entity] == best) if best else "parts"
 
 
 def guess_entity(headers: list[str]) -> str:
     """Which list the file most likely is, by the fields its columns
     suggest: machines when it names models or registrations, customers
     when it names customers and no articles, otherwise parts."""
-    found = {entity: {name for name, column in suggest(entity, headers).items() if column} for entity in ENTITIES}
-    if found["machines"] & {"model", "registration_number", "machine_number", "serial_number", "make"} and \
-            not found["parts"] & {"article_number"}:
-        return "machines"
-    if "article_number" in found["parts"]:
-        return "parts"
-    if found["customers"] & {"customer_number", "org_number", "email", "phone", "address"}:
-        return "customers"
-    return "parts"
+    return _entity({entity: suggest(entity, headers) for entity in ENTITIES})
+
+
+def _title_hits(cells: list[str | None]) -> int:
+    """How many cells of a row read as column titles of any list."""
+    hits = 0
+    for cell in cells:
+        title = _plain(cell or "")
+        if title and any(_score(entity, item, title) for entity in ENTITIES for item in SETUP_FIELDS[entity]):
+            hits += 1
+    return hits
 
 
 # -------------------------
@@ -255,11 +438,18 @@ def _delimiter(text: str) -> str:
 
 
 def _table(kind: str, raw: list[tuple[int, list[str | None]]], sheet: str | None = None) -> Table:
-    """The first row with two or more cells (or the only column) is the
-    header row; the rows after it are the records."""
+    """The header row is the one among the first 30 with the most known
+    column titles, else the first with two or more cells (or the only
+    column); the rows after it are the records."""
     start = None
+    # A report export (Winbas, Pyramid) can start with a title, a date and
+    # a page number: the row with the most known column titles wins.
+    hits = [_title_hits(cells[:MAX_COLUMNS]) for _, cells in raw[:30]]
+    best = max(hits, default=0)
+    if best >= 2:
+        start = hits.index(best)
     widest = max((sum(1 for cell in cells if cell) for _, cells in raw[:30]), default=0)
-    for index, (_, cells) in enumerate(raw[:30]):
+    for index, (_, cells) in enumerate(raw[:30] if start is None else ()):
         filled = sum(1 for cell in cells if cell)
         if filled >= min(2, widest) and filled > 0:
             start = index
@@ -356,8 +546,7 @@ def describe(content: bytes) -> dict:
         "headers": table.headers,
         "sample": [cells for _, cells in table.rows[:SAMPLE_ROWS]],
         "rows": len(table.rows),
-        "entity": guess_entity(table.headers),
-        "suggestions": {entity: suggest(entity, table.headers) for entity in ENTITIES},
+        **recognise(table),
     }
 
 

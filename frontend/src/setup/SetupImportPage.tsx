@@ -16,6 +16,8 @@ import {
   checkStillValid,
   cleanMapping,
   exampleValue,
+  guessedFromValues,
+  recognisedText,
   mappingProblems,
   problemText,
   resultDetails,
@@ -171,8 +173,8 @@ function SetupImportPage({ apiRequest, role }: Props) {
       <h1>Lägg upp lagret</h1>
       <p className="muted setup-intro">
         Läs in era artiklar med saldo, era kunder och deras maskiner från en Excel- eller CSV-fil, till exempel en
-        export från Winbas, Pyramid eller en egen lista. Appen läser rubrikerna, föreslår vad varje kolumn är och visar
-        vad som händer innan något sparas.
+        export från Winbas, Pyramid eller en egen lista. Appen känner själv igen kolumnerna, även utan bra rubriker, och
+        visar vad som händer innan något sparas.
       </p>
 
       {saved && (
@@ -219,7 +221,9 @@ function SetupImportPage({ apiRequest, role }: Props) {
           ) : (
             <span>
               <strong>{busy === "read" ? "Läser filen..." : "Välj en fil eller dra hit den"}</strong>
-              <span className="muted">Excel (.xlsx) eller CSV, högst 5 MB. Rubrikerna ska stå på första raden.</span>
+              <span className="muted">
+                Excel (.xlsx) eller CSV, högst 5 MB. Exporten från Winbas eller Pyramid går bra som den är.
+              </span>
             </span>
           )}
           <input
@@ -262,6 +266,11 @@ function SetupImportPage({ apiRequest, role }: Props) {
               ))}
             </div>
           )}
+          {recognisedText(description, entity) && (
+            <p className="job-note setup-recognised" role="status">
+              <CheckCircle2 size={16} aria-hidden="true" /> {recognisedText(description, entity)}
+            </p>
+          )}
           <p className="job-note">{ENTITY_HINTS[entity]}</p>
           <div className="setup-mapping" role="table" aria-label="Kolumner">
             <div className="setup-mapping-head" role="row">
@@ -279,6 +288,9 @@ function SetupImportPage({ apiRequest, role }: Props) {
                       {field.required && <span className="required-mark"> *</span>}
                     </strong>
                     {field.hint && <small className="muted">{field.hint}</small>}
+                    {guessedFromValues(description, entity, field.name, mapping) && (
+                      <small className="setup-guessed">Gissad utifrån innehållet</small>
+                    )}
                   </span>
                   <span role="cell">
                     <select

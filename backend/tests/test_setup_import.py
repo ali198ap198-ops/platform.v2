@@ -16,7 +16,7 @@ from sqlalchemy import func, select
 from conftest import TestingSessionLocal
 
 from app.workshop.models import PartDB, StockBalanceDB, StockMovementDB
-from app.workshop.setup_import import _number_text, guess_entity, suggest
+from app.workshop.setup_import import _number_text, describe, guess_entity, suggest
 
 from test_billing import audit, ok
 from test_jobs import make_machine, make_part
@@ -47,6 +47,67 @@ def post(as_, step, content, who="admin", name="lista.csv", **data):
         data["mapping"] = json.dumps(data["mapping"])
     return as_(who).post(f"/workshop/setup-import/{step}", files={"file": (name, content, "application/octet-stream")},
                          data=data)
+
+
+def test_a_winbas_report_with_a_title_is_read_from_its_column_row():
+    # Winbas "Produktutskrift" to Excel/text: a title, a date line, then
+    # the columns the help names (Nummer, Lagersaldo, Orderantal, Pris 1 ...).
+    text = (
+        "Produktutskrift;;;\nWinbas AB;Utskriven 2026-12-20;Sida 1\n\n"
+        "Nummer;Benämning;Grupp;Enhet;Lagersaldo;Orderantal;Beställningspunkt;Max lagerantal;Inpris;Pris 1;"
+        "Leverantör;Leverantörens artikelnummer;Lagerplacering\n"
+        "1001;Hydraulfilter;10;st;12;2;4;20;145,50;289,00;55;HF-123;A1-03\n"
+    )
+    read = describe(text.encode("windows-1252"))
+    assert (read["rows"], read["entity"], read["source"]) == (1, "parts", "winbas")
+    assert read["suggestions"]["parts"] == {
+        "article_number": "Nummer", "name": "Benämning", "description": None, "unit": "Enhet",
+        "unit_price": "Pris 1", "purchase_price": "Inpris", "quantity": "Lagersaldo",
+        "min_level": "Beställningspunkt",
+    }
+
+
+def test_pyramid_articles_and_customers_are_recognised():
+    articles = "Artikelkod;Benämning;Varugrupp;Enhet;Saldo;Disp. saldo;Kalkylpris;Pris exkl;Momskod\nHF-1;Filter;F;st;12;10;145,5;289;1\n"
+    read = describe(articles.encode())
+    assert (read["entity"], read["source"]) == ("parts", "pyramid")
+    parts = read["suggestions"]["parts"]
+    assert (parts["article_number"], parts["quantity"], parts["purchase_price"], parts["unit_price"]) == (
+        "Artikelkod", "Saldo", "Kalkylpris", "Pris exkl")
+    customers = ("Kundkod;Namn;Organisationsnummer;Adress;Postadress;Telefon;E-post\n"
+                 "10045;Ekholms Åkeri AB;556677-8899;Box 12;123 45 Ekholm;08-123 45 67;ekonomi@ekholm.se\n")
+    read = describe(customers.encode())
+    assert (read["entity"], read["source"]) == ("customers", "pyramid")
+    found = read["suggestions"]["customers"]
+    assert (found["customer_number"], found["org_number"], found["address"], found["email"]) == (
+        "Kundkod", "Organisationsnummer", "Adress", "E-post")
+    # "Postadress" holding "123 45 Ort" is the town line, saved with the address.
+    assert found["city"] == "Postadress" and read["guessed"]["customers"] == ["city"]
+
+
+def test_columns_without_useful_titles_are_guessed_from_their_values():
+    text = ("Företag;A;B;C;D\n"
+            "Ekholms Åkeri;ekonomi@ekholm.se;556677-8899;070-123 45 67;123 45\n"
+            "Lindqvist Bygg;info@lindqvist.se;559988-7766;08-555 12 34;234 56\n")
+    read = describe(text.encode())
+    assert read["entity"] == "customers" and read["source"] is None
+    found = read["suggestions"]["customers"]
+    assert (found["name"], found["email"], found["org_number"], found["phone"], found["postal_code"]) == (
+        "Företag", "A", "B", "C", "D")
+    machines = describe("Ägare;Fabrikat;X;Y\nEkholms Åkeri;Volvo;ABC 123;2019\nLindqvist;Scania;XYZ12A;2021\n".encode())
+    assert machines["entity"] == "machines"
+    assert (machines["suggestions"]["machines"]["registration_number"],
+            machines["suggestions"]["machines"]["year"]) == ("X", "Y")
+
+
+def test_titles_that_only_look_alike_are_left_alone():
+    found = suggest("parts", ["Artikelnr", "Leverantörens artikelnummer", "Orderantal", "Lagersaldo",
+                              "Prisändringsdatum", "Utpris"])
+    assert (found["article_number"], found["quantity"], found["unit_price"]) == ("Artikelnr", "Lagersaldo", "Utpris")
+    customers = suggest("customers", ["Nummer", "Namn", "Telefonnummer", "E-postadress", "Kontaktnamn"])
+    assert (customers["customer_number"], customers["name"], customers["phone"], customers["email"],
+            customers["address"]) == ("Nummer", "Namn", "Telefonnummer", "E-postadress", None)
+    assert guess_entity(["Nummer", "Namn", "Adress", "Postnummer", "Ort"]) == "customers"
 
 
 def test_suggestions_understand_winbas_pyramid_and_own_lists():
