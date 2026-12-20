@@ -25,6 +25,8 @@
   --color-text: #1e293b;
   --color-text-soft: #2c3e55;
   --color-text-muted: #52657a;
+  /* Example text in an empty field: clearly lighter than a typed value. */
+  --color-text-placeholder: #8494a7;
 
   /* Lines: thin light blue-grey dividers and card edges, and the borders of
      controls (inputs, buttons), which need 3:1 to be seen */
@@ -126,6 +128,7 @@
   --color-text: #f8fafc;
   --color-text-soft: #e2e8f0;
   --color-text-muted: #aab7c8;
+  --color-text-placeholder: #7d8a9b;
   --color-line: #2b3749;
   --color-border: #8b9ab0;
   --color-accent: #3a6fa8;
@@ -167,6 +170,7 @@
     --color-text: #f8fafc;
     --color-text-soft: #e2e8f0;
     --color-text-muted: #aab7c8;
+  --color-text-placeholder: #7d8a9b;
     --color-line: #2b3749;
     --color-border: #8b9ab0;
     --color-accent: #3a6fa8;

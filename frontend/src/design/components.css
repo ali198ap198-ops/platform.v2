@@ -363,6 +363,21 @@
   box-shadow: var(--shadow-raised);
 }
 
+/* A page's own tabs: on a phone one line that slides sideways, so the
+   page starts right under them. */
+@media (max-width: 700px) {
+  .segmented.page-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .segmented.page-tabs > a,
+  .segmented.page-tabs > button {
+    flex: 0 0 auto;
+  }
+}
+
 .segmented input {
   position: absolute;
   opacity: 0;

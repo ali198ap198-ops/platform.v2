@@ -199,6 +199,11 @@
     display: none;
   }
 
+  /* The page's name needs the room more than the role does on a phone. */
+  .user-label {
+    display: none;
+  }
+
   .content {
     padding: var(--space-4) var(--space-3);
   }
