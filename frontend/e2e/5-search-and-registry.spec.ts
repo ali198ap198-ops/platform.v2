@@ -29,22 +29,30 @@ test('kontoret har kunder och maskiner på var sin sida', async ({ browser }) =>
 
   await page.getByRole('link', { name: 'Kunder', exact: true }).click()
   await expect(page).toHaveURL('/kunder')
-  await expect(page.locator('.registry > li', { hasText: 'Ekholms' })).toBeVisible()
-  // No machine cards on the customer page.
+  const customerRow = (name: string) => page.locator('.customer-list > li', { hasText: name })
+  await expect(customerRow('Ekholms')).toBeVisible()
+  await expect(customerRow('Ekholms')).toContainText('2 maskiner')
+  // No machine cards in the customer list.
   await expect(page.getByText('MK-0877')).toHaveCount(0)
   await page.getByLabel('Sök kund').fill('10112')
-  await expect(page.locator('.registry > li')).toHaveCount(1)
-  await expect(page.locator('.registry > li')).toContainText('Lindqvist')
+  await expect(page.locator('.customer-list > li')).toHaveCount(1)
+  await expect(page.locator('.customer-list > li')).toContainText('Lindqvist')
   await page.getByLabel('Sök kund').fill('ekholm')
-  await page.locator('.registry > li', { hasText: 'Ekholms' }).getByRole('link', { name: /2 maskiner/ }).click()
 
-  // One customer's machines, then all of them.
-  await expect(page).toHaveURL(/\/maskiner\?kund=/)
-  await expect(page.getByText('Maskiner som tillhör')).toContainText('Ekholms')
-  await expect(page.locator('.registry > li', { hasText: 'MK-0877' })).toBeVisible()
-  await expect(page.locator('.registry > li', { hasText: 'MK-1042' })).toBeVisible()
-  await expect(page.locator('.registry > li', { hasText: 'MK-1310' })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Visa alla maskiner' }).click()
+  // Tapping a customer shows what they own and their jobs.
+  await customerRow('Ekholms').getByRole('link').click()
+  await expect(page).toHaveURL(/\/kunder\/.+/)
+  await expect(page.getByRole('heading', { name: /Ekholms Åkeri AB/ })).toBeVisible()
+  const owned = page.locator('.customer-machines > li')
+  await expect(owned.filter({ hasText: 'MK-0877' })).toBeVisible()
+  await expect(owned.filter({ hasText: 'MK-1042' })).toBeVisible()
+  await expect(owned.filter({ hasText: 'MK-1310' })).toHaveCount(0)
+  await expect(page.locator('.job-list > li', { hasText: '1005' })).toBeVisible()
+  await page.getByRole('link', { name: 'Alla kunder' }).click()
+  await expect(page).toHaveURL('/kunder')
+
+  // All machine cards on their own page.
+  await page.getByRole('link', { name: 'Maskiner', exact: true }).click()
   await expect(page).toHaveURL('/maskiner')
   await page.getByLabel('Sök maskin').fill('6155')
   await expect(page.locator('.registry > li')).toHaveCount(1)

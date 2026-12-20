@@ -70,7 +70,9 @@ function OfficePage({ apiRequest, currentUser, view }: Props) {
   const { jobs, machines, customers, parts, technicians, locations, loading, error: loadError, reload } = useOfficeData();
   const error = loadError !== null ? workshopErrorMessage(loadError, LOAD_ERROR) : "";
   const navigate = useNavigate();
-  const selected = useParams().jobId ?? null;
+  const params = useParams();
+  const selected = params.jobId ?? null;
+  const customerId = params.customerId ?? null;
   // The machine picked from a machine card's "Arbetsorder" button.
   const newJobMachine = useSearchParams()[0].get("maskin") ?? "";
   const notice = (useLocation().state as OfficeLocationState)?.notice ?? "";
@@ -240,9 +242,13 @@ function OfficePage({ apiRequest, currentUser, view }: Props) {
         <CustomersPanel
           apiRequest={apiRequest}
           canEdit={managesRegistry}
+          canPlan={plansJobs}
           customers={customers}
           machines={machines}
+          jobs={jobs}
+          customerId={customerId}
           onChanged={reload}
+          onNewJob={(machineId) => navigate(`${PATHS.newWorkOrder}?maskin=${encodeURIComponent(machineId)}`)}
         />
       )}
     </div>
