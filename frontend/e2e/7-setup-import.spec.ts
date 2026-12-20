@@ -73,3 +73,25 @@ test('kontoret läser in maskiner och ny ägare skapas', async ({ browser }) => 
   await expect(page.getByRole('link', { name: 'E2E Grävtjänst AB' })).toBeVisible()
   await context.close()
 })
+
+test('en Pyramid-export av kunder känns igen utan att något väljs', async ({ browser }) => {
+  const { context, page } = await signIn(browser, 'kontor@demo.se', { viewport: { width: 1280, height: 900 } })
+  await page.goto('/lagg-upp?lista=customers')
+  // A report title above the columns, Pyramid's own titles and a column
+  // without a useful title that holds e-mail addresses.
+  await page.getByLabel('Välj fil').setInputFiles({
+    name: 'kunder.csv',
+    mimeType: 'text/csv',
+    buffer: csv(
+      'Kundlista;;;;;',
+      'Kundkod;Namn;Organisationsnummer;Adress;Postadress;Fält 6',
+      'E2E-77;E2E Pyramidkund AB;556677-8899;Box 12;123 45 Ekholm;faktura@e2e-pyramid.example',
+    ),
+  })
+  await expect(page.getByText(/Filen känns igen som en export från Pyramid\. 6 kolumner är redan valda/)).toBeVisible()
+  await expect(page.getByLabel('Kundnummer')).toHaveValue('Kundkod')
+  await expect(page.getByLabel('E-post')).toHaveValue('Fält 6')
+  await expect(page.getByText('Gissad utifrån innehållet').first()).toBeVisible()
+  await expect(page.getByText('1 ny kund.')).toBeVisible()
+  await context.close()
+})

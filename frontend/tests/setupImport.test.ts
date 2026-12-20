@@ -7,8 +7,10 @@ import {
   checkStillValid,
   cleanMapping,
   exampleValue,
+  guessedFromValues,
   mappingProblems,
   problemText,
+  recognisedText,
   resultDetails,
   resultSummary,
   templateCsv,
@@ -47,6 +49,28 @@ describe("Lägg upp lagret", () => {
     } as unknown as FileDescription;
     assert.equal(exampleValue(description, "Pris"), "12,50");
     assert.equal(exampleValue(description, null), "");
+  });
+
+  it("says what it recognised and which columns it guessed from their values", () => {
+    const description = {
+      headers: ["Kundkod", "Namn", "A"], sample: [], source: "pyramid", entity: "customers",
+      suggestions: { customers: { customer_number: "Kundkod", name: "Namn", email: "A" }, parts: {}, machines: {} },
+      guessed: { customers: ["email"], parts: [], machines: [] },
+    } as unknown as FileDescription;
+    assert.equal(
+      recognisedText(description, "customers"),
+      "Filen känns igen som en export från Pyramid. 3 kolumner är redan valda, kolla dem och gå vidare.",
+    );
+    assert.equal(recognisedText(description, "parts"), "");
+    assert.equal(
+      recognisedText({ ...description, source: null }, "customers"),
+      "3 kolumner är redan valda utifrån rubrikerna och innehållet. Kolla dem och gå vidare.",
+    );
+    const mapping = { customer_number: "Kundkod", name: "Namn", email: "A" };
+    assert.ok(guessedFromValues(description, "customers", "email", mapping));
+    assert.ok(!guessedFromValues(description, "customers", "name", mapping));
+    // Once the user picks another column it is no longer the guess.
+    assert.ok(!guessedFromValues(description, "customers", "email", { ...mapping, email: "Namn" }));
   });
 
   it("sums up a check in Swedish", () => {
