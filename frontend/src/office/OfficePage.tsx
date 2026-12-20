@@ -173,7 +173,7 @@ function OfficePage({ apiRequest, currentUser, view }: Props) {
         </button>
       </div>
 
-      <nav className="segmented" aria-label="Kontoret">
+      <nav className="segmented page-tabs" aria-label="Kontoret">
         {tabs.map(([id, label]) => (
           <Link key={id} to={OFFICE_PATHS[id]} aria-current={view === id ? "page" : undefined}>
             {id === "new" && <Plus size={16} aria-hidden="true" />} {label}
