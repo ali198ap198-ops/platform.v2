@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { Archive, ArchiveRestore, Pencil, Plus } from "lucide-react";
-import { PATHS } from "../app/navigation";
+import { PATHS, customerPath } from "../app/navigation";
 import { machineFields, searchList } from "../shared/search";
 import type { ApiRequest } from "../shared/types";
 import { EMPTY_MACHINE_FORM, machineForm } from "./registryLogic";
@@ -122,7 +122,7 @@ function MachinesPanel({ apiRequest, canEdit, canPlan, customers, machines, onCh
                     </span>
                   )}
                   <span className="job-muted">
-                    Ägare: {owner?.name ?? "Okänd kund"}
+                    Ägare: {owner ? <Link to={customerPath(owner.id)}>{owner.name}</Link> : "Okänd kund"}
                     {ownerGone && " (arkiverad kund)"}
                   </span>
                   {m.notes && <span className="job-muted">{m.notes}</span>}

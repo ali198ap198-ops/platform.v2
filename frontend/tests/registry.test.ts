@@ -143,3 +143,30 @@ describe("machines", () => {
     );
   });
 });
+
+describe("customer summaries", () => {
+  it("counts active machines, open jobs and jobs to invoice per owner", async () => {
+    const { customerSummaries, customerSummaryText, townOf } = await import("../src/office/registryLogic.ts");
+    const summaries = customerSummaries(
+      [
+        { id: "m1", customer_id: "c1", archived_at: null },
+        { id: "m2", customer_id: "c1", archived_at: null },
+        { id: "m3", customer_id: "c1", archived_at: "2026-01-01" },
+        { id: "m4", customer_id: "c2", archived_at: null },
+      ],
+      [
+        { machine_id: "m1", status: "open" },
+        { machine_id: "m2", status: "in_progress" },
+        { machine_id: "m3", status: "completed" },
+        { machine_id: "m4", status: "invoiced" },
+        { machine_id: null, status: "open" },
+      ],
+    );
+    assert.deepEqual(summaries.get("c1"), { machines: 2, open: 2, toInvoice: 1 });
+    assert.equal(customerSummaryText(summaries.get("c1")), "2 maskiner · 2 öppna jobb · 1 att fakturera");
+    assert.equal(customerSummaryText(summaries.get("c2")), "1 maskin");
+    assert.equal(customerSummaryText(undefined), "Inga maskiner");
+    assert.equal(townOf("Industrivägen 4, 745 37 Enköping"), "Enköping");
+    assert.equal(townOf(null), "");
+  });
+});

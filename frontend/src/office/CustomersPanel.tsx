@@ -1,36 +1,65 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
-import { Archive, ArchiveRestore, Pencil } from "lucide-react";
-import { PATHS } from "../app/navigation";
+import { ChevronRight, Plus } from "lucide-react";
+import { PATHS, customerPath } from "../app/navigation";
 import { customerFields, searchList } from "../shared/search";
 import type { ApiRequest } from "../shared/types";
-import { EMPTY_CUSTOMER_FORM, customerForm, customerTermsText } from "./registryLogic";
+import { EMPTY_CUSTOMER_FORM, customerSummaries, customerSummaryText, townOf } from "./registryLogic";
 import { CustomerFields } from "./registryForms";
 import { useRegistrySend } from "./useRegistrySend";
-import type { Customer, Machine } from "../shared/jobTypes";
+import CustomerDetail from "./CustomerDetail";
+import type { Customer, Job, Machine } from "../shared/jobTypes";
 
 type Props = {
   apiRequest: ApiRequest;
-  // Adds, edits and archives customers.
+  // Adds, edits and archives customers and their machines.
   canEdit: boolean;
+  // Creates work orders: a machine's "Ny arbetsorder" button.
+  canPlan: boolean;
   customers: Customer[];
   machines: Machine[];
+  jobs: Job[];
+  // The customer opened from the list (/kunder/<id>).
+  customerId: string | null;
   onChanged: () => void;
+  onNewJob: (machineId: string) => void;
 };
 
-// The customers on their own page: contact details, prices and terms. The
-// machine cards are on "Maskiner"; each customer links to theirs.
-function CustomersPanel({ apiRequest, canEdit, customers, machines, onChanged }: Props) {
+// The customer list: one row per customer, tap it to see what they own,
+// their jobs and their details.
+function CustomersPanel({ apiRequest, canEdit, canPlan, customers, machines, jobs, customerId, onChanged, onNewJob }: Props) {
   const { error, notice, busy, send } = useRegistrySend(apiRequest, onChanged);
-  const [editing, setEditing] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [search, setSearch] = useState("");
 
-  const machineCount = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const m of machines) if (!m.archived_at) counts.set(m.customer_id, (counts.get(m.customer_id) ?? 0) + 1);
-    return counts;
-  }, [machines]);
+  const summaries = useMemo(() => customerSummaries(machines, jobs), [machines, jobs]);
+
+  if (customerId) {
+    const customer = customers.find((c) => c.id === customerId);
+    if (!customer) {
+      return (
+        <p className="job-note">
+          Kunden finns inte. <Link to={PATHS.registry}>Alla kunder</Link>
+        </p>
+      );
+    }
+    return (
+      <CustomerDetail
+        key={customer.id}
+        apiRequest={apiRequest}
+        canEdit={canEdit}
+        canPlan={canPlan}
+        customer={customer}
+        customers={customers}
+        machines={machines.filter((m) => m.customer_id === customer.id)}
+        jobs={jobs}
+        onChanged={onChanged}
+        onNewJob={onNewJob}
+      />
+    );
+  }
+
   const archivedCount = customers.filter((c) => c.archived_at).length;
   const sorted = customers
     .filter((c) => showArchived || !c.archived_at)
@@ -45,95 +74,64 @@ function CustomersPanel({ apiRequest, canEdit, customers, machines, onChanged }:
           {notice}
         </p>
       )}
-      <input
-        className="job-search"
-        type="search"
-        value={search}
-        onChange={(event) => setSearch(event.target.value)}
-        placeholder="Sök namn, kundnummer, telefon, adress eller org.nr"
-        aria-label="Sök kund"
-      />
+      <div className="job-row registry-toolbar">
+        <input
+          className="job-search grow"
+          type="search"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder="Sök namn, kundnummer, telefon, adress eller org.nr"
+          aria-label="Sök kund"
+        />
+        {canEdit && !adding && (
+          <button type="button" className="button primary" onClick={() => setAdding(true)}>
+            <Plus size={16} aria-hidden="true" /> Ny kund
+          </button>
+        )}
+      </div>
+
+      {canEdit && adding && (
+        <div className="job-card">
+          <CustomerFields
+            title="Ny kund"
+            initial={EMPTY_CUSTOMER_FORM}
+            busy={busy}
+            submitLabel="Spara kund"
+            onSubmit={(body) =>
+              send("/workshop/customers", "POST", body, `${String(body.name)} är tillagd.`).then((ok) => {
+                if (ok) setAdding(false);
+                return ok;
+              })
+            }
+            onCancel={() => setAdding(false)}
+          />
+        </div>
+      )}
+
       {archivedCount > 0 && (
         <label className="job-check">
           <input type="checkbox" checked={showArchived} onChange={(event) => setShowArchived(event.target.checked)} />
           Visa arkiverade ({archivedCount})
         </label>
       )}
-      <ul className="registry">
+      <ul className="job-list customer-list">
         {visible.map((c) => {
           const archived = Boolean(c.archived_at);
-          const terms = customerTermsText(c);
-          const count = machineCount.get(c.id) ?? 0;
+          const town = townOf(c.address);
           return (
-            <li key={c.id} className={`job-card${archived ? " archived" : ""}`}>
-              {editing === c.id ? (
-                <CustomerFields
-                  title={`Ändra ${c.name}`}
-                  initial={customerForm(c)}
-                  busy={busy}
-                  submitLabel="Spara ändringar"
-                  onSubmit={(body) =>
-                    send(`/workshop/customers/${c.id}`, "PATCH", body, `${String(body.name)} är sparad.`).then((ok) => {
-                      if (ok) setEditing(null);
-                      return ok;
-                    })
-                  }
-                  onCancel={() => setEditing(null)}
-                />
-              ) : (
-                <div className="job-row spread top">
-                  <div className="registry-main">
-                    <strong>
-                      {c.name}
-                      {c.customer_number && <span className="job-muted"> · Kundnr {c.customer_number}</span>}
-                      {archived && <span className="archived-tag">Arkiverad</span>}
-                    </strong>
-                    <span className="job-muted">
-                      {[c.phone, c.address, c.email, c.org_number && `Org.nr ${c.org_number}`].filter(Boolean).join(" · ") ||
-                        "Inga kontaktuppgifter"}
-                    </span>
-                    {terms && <span className="job-muted">{terms}</span>}
-                    {c.terms && <span className="job-muted">Villkor: {c.terms}</span>}
-                    <Link className="registry-link" to={`${PATHS.machines}?kund=${encodeURIComponent(c.id)}`}>
-                      {count === 0 ? "Inga maskiner" : count === 1 ? "1 maskin" : `${count} maskiner`} →
-                    </Link>
-                  </div>
-                  {canEdit && (
-                    <span className="job-row">
-                      {!archived && (
-                        <button
-                          type="button"
-                          className="icon-button"
-                          aria-label={`Ändra ${c.name}`}
-                          disabled={busy}
-                          onClick={() => setEditing(c.id)}
-                        >
-                          <Pencil size={16} />
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="icon-button"
-                        aria-label={archived ? `Återställ ${c.name}` : `Arkivera ${c.name}`}
-                        title={archived ? "Återställ" : "Arkivera"}
-                        disabled={busy}
-                        onClick={() =>
-                          void send(
-                            `/workshop/customers/${c.id}/${archived ? "restore" : "archive"}`,
-                            "POST",
-                            undefined,
-                            archived
-                              ? `${c.name} är återställd.`
-                              : `${c.name} är arkiverad. Kunden får inga nya maskiner eller order; historiken finns kvar.`,
-                          )
-                        }
-                      >
-                        {archived ? <ArchiveRestore size={16} /> : <Archive size={16} />}
-                      </button>
-                    </span>
-                  )}
-                </div>
-              )}
+            <li key={c.id} className={archived ? "archived" : undefined}>
+              <Link className="job-list-item" to={customerPath(c.id)}>
+                <span className="job-list-main">
+                  <strong>
+                    {c.name}
+                    {c.customer_number && <span className="job-muted"> · Kundnr {c.customer_number}</span>}
+                    {archived && <span className="archived-tag">Arkiverad</span>}
+                  </strong>
+                  <span className="job-muted">{[town, c.phone].filter(Boolean).join(" · ") || "Inga kontaktuppgifter"}</span>
+                  <span className="customer-summary">{customerSummaryText(summaries.get(c.id))}</span>
+                </span>
+                <ChevronRight size={20} aria-hidden="true" />
+              </Link>
             </li>
           );
         })}
@@ -141,19 +139,6 @@ function CustomersPanel({ apiRequest, canEdit, customers, machines, onChanged }:
           <li className="job-empty">{search.trim() ? `Ingen kund matchar "${search.trim()}".` : "Inga kunder ännu."}</li>
         )}
       </ul>
-
-      {canEdit && (
-        <div className="job-card">
-          <CustomerFields
-            title="Ny kund"
-            initial={EMPTY_CUSTOMER_FORM}
-            busy={busy}
-            submitLabel="Spara kund"
-            resetAfterSave
-            onSubmit={(body) => send("/workshop/customers", "POST", body, `${String(body.name)} är tillagd.`)}
-          />
-        </div>
-      )}
     </>
   );
 }

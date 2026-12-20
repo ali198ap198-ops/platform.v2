@@ -34,6 +34,11 @@ export function jobPath(role: UserRole, jobId: string): string {
   return `${worksInTheField(role) ? PATHS.myJobs : PATHS.workOrders}/${encodeURIComponent(jobId)}`;
 }
 
+/** The address of one customer's page: their machines and jobs. */
+export function customerPath(customerId: string): string {
+  return `${PATHS.registry}/${encodeURIComponent(customerId)}`;
+}
+
 /** The address of one job on "Mina jobb", for every role that has the page. */
 export function myJobPath(jobId: string): string {
   return `${PATHS.myJobs}/${encodeURIComponent(jobId)}`;

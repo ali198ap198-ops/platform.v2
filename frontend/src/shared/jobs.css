@@ -875,3 +875,89 @@
   align-self: flex-start;
   font-weight: 600;
 }
+
+/* The customer list and one customer's page (office/CustomersPanel.tsx,
+   office/CustomerDetail.tsx). */
+.registry-toolbar {
+  align-items: stretch;
+  margin-bottom: var(--space-3);
+}
+
+.registry-toolbar .job-search {
+  margin: 0;
+}
+
+a.job-list-item {
+  text-decoration: none;
+}
+
+.customer-list li.archived {
+  opacity: 0.7;
+}
+
+.customer-summary {
+  color: var(--color-accent-text);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.customer-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.customer-name {
+  margin: 0;
+  font-size: var(--text-xl);
+}
+
+.customer-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--space-3) var(--space-5);
+  margin: var(--space-4) 0 0;
+}
+
+.customer-facts dt {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.customer-facts dd {
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.customer-facts a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.customer-page .job-subhead {
+  margin: var(--space-3) 0 0;
+}
+
+@media (max-width: 700px) {
+  .registry-toolbar {
+    flex-wrap: wrap;
+  }
+
+  .registry-toolbar .button {
+    width: 100%;
+    justify-content: center;
+  }
+}
