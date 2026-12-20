@@ -238,6 +238,10 @@ Som `admin@demo.se`:
 - **Arbetsordrar › Företaget:** loggan, företagsuppgifterna och priserna,
   sparade med en knapp. Ett pris på ordern går före kundens, och kundens
   före företagets.
+- **Arbetsordrar › Schema** (`kontor@demo.se`): veckan med en rad per
+  tekniker. Dra 1004 från "Att planera" till Sara en dag, eller tryck på
+  jobbet och välj tekniker och dag. Kuvertet vid dagen skickar dagens
+  arbetsordrar som PDF till teknikerna (i demon bara till loggen).
 - **Lägg upp lagret** (även för `lager@demo.se` och `kontor@demo.se`): välj
   en Excel- eller CSV-fil med artiklar, kunder eller maskiner, till exempel
   en export från Winbas eller Pyramid. Appen gissar vad filen är och vilken

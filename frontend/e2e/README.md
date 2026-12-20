@@ -13,6 +13,7 @@ database. They run in CI (`.github/workflows/ci.yml`, job "End-to-end").
 | `5-search-and-registry.spec.ts` | The technician finds a job on "Mina jobb" by the model, part of the MK number or both ("r450", "0877", "scania 0877"). The office has customers (/kunder) and machine cards (/maskiner) on separate pages, searches both, goes from a customer to their machines, and picks a machine for a new order by typing the model. |
 | `6-email.spec.ts` | The office opens an order, "Skicka med e-post" suggests the technician or the customer depending on the document, a wrong address is caught, and the job sheet is sent (logged only: no mail server in the test) and in the audit log. |
 | `7-setup-import.spec.ts` | Lägg upp lagret: the warehouse reads in a CSV stock list (columns suggested from the headers, one bad price stops the whole file, then two new articles with opening balances), and the office reads in a machine list whose owner is created as a new customer. |
+| `8-schedule.spec.ts` | Schema: the office opens the week, taps an unplanned job, gives it to Sara on a day of the week shown, sees it in her cell, and mails the day's job sheets to the technicians (logged only) and in the audit log. |
 
 Each test checks the result through the API as well as on screen.
 

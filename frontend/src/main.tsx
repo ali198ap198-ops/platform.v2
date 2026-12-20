@@ -7,6 +7,7 @@ import "./app/app.css";
 import "./shared/jobs.css";
 import "./warehouse/warehouse.css";
 import "./setup/setup.css";
+import "./office/schedule.css";
 import "./ai/ai.css";
 import App from "./app/App.tsx";
 import { applyTheme, readTheme } from "./design/theme.ts";

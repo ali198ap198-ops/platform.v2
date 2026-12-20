@@ -13,6 +13,7 @@ import ErpPanel from "./ErpPanel";
 import CompanyPage from "./CompanyPage";
 import CustomersPanel from "./CustomersPanel";
 import MachinesPanel from "./MachinesPanel";
+import SchedulePanel from "./SchedulePanel";
 import { activeMachines } from "./registryLogic";
 import { PRIORITIES, PRIORITY_LABELS, flagsPriority, formatHours, officeGroups, plannedText } from "../shared/jobLogic";
 import { todayIso } from "../shared/lots";
@@ -164,6 +165,7 @@ function OfficePage({ apiRequest, currentUser, view }: Props) {
 
   const tabs: [OfficeView, string][] = [
     ["orders", "Översikt"],
+    ["schedule", "Schema"],
     ...(plansJobs ? ([["new", "Ny arbetsorder"]] as [OfficeView, string][]) : []),
     ["registry", "Kunder"],
     ["machines", "Maskiner"],
@@ -172,7 +174,7 @@ function OfficePage({ apiRequest, currentUser, view }: Props) {
   ];
 
   return (
-    <div className="job-page wide">
+    <div className={`job-page wide${view === "schedule" ? " full" : ""}`}>
       <div className="job-row spread">
         <h1>{view === "orders" || view === "new" ? "Arbetsordrar" : tabs.find(([id]) => id === view)?.[1]}</h1>
         <button type="button" className="button ghost" onClick={reload} aria-label="Uppdatera">
@@ -231,6 +233,16 @@ function OfficePage({ apiRequest, currentUser, view }: Props) {
         />
       ) : view === "pyramid" && integrates ? (
         <ErpPanel apiRequest={apiRequest} currentUser={currentUser} />
+      ) : view === "schedule" ? (
+        <SchedulePanel
+          apiRequest={apiRequest}
+          role={currentUser.role}
+          canPlan={plansJobs}
+          jobs={jobs}
+          machines={machines}
+          customers={customers}
+          technicians={technicians}
+        />
       ) : view === "company" ? (
         <CompanyPage apiRequest={apiRequest} currentUser={currentUser} canEdit={setsPrices} />
       ) : view === "machines" ? (
