@@ -1,0 +1,192 @@
+/* Lägg upp lagret (SetupImportPage). */
+
+.setup-page {
+  max-width: 920px;
+}
+
+.setup-intro {
+  max-width: 68ch;
+}
+
+.setup-done {
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+  border-color: var(--color-success-border);
+  background: var(--color-success-soft);
+}
+
+.setup-done > svg {
+  flex: none;
+  color: var(--color-success);
+}
+
+.setup-done h2 {
+  margin: 0 0 var(--space-2);
+}
+
+.setup-done p {
+  margin: 0 0 var(--space-1);
+}
+
+.setup-drop {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 2px dashed var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  cursor: pointer;
+}
+
+.setup-drop:hover,
+.setup-drop:focus-within,
+.setup-drop.dragging {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+.setup-drop > svg {
+  flex: none;
+  color: var(--color-accent);
+}
+
+.setup-drop > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.setup-drop input[type="file"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.setup-drop-action {
+  color: var(--color-accent);
+  font-weight: 600;
+}
+
+.setup-templates a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: var(--space-3);
+  white-space: nowrap;
+}
+
+.setup-mapping {
+  display: grid;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.setup-mapping-head,
+.setup-mapping-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 1.1fr) minmax(160px, 1fr) minmax(100px, 1fr);
+  gap: var(--space-3);
+  align-items: center;
+  padding: var(--space-2) var(--space-3);
+}
+
+.setup-mapping-head {
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+  font-size: 0.85em;
+}
+
+.setup-mapping-row + .setup-mapping-row {
+  border-top: 1px solid var(--color-border);
+}
+
+.setup-mapping-row:not(.chosen) .setup-field strong {
+  font-weight: 500;
+  color: var(--color-text-muted);
+}
+
+.setup-field {
+  display: flex;
+  flex-direction: column;
+}
+
+.setup-mapping select {
+  width: 100%;
+}
+
+.setup-example {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.required-mark {
+  color: var(--color-danger-text);
+}
+
+.setup-problems,
+.setup-errors {
+  color: var(--color-danger-text);
+}
+
+.setup-errors {
+  margin-top: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--color-danger-soft);
+}
+
+.setup-errors p,
+.setup-errors ul {
+  margin: 0 0 var(--space-2);
+}
+
+.setup-summary {
+  margin: 0 0 var(--space-1);
+  font-size: 1.05em;
+}
+
+.setup-examples ul {
+  list-style: none;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+}
+
+.setup-examples li {
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.setup-change {
+  display: block;
+  margin-top: 2px;
+}
+
+@media (max-width: 700px) {
+  .setup-mapping-head {
+    display: none;
+  }
+
+  .setup-mapping-row {
+    grid-template-columns: 1fr 1fr;
+    gap: var(--space-1) var(--space-2);
+  }
+
+  .setup-field {
+    grid-column: 1 / -1;
+  }
+
+  .setup-example {
+    font-size: 0.85em;
+    color: var(--color-text-muted);
+  }
+
+  .setup-drop {
+    padding: var(--space-3);
+  }
+}

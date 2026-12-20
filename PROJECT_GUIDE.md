@@ -99,6 +99,9 @@ frontend/
   src/office/            the office's pages (work orders, customers, prices,
                          Pyramid)
   src/warehouse/         the stock pages ("Lager")
+  src/setup/             "Lägg upp lagret": the company's own lists (articles
+                         with balances, customers, machines) read in from
+                         Excel or CSV (backend app/workshop/setup_import.py)
   src/admin/             users and the audit log
   src/ai/                AI assistant and documents, a module of its own
   src/offline/           the phone's storage (IndexedDB), the queue of

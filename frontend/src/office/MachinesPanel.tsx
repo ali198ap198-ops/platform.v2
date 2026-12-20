@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { Archive, ArchiveRestore, Pencil, Plus } from "lucide-react";
+import { Archive, ArchiveRestore, FileUp, Pencil, Plus } from "lucide-react";
 import { PATHS, customerPath } from "../app/navigation";
 import { machineFields, searchList } from "../shared/search";
 import type { ApiRequest } from "../shared/types";
@@ -67,14 +67,21 @@ function MachinesPanel({ apiRequest, canEdit, canPlan, customers, machines, onCh
           </button>
         </p>
       )}
-      <input
-        className="job-search"
-        type="search"
-        value={search}
-        onChange={(event) => setSearch(event.target.value)}
-        placeholder="Sök MK-nr, modell, reg.nr, årsmodell eller kund"
-        aria-label="Sök maskin"
-      />
+      <div className="job-row registry-toolbar">
+        <input
+          className="job-search grow"
+          type="search"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder="Sök MK-nr, modell, reg.nr, årsmodell eller kund"
+          aria-label="Sök maskin"
+        />
+        {canEdit && (
+          <Link className="button" to={`${PATHS.setup}?lista=machines`}>
+            <FileUp size={16} aria-hidden="true" /> Läs in från fil
+          </Link>
+        )}
+      </div>
       {archivedCount > 0 && (
         <label className="job-check">
           <input type="checkbox" checked={showArchived} onChange={(event) => setShowArchived(event.target.checked)} />
@@ -178,7 +185,8 @@ function MachinesPanel({ apiRequest, canEdit, canPlan, customers, machines, onCh
       </ul>
       {canEdit && activeCustomers.length === 0 && (
         <p className="job-note">
-          Lägg först till en kund under <Link to={PATHS.registry}>Kunder</Link>, sedan maskinen.
+          Lägg först till en kund under <Link to={PATHS.registry}>Kunder</Link>, sedan maskinen. Har ni en lista med
+          maskiner och ägare? <Link to={`${PATHS.setup}?lista=machines`}>Läs in den</Link> så läggs kunderna till samtidigt.
         </p>
       )}
 
