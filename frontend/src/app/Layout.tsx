@@ -9,7 +9,8 @@ import HelpPanel from "./HelpPanel";
 import FeedbackDialog from "../feedback/FeedbackDialog";
 import { useApiQuery } from "../api/query";
 import { helpSeen, markHelpSeen } from "./help";
-import { canManageUsers, roleLabel, type UserRole } from "../shared/roles";
+import { useCompanyLogo } from "./useCompanyLogo";
+import { WORKSHOP_ROLES, canManageUsers, roleLabel, type UserRole } from "../shared/roles";
 import { PATHS, activeItem, bottomNavigation, navigationFor, type NavItem, type NavKey } from "./navigation";
 import { personName } from "../shared/utils";
 import { hasAssistant, opensAsPanel, urgentCount, type Briefing } from "../ai/assistant";
@@ -75,6 +76,8 @@ function Layout({ user, onLogout }: Props) {
   // Signing out with changes that wait asks first.
   const [confirmLogout, setConfirmLogout] = useState(false);
   const waiting = useOffline().entries.length;
+  // The company's own logo under the app's name, once it has one.
+  const company = useCompanyLogo(WORKSHOP_ROLES.includes(user.role));
   const ThemeIcon = THEME_ICONS[theme];
   const { pathname } = useLocation();
   const navigate = useNavigate();
@@ -112,6 +115,11 @@ function Layout({ user, onLogout }: Props) {
           <Wrench size={28} aria-hidden="true" />
           <span>Fältkoll</span>
         </div>
+        {company.url && (
+          <div className="company-mark">
+            <img src={company.url} alt={company.name ?? "Företagets logga"} />
+          </div>
+        )}
         <nav aria-label="Meny">
           {navigation.map((item) =>
             link(item, "nav-item", 20, () => {
