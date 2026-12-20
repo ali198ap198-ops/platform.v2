@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFil
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.workshop import billing, company_logo, part_images, schemas
+from app.workshop import billing, company_logo, emailing, part_images, schemas
 from app.workshop.dependencies import WorkshopActor, invoicer, registry_manager, viewer
 from app.workshop.field_service import field_service
 from app.workshop.registry_service import registry_service
@@ -200,6 +200,12 @@ def get_company_logo(
         media_type=company_logo.CONTENT_TYPE,
         headers={"Cache-Control": "private, max-age=86400", "Content-Disposition": "inline"},
     )
+
+
+@router.get("/email-status", response_model=schemas.EmailStatus)
+def get_email_status(actor: WorkshopActor = Depends(viewer)):
+    """Whether the app can send e-mail, so it can say so before anyone tries."""
+    return emailing.email_status()
 
 
 @router.get("/machines/{machine_id}/history", response_model=list[schemas.MachineHistoryEntry])
