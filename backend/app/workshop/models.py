@@ -646,6 +646,10 @@ class WorkshopSettingsDB(Base):
     # (billing.COMPANY_FIELDS). NULL: not given; the PDFs then show
     # "[FYLL I: ...]" placeholders.
     company_details: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    # The company's logo on its documents: a PNG of at most 600 x 600
+    # pixels written by the server (company_logo.py). NULL: no logo.
+    logo_png: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True, deferred=True)
+    logo_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False,
     )

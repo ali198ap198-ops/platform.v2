@@ -60,6 +60,9 @@ varje pull request och i [`PROJECT_GUIDE.md`](../PROJECT_GUIDE.md).
 | [#37](https://github.com/ali198ap198-ops/platform.v2/pull/37) | "Skicka feedback" heter nu "Rapportera ett problem", och administratörens sida "Rapporterade problem". |
 | [#40](https://github.com/ali198ap198-ops/platform.v2/pull/40) | Fakturaunderlaget delas in i kategorier: Arbete, Resor och Material, med delsumma för Resor och Material. Samma indelning i PDF:en och i "Kopiera underlag". |
 | Denna | Fakturaunderlagen säger vem, när och vad: kundnummer, beställning, arbetsdatum och tekniker i PDF:en, i "Kopiera underlag" och hos kontoret; Pyramid-filen får också adress, villkor, momssats, registreringsnummer och radtyp (Arbete, Resor, Material) som standard, och text på flera rader blir en rad i CSV. Nya fält går att välja i Pyramid-inställningarna. |
+| [#53](https://github.com/ali198ap198-ops/platform.v2/pull/53) | Design: exempeltext i tomma fält ser inte längre ifylld ut; kontorets och lagrets flikar ligger på en rad i mobilen. |
+| [#54](https://github.com/ali198ap198-ops/platform.v2/pull/54) | Kundlista: tryck på en kund och se kontaktuppgifter, maskinerna den äger och alla dess arbetsordrar (`/kunder/<id>`). |
+| Denna | Företaget (`/foretaget`, ersätter Priser): logga, företagsuppgifter och priser på en sida med en Spara-knapp. Loggan står överst på servicerapporter och fakturaunderlag. |
 
 ## Databasen
 
@@ -86,6 +89,7 @@ downgrade som är provad i CI; vad en downgrade raderar står i
 | `dda550f4fb15` | Inköp: leverantörer, inköpsorder, maxnivå och leverantör per artikel |
 | `a43507b2f531` | Nivåer per servicebil och planerat material på jobb |
 | `558f30400d5f` | Förfrågningar från webbplatsen |
+| `a8f2c6e1d9b4` | Företagets logga (downgrade raderar loggan) |
 
 ## Beslut som Ali har tagit
 

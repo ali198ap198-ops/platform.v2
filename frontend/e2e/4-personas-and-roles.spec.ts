@@ -3,7 +3,7 @@
 // documents a customer gets. Nothing may end in an English or raw error,
 // and no page may log an error in the console.
 import { expect, request as apiRequest, test, type Page } from '@playwright/test'
-import { DEMO_PASSWORD, PHONE, orderByNumber, signIn } from './helpers.ts'
+import { DEMO_PASSWORD, PHONE, apiGet, orderByNumber, signIn } from './helpers.ts'
 
 test.describe.configure({ mode: 'serial' })
 
@@ -127,12 +127,27 @@ test('kontoret ser fakturakontrollen och företagsuppgifterna innan kunden får 
   const errors = watchErrors(page)
 
   // Seller details: empty fields are flagged, never made up.
+  // The old address of the prices leads to Företaget.
   await page.goto('/priser')
-  const details = page.locator('form', { has: page.getByRole('heading', { name: 'Företagsuppgifter på underlag' }) })
-  await expect(details.getByText(/uppgifter saknas och visas som \[FYLL I/)).toBeVisible()
-  await details.getByLabel('Bolagsnamn').fill('Demoverkstad i Exempelby AB')
-  await details.getByRole('button', { name: /Spara/ }).click()
-  await expect(details.getByText(/^Sparat\./)).toBeVisible()
+  await expect(page).toHaveURL('/foretaget')
+  await expect(page.getByText(/9 uppgifter saknas på kundens PDF/)).toBeVisible()
+  await page.getByLabel('Bolagsnamn').fill('Demoverkstad i Exempelby AB')
+  await page.getByLabel('Timpris (kr/h)').fill('925')
+  await page.getByLabel('Välj logga').setInputFiles({
+    name: 'logga.png',
+    mimeType: 'image/png',
+    // A 1 x 1 PNG.
+    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'),
+  })
+  await expect(page.getByRole('img', { name: 'Företagets logga' })).toBeVisible()
+  // One Spara saves the logo, the details and the price.
+  await page.getByRole('button', { name: 'Spara', exact: true }).click()
+  await expect(page.getByText(/^Sparat\./)).toBeVisible()
+  await expect(page.getByText(/8 uppgifter saknas/)).toBeVisible()
+  const company = await apiGet<{ legal_name: string; logo_version: string | null }>('kontor@demo.se', '/workshop/company-details')
+  expect(company.legal_name).toBe('Demoverkstad i Exempelby AB')
+  expect(company.logo_version).not.toBeNull()
+  expect((await apiGet<{ hourly_rate: string }>('kontor@demo.se', '/workshop/prices')).hourly_rate).toBe('925.00')
 
   // The order waiting in the billing queue opens with its basis.
   const { id } = (await orderByNumber('1006')).work_order

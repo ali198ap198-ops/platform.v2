@@ -440,6 +440,24 @@ class PricesResponse(PricesUpdate):
     updated_by: uuid.UUID | None
 
 
+class CompanyDetailsResponse(CompanyDetails):
+    # When the logo was last replaced; None: no logo. The app adds it to
+    # GET /workshop/company-logo as ?v=, so a new logo is fetched at once.
+    logo_version: str | None = None
+
+
+class CompanyUpdate(BaseModel):
+    """Everything on the Företaget page, saved at once."""
+
+    details: CompanyDetails
+    prices: PricesUpdate
+
+
+class CompanyResponse(BaseModel):
+    details: CompanyDetailsResponse
+    prices: PricesResponse
+
+
 class WorkOrderLine(BaseModel):
     """Net quantity of one part on a work order, priced for the invoice."""
 

@@ -41,6 +41,7 @@ class AuditAction(str, Enum):
     WORK_ORDER_TEXT_ADJUSTED = "work_order.text_adjusted"
     PRICES_CHANGED = "prices.changed"
     COMPANY_DETAILS_CHANGED = "company_details.changed"
+    COMPANY_LOGO_CHANGED = "company_logo.changed"
     CUSTOMER_UPDATED = "customer.updated"
     CUSTOMER_ARCHIVED = "customer.archived"
     CUSTOMER_RESTORED = "customer.restored"
