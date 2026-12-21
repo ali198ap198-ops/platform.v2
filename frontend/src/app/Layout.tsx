@@ -10,7 +10,7 @@ import FeedbackDialog from "../feedback/FeedbackDialog";
 import { useApiQuery } from "../api/query";
 import { helpSeen, markHelpSeen } from "./help";
 import { useCompanyLogo } from "./useCompanyLogo";
-import { WORKSHOP_ROLES, canManageUsers, roleLabel, type UserRole } from "../shared/roles";
+import { WORKSHOP_ROLES, canManageFeedback, roleLabel, type UserRole } from "../shared/roles";
 import { PATHS, activeItem, bottomNavigation, navigationFor, type NavItem, type NavKey } from "./navigation";
 import { personName } from "../shared/utils";
 import { hasAssistant, opensAsPanel, urgentCount, type Briefing } from "../ai/assistant";
@@ -60,7 +60,7 @@ function Layout({ user, onLogout }: Props) {
   const [helpOpen, setHelpOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   // Administrators see in the menu how much feedback waits.
-  const waitingFeedback = useApiQuery<{ new: number }>(canManageUsers(user.role) ? "/feedback/count" : null).data?.new ?? 0;
+  const waitingFeedback = useApiQuery<{ new: number }>(canManageFeedback(user.role) ? "/feedback/count" : null).data?.new ?? 0;
   // A welcome card until the user has opened the help or put the card away.
   const [welcome, setWelcome] = useState(() => !helpSeen(browserStorage(), user.email));
   const putAwayWelcome = () => {

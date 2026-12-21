@@ -65,6 +65,7 @@ export function helpFor(role: UserRole): HelpGuide {
     case "warehouse":
       return WAREHOUSE;
     case "customer_admin":
+    case "workshop_manager":
       return ADMIN;
     default:
       return VIEWER;
