@@ -6,7 +6,8 @@ import { Fail, TENANT_NAME, type State, localDate, nowIso, qty, money } from "./
 import { COUNT_TEXT, countDetail } from "./counts.ts";
 import { type Column, type FileAnswer, type Kind, type PdfBlock, type Table, localTime, pdf, tableCsv, tablesXlsx } from "./files.ts";
 import { orderDetail } from "./orders.ts";
-import { paymentTerms, sellerLines, sellerName } from "./company.ts";
+import { paymentTerms, pdfLogo, sellerLines, sellerName } from "./company.ts";
+import { plannedParts } from "./refill.ts";
 import { pathNames } from "./stock.ts";
 
 const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -222,9 +223,64 @@ export function serviceReport(state: State, orderId: string): FileAnswer {
   }
   blocks.push({ kind: "signature" });
   return {
-    bytes: pdf([...blocks, ...sellerFooter(state)], { company: sellerName(state, TENANT_NAME), title: "Servicerapport", reference: `Arbetsorder ${order.order_number}` }),
+    bytes: pdf([...blocks, ...sellerFooter(state)], { company: sellerName(state, TENANT_NAME), title: "Servicerapport", reference: `Arbetsorder ${order.order_number}`, logo: pdfLogo(state) }),
     mediaType: "application/pdf",
     name: `servicerapport-${order.order_number}.pdf`,
+  };
+}
+
+const PRIORITY_TEXT: Record<string, string> = { low: "Låg", normal: "Normal", high: "Hög", urgent: "Akut" };
+
+/** The job sheet for the technician (documents.job_sheet): where, who to
+ * call, the machine, the task, the material planned and the machine's
+ * last jobs. No prices. */
+export function jobSheet(state: State, orderId: string): FileAnswer {
+  const detail = orderDetail(state, orderId);
+  const order = detail.work_order;
+  const technician = order.assigned_to ? state.users.find((user) => user.id === order.assigned_to)?.email ?? "Ej tilldelad" : "Ej tilldelad";
+  const customer = detail.customer;
+  const machine = detail.machine;
+  const blocks: PdfBlock[] = [
+    { kind: "title", text: "Arbetsorder" },
+    {
+      kind: "table",
+      columns: [{ title: "ORDER", width: 1 }, { title: "PLANERAD", width: 1 }, { title: "PRIORITET", width: 1 }, { title: "TEKNIKER", width: 1.4 }],
+      rows: [[order.order_number, order.planned_date ?? "Ingen dag satt", PRIORITY_TEXT[order.priority] ?? order.priority, technician]],
+    },
+    { kind: "space", height: 6 },
+    twoColumns(
+      "KUND OCH PLATS",
+      customerLines(customer?.name ?? null, null, customer?.address ?? null, customer?.phone ?? null, customer?.email ?? null),
+      "MASKIN",
+      machineLines(machine) + (machine?.notes ? `\n${machine.notes}` : ""),
+    ),
+  ];
+  if (order.customer_reference) blocks.push({ kind: "text", text: `Er referens: ${order.customer_reference}` });
+  blocks.push({ kind: "heading", text: "Uppdrag" }, { kind: "text", text: order.description || "Ingen beskrivning." });
+  const planned = plannedParts(state, order.id);
+  blocks.push({ kind: "heading", text: "Planerat material" });
+  if (planned.length) {
+    blocks.push({
+      kind: "table",
+      columns: [{ title: "Artikelnr", width: 35 }, { title: "Benämning", width: 85 }, { title: "Antal", width: 25, right: true }],
+      rows: planned.map((line) => [line.article_number, line.name, amount(line.quantity, line.unit)]),
+    });
+  } else {
+    blocks.push({ kind: "text", text: "Inget planerat material." });
+  }
+  const history = detail.machine_history.slice(0, 3);
+  if (history.length) {
+    blocks.push({ kind: "heading", text: "Senast på maskinen" }, {
+      kind: "table",
+      columns: [{ title: "Klart", width: 25 }, { title: "Order", width: 20 }, { title: "Utfört", width: 100 }],
+      rows: history.map((entry) => [entry.completed_at ? day(entry.completed_at) : "–", entry.order_number, entry.text || "–"]),
+    });
+  }
+  blocks.push({ kind: "space", height: 10 }, { kind: "text", text: "Öppna jobbet i appen för att starta klockan, ta ut material och skriva vad som gjordes.", small: true });
+  return {
+    bytes: pdf([...blocks, ...sellerFooter(state)], { company: sellerName(state, TENANT_NAME), title: "Arbetsorder", reference: `Arbetsorder ${order.order_number}`, logo: pdfLogo(state) }),
+    mediaType: "application/pdf",
+    name: `arbetsorder-${order.order_number}.pdf`,
   };
 }
 
@@ -289,7 +345,7 @@ export function invoiceBasisPdf(state: State, orderId: string): FileAnswer {
     boldLast: true,
   });
   return {
-    bytes: pdf([...blocks, ...sellerFooter(state)], { company: sellerName(state, TENANT_NAME), title: "Fakturaunderlag", reference: `Arbetsorder ${order.order_number}` }),
+    bytes: pdf([...blocks, ...sellerFooter(state)], { company: sellerName(state, TENANT_NAME), title: "Fakturaunderlag", reference: `Arbetsorder ${order.order_number}`, logo: pdfLogo(state) }),
     mediaType: "application/pdf",
     name: `fakturaunderlag-${order.order_number}.pdf`,
   };

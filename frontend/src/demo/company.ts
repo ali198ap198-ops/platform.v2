@@ -2,8 +2,8 @@
 // for invoice leakage before invoicing (billing.py company_details /
 // seller_lines, work_order_service.billing_check).
 
-import { Fail, record, type Body, type State } from "./core.ts";
-import { orderDetail } from "./orders.ts";
+import { Fail, nowIso, record, type Body, type State } from "./core.ts";
+import { orderDetail, updatePrices } from "./orders.ts";
 
 export const COMPANY_FIELDS: Record<string, [string, number]> = {
   legal_name: ["[FYLL I: BOLAGSNAMN]", 200],
@@ -102,4 +102,48 @@ export function billingCheck(state: State, orderId: string) {
     }
   }
   return { warnings };
+}
+
+// -------------------------
+// The Företaget page (billing.update_company) and the logo
+// (billing.set_company_logo, company_logo.py)
+// -------------------------
+
+export function companyDetailsResponse(state: State): Details & { logo_version: string | null } {
+  return { ...companyDetails(state), logo_version: state.companyLogo?.updated_at ?? null };
+}
+
+/** The details and the prices saved together, as one Spara. */
+export function updateCompany(state: State, userId: string, body: Body) {
+  const details = body.details;
+  const prices = body.prices;
+  if (!details || typeof details !== "object" || Array.isArray(details)) {
+    throw new Fail(422, [{ loc: ["body", "details"], msg: "Field required", type: "missing" }]);
+  }
+  if (!prices || typeof prices !== "object" || Array.isArray(prices)) {
+    throw new Fail(422, [{ loc: ["body", "prices"], msg: "Field required", type: "missing" }]);
+  }
+  updateCompanyDetails(state, userId, details as Body);
+  const savedPrices = updatePrices(state, userId, prices as Body);
+  return { details: companyDetailsResponse(state), prices: savedPrices };
+}
+
+export function setCompanyLogo(state: State, userId: string, picture: { dataUrl: string; width: number; height: number; png?: string } | null) {
+  const had = Boolean(state.companyLogo);
+  if (!picture && !had) return companyDetailsResponse(state);
+  state.companyLogo = picture
+    ? { image: picture.png ?? picture.dataUrl, jpeg: picture.dataUrl, width: picture.width, height: picture.height, updated_at: nowIso() }
+    : null;
+  record(state, "company_logo.changed", userId, "workshop_settings", null, { logo: !picture ? "removed" : had ? "replaced" : "added" });
+  return companyDetailsResponse(state);
+}
+
+/** The logo for a PDF's header: the JPEG's bytes as hex, or null. */
+export function pdfLogo(state: State): { hex: string; width: number; height: number } | null {
+  const logo = state.companyLogo;
+  if (!logo) return null;
+  const binary = atob(logo.jpeg.split(",", 2)[1] ?? "");
+  let hex = "";
+  for (let index = 0; index < binary.length; index += 1) hex += binary.charCodeAt(index).toString(16).padStart(2, "0");
+  return { hex, width: logo.width, height: logo.height };
 }

@@ -177,4 +177,30 @@ describe("demo API", () => {
     assert.equal(office.state().workOrders.length, before + 1);
     assert.ok(office.state().audit.some((entry) => entry.action === "assistant.proposal_executed"));
   });
+  it("reads a Winbas list in with Lägg upp lagret, with opening balances", async () => {
+    const lager = await signedIn("lager@demo.se");
+    const csv = "Lagerrapport\n\nNummer;Benämning;Enhet;Lagersaldo;Pris 1;Beställningspunkt\nWB-1;Filter;st;12;450,00;4\nWB-2;Olja;l;40,5;89,00;10\n";
+    const file = { name: "winbas.csv", type: "text/csv", size: csv.length, bytes: new TextEncoder().encode(csv), picture: null };
+    const read = await lager.send({ method: "POST", url: "/workshop/setup-import/read", token: lager.token, form: { file } });
+    assert.equal(read.status, 200);
+    const description = read.json as { entity: string; source: string; suggestions: Record<string, Record<string, string | null>> };
+    assert.equal(description.entity, "parts");
+    assert.equal(description.source, "winbas");
+    assert.equal(description.suggestions.parts?.quantity, "Lagersaldo");
+    const mapping = JSON.stringify(description.suggestions.parts);
+    const saved = await lager.send({ method: "POST", url: "/workshop/setup-import/save", token: lager.token, form: { file, entity: "parts", mapping } });
+    assert.equal(saved.status, 200);
+    assert.deepEqual((saved.json as { saved: boolean; created: number; opening_balances: number }), { ...(saved.json as object), saved: true, created: 2, opening_balances: 2 });
+    const customers = await lager.send({ method: "POST", url: "/workshop/setup-import/check", token: lager.token, form: { file, entity: "customers", mapping: "{}" } });
+    assert.equal(customers.status, 403);
+  });
+
+  it("mails a document in test mode and logs it", async () => {
+    const kontor = await signedIn("kontor@demo.se");
+    const order = kontor.state().workOrders.find((item) => item.order_number === "1006");
+    const sent = await kontor.send({ method: "POST", url: `/workshop/work-orders/${order?.id}/email`, token: kontor.token, text: JSON.stringify({ document: "invoice_basis", to: ["Kund@Exempel.se"] }) });
+    assert.equal(sent.status, 200);
+    assert.deepEqual(sent.json, { sent_to: ["kund@exempel.se"], mode: "log" });
+    assert.ok(kontor.state().audit.some((entry) => entry.action === "work_order.emailed"));
+  });
 });
