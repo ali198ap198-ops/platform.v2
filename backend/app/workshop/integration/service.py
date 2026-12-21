@@ -487,8 +487,11 @@ def _plan_parts(db: Session, tenant_id: uuid.UUID, rows: list[tuple[int, dict]],
     return plan
 
 
-def _apply_parts(db: Session, tenant_id: uuid.UUID, user_id: uuid.UUID, run_id: uuid.UUID, plan: list[dict],
+def _apply_parts(db: Session, tenant_id: uuid.UUID, user_id: uuid.UUID, run_id: uuid.UUID | None, plan: list[dict],
                  config: IntegrationConfig) -> None:
+    """`run_id`: the ERP import's run; None for Lägg upp lagret
+    (setup_import.py), whose price changes say so instead."""
+    source = {"import_run_id": str(run_id)} if run_id else {"setup_import": True}
     created = []
     for change in plan:
         values, part = change["_values"], change["_part"]
@@ -511,7 +514,7 @@ def _apply_parts(db: Session, tenant_id: uuid.UUID, user_id: uuid.UUID, run_id: 
                            details={"article_number": part.article_number,
                                     "price": "sales" if name == "unit_price" else "purchase",
                                     "from": _logged(getattr(part, name)), "to": _logged(value),
-                                    "import_run_id": str(run_id)})
+                                    **source})
                 setattr(part, name, value)
     # The parts must exist before their numbers' composite foreign keys.
     db.flush()

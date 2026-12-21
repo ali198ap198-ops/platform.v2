@@ -24,7 +24,7 @@ const SYSTEM = "pyramid";
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 
 type FieldKind = "text" | "email" | "money" | "percent" | "quantity" | "date";
-type Field = { name: string; kind: FieldKind; max?: number; key?: boolean; required?: boolean };
+export type Field = { name: string; kind: FieldKind; max?: number; key?: boolean; required?: boolean };
 const f = (name: string, kind: FieldKind = "text", extra: Partial<Field> = {}): Field => ({ name, kind, ...extra });
 
 const FIELDS: Record<string, Field[]> = {
@@ -213,7 +213,7 @@ export function saveSettings(state: State, userId: string, body: Body) {
 // Values
 // -------------------------
 
-class ValueProblem extends Error {}
+export class ValueProblem extends Error {}
 
 function readDecimal(value: string, separator: string): number {
   let cleaned = value.replace(/[   ']/g, "");
@@ -229,7 +229,7 @@ function readDecimal(value: string, separator: string): number {
   return Number(cleaned);
 }
 
-function readValue(field: Field, value: string, config: Config): string | number {
+export function readValue(field: Field, value: string, config: Config): string | number {
   if (field.kind === "text" || field.kind === "email") {
     if (field.max !== undefined && value.length > field.max) throw new ValueProblem("too_long");
     if (field.kind === "email" && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value)) throw new ValueProblem("invalid_email");

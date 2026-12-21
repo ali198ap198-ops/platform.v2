@@ -1,8 +1,9 @@
 """User administration.
 
 Platform administrators manage every user. A customer administrator
-manages office, warehouse, technician and viewer users in their own
-tenant only. Deactivating a user or setting a new password signs the
+manages workshop manager, office, warehouse, technician and viewer users
+in their own tenant only; a workshop manager the same without workshop
+managers (COMPANY_USER_ADMINS). Deactivating a user or setting a new password signs the
 user out everywhere.
 """
 
@@ -15,7 +16,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.security.dependencies import CurrentUser, get_current_user
 from app.security.models import UserDB
-from app.security.permissions import TENANT_MANAGED_ROLES, UserRole
+from app.security.permissions import COMPANY_USER_ADMINS, UserRole
 from app.security.schemas import (
     PasswordResetRequest,
     password_problem,
@@ -31,7 +32,7 @@ from app.tenants.db_models import TenantDB
 
 router = APIRouter(prefix="/users", tags=["Users"])
 
-ADMIN_ROLES = {UserRole.PLATFORM_ADMIN, UserRole.CUSTOMER_ADMIN}
+ADMIN_ROLES = {UserRole.PLATFORM_ADMIN, *COMPANY_USER_ADMINS}
 
 
 def _forbidden(detail: str) -> HTTPException:
@@ -49,11 +50,17 @@ def _own_tenant(user: CurrentUser) -> UUID:
     return UUID(user.tenant_id)
 
 
+def _company_admin(user: CurrentUser) -> bool:
+    return user.role in COMPANY_USER_ADMINS
+
+
+def _managed_roles(user: CurrentUser) -> set[UserRole]:
+    return COMPANY_USER_ADMINS.get(UserRole(user.role), set())
+
+
 def _require_managed(user: CurrentUser, target: UserDB) -> None:
-    """A customer administrator only manages the tenant roles below them."""
-    if user.role == UserRole.CUSTOMER_ADMIN and target.role not in {
-        role.value for role in TENANT_MANAGED_ROLES
-    }:
+    """A company's own user administrator only manages the roles below them."""
+    if _company_admin(user) and target.role not in {role.value for role in _managed_roles(user)}:
         raise _forbidden("Du får inte ändra denna användare.")
 
 
@@ -90,7 +97,7 @@ def _target_user(db: Session, user: CurrentUser, user_id: UUID) -> UserDB:
     if target is None:
         raise HTTPException(status_code=404, detail="Användaren hittades inte.")
 
-    if user.role == UserRole.CUSTOMER_ADMIN and (
+    if _company_admin(user) and (
         user.tenant_id is None or str(target.tenant_id) != user.tenant_id
     ):
         raise _forbidden("Du saknar åtkomst till användaren.")
@@ -118,8 +125,8 @@ def create_user(
             _require_existing_tenant(db, data.tenant_id)
             tenant_id = data.tenant_id
 
-    elif user.role == UserRole.CUSTOMER_ADMIN:
-        if data.role not in TENANT_MANAGED_ROLES:
+    elif _company_admin(user):
+        if data.role not in _managed_roles(user):
             raise _forbidden("Du får inte skapa denna användarroll.")
         # Always the admin's own tenant, whatever the request says.
         tenant_id = _own_tenant(user)
@@ -150,7 +157,7 @@ def list_users(
     if user.role == UserRole.PLATFORM_ADMIN:
         return user_service.list_users(db)
 
-    if user.role == UserRole.CUSTOMER_ADMIN:
+    if _company_admin(user):
         return user_service.get_users_by_tenant(db=db, tenant_id=_own_tenant(user))
 
     raise _forbidden("Du saknar behörighet att lista användare.")
@@ -171,7 +178,7 @@ def update_user_role(
     target = _target_user(db, user, user_id)
     _require_managed(user, target)
 
-    if user.role == UserRole.CUSTOMER_ADMIN and data.role not in TENANT_MANAGED_ROLES:
+    if _company_admin(user) and data.role not in _managed_roles(user):
         raise _forbidden("Du får inte tilldela denna roll.")
 
     if user.role == UserRole.PLATFORM_ADMIN:

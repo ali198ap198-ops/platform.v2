@@ -7,7 +7,7 @@
 // password, that the account is active, the role on every request and the
 // rules for who may change which user.
 
-import type { UserRole } from "../shared/roles.ts";
+import { companyManagedRoles, type UserRole } from "../shared/roles.ts";
 import {
   Fail,
   TENANT_ID,
@@ -29,9 +29,13 @@ export const WRONG_CREDENTIALS = "Felaktig e-postadress eller lösenord.";
 export const SESSION_ENDED = "Sessionen har gått ut. Logga in igen.";
 const NO_ACCESS = "Du saknar behörighet.";
 
-const ROLES: readonly UserRole[] = ["platform_admin", "customer_admin", "office", "warehouse", "technician", "viewer"];
-// Roles a customer administrator manages (TENANT_MANAGED_ROLES).
-const TENANT_MANAGED: readonly UserRole[] = ["office", "warehouse", "technician", "viewer"];
+const ROLES: readonly UserRole[] = ["platform_admin", "customer_admin", "workshop_manager", "office", "warehouse", "technician", "viewer"];
+
+// The roles the company's own user administrator manages (COMPANY_USER_ADMINS),
+// or null for someone who is not one.
+function managed(actor: User): readonly UserRole[] | null {
+  return companyManagedRoles(actor.role);
+}
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -130,7 +134,7 @@ export function changeOwnPassword(state: State, user: User, body: Body) {
 }
 
 function requireAdmin(actor: User) {
-  if (actor.role !== "customer_admin" && actor.role !== "platform_admin") throw forbidden(NO_ACCESS);
+  if (!managed(actor) && actor.role !== "platform_admin") throw forbidden(NO_ACCESS);
 }
 
 function target(state: State, userId: string): User {
@@ -140,14 +144,15 @@ function target(state: State, userId: string): User {
 }
 
 function requireManaged(actor: User, user: User) {
-  if (actor.role === "customer_admin" && !TENANT_MANAGED.includes(user.role)) {
+  const roles = managed(actor);
+  if (roles && !roles.includes(user.role)) {
     throw forbidden("Du får inte ändra denna användare.");
   }
 }
 
 /** GET /users. */
 export function listUsers(state: State, actor: User) {
-  if (actor.role !== "customer_admin" && actor.role !== "platform_admin") {
+  if (!managed(actor) && actor.role !== "platform_admin") {
     throw forbidden("Du saknar behörighet att lista användare.");
   }
   return state.users.map(userResponse);
@@ -161,8 +166,9 @@ export function createUser(state: State, actor: User, body: Body) {
   const role = roleField(body);
   const problem = passwordProblem(password, email);
   if (problem) throw bodyIssue(null, `Value error, ${problem}`);
-  if (actor.role === "customer_admin") {
-    if (!TENANT_MANAGED.includes(role)) throw forbidden("Du får inte skapa denna användarroll.");
+  const roles = managed(actor);
+  if (roles) {
+    if (!roles.includes(role)) throw forbidden("Du får inte skapa denna användarroll.");
   } else if (actor.role === "platform_admin") {
     if (role === "platform_admin") {
       throw new Fail(400, "Plattformsadministratörer får inte tillhöra en kundmiljö.");
@@ -192,7 +198,8 @@ export function changeRole(state: State, actor: User, userId: string, body: Body
   if (actor.id === userId) throw forbidden("Du får inte ändra din egen roll.");
   const user = target(state, userId);
   requireManaged(actor, user);
-  if (actor.role === "customer_admin" && !TENANT_MANAGED.includes(role)) {
+  const roles = managed(actor);
+  if (roles && !roles.includes(role)) {
     throw forbidden("Du får inte tilldela denna roll.");
   }
   if (actor.role === "platform_admin" && role === "platform_admin") {

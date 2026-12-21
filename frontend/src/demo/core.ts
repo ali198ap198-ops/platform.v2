@@ -478,6 +478,8 @@ export type AuditEntry = {
 // fingerprint: the method, path, query and JSON body, as the backend hashes them.
 export type StoredAnswer = { fingerprint: string; status: number; body: unknown; saved_at: string };
 
+export type CompanyLogo = { image: string; jpeg: string; width: number; height: number; updated_at: string };
+
 export type State = {
   version: number;
   sequence: number;
@@ -525,6 +527,10 @@ export type State = {
   // The seller's details on customer documents (optional: older saved
   // demo data has none).
   companyDetails?: Record<string, unknown> | null;
+  // The company's logo on its documents and in the menu (optional, as
+  // companyDetails). `jpeg` is printed on the PDFs; `image` is what the app
+  // shows (a PNG keeps its transparency).
+  companyLogo?: CompanyLogo | null;
   audit: AuditEntry[];
   // Idempotency-Key -> the answer given, so a change sent again is made once.
   answers: Record<string, StoredAnswer>;

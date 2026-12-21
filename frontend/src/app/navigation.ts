@@ -1,16 +1,23 @@
 // Where everything is: the app's addresses, the menu for each role and the
 // page a role starts on. Pure, so tests/navigation.test.ts can check it.
 
-import { WORKSHOP_ROLES, can, canManageDocuments, canManageUsers, canUseAiAssistant, hasOwnJobs, worksInTheField, type UserRole } from "../shared/roles.ts";
+import { WORKSHOP_ROLES, can, canManageDocuments, canManageFeedback, canManageUsers, canUseAiAssistant, canViewAuditLog, hasOwnJobs, worksInTheField, type UserRole } from "../shared/roles.ts";
 
 export const PATHS = {
   myJobs: "/jobb",
   workOrders: "/arbetsordrar",
   newWorkOrder: "/arbetsordrar/ny",
+  // The technicians' week.
+  schedule: "/schema",
   registry: "/kunder",
+  machines: "/maskiner",
+  company: "/foretaget",
+  // The old address of the prices, now part of "Företaget".
   prices: "/priser",
   pyramid: "/pyramid",
   warehouse: "/lager",
+  // Lägg upp lagret: the company's own lists read in from a file.
+  setup: "/lagg-upp",
   chat: "/ai",
   documents: "/dokumentation",
   users: "/anvandare",
@@ -18,7 +25,7 @@ export const PATHS = {
   feedback: "/feedback",
 } as const;
 
-export type NavKey = "jobs" | "myJobs" | "warehouse" | "chat" | "documents" | "users" | "audit" | "feedback";
+export type NavKey = "jobs" | "myJobs" | "warehouse" | "setup" | "chat" | "documents" | "users" | "audit" | "feedback";
 
 export type NavItem = {
   key: NavKey;
@@ -33,9 +40,20 @@ export function jobPath(role: UserRole, jobId: string): string {
   return `${worksInTheField(role) ? PATHS.myJobs : PATHS.workOrders}/${encodeURIComponent(jobId)}`;
 }
 
+/** The address of one customer's page: their machines and jobs. */
+export function customerPath(customerId: string): string {
+  return `${PATHS.registry}/${encodeURIComponent(customerId)}`;
+}
+
 /** The address of one job on "Mina jobb", for every role that has the page. */
 export function myJobPath(jobId: string): string {
   return `${PATHS.myJobs}/${encodeURIComponent(jobId)}`;
+}
+
+/** Whether the role may read in its own lists: articles (stock) or
+ * customers and machines (office). */
+export function maySetUp(role: UserRole): boolean {
+  return WORKSHOP_ROLES.includes(role) && (can(role, "manage_parts") || can(role, "manage_registry"));
 }
 
 /** The menu: only pages the role may use, since the others answer 403.
@@ -47,7 +65,7 @@ export function navigationFor(role: UserRole): NavItem[] {
     items.push(
       worksInTheField(role)
         ? { key: "jobs", label: "Mina jobb", path: PATHS.myJobs }
-        : { key: "jobs", label: "Arbetsordrar", path: PATHS.workOrders, also: [PATHS.registry, PATHS.prices, PATHS.pyramid] },
+        : { key: "jobs", label: "Arbetsordrar", path: PATHS.workOrders, also: [PATHS.schedule, PATHS.registry, PATHS.machines, PATHS.company, PATHS.prices, PATHS.pyramid] },
     );
     // An office role that also works on jobs (the administrator) has both
     // lists, so one account can see and do everything.
@@ -55,6 +73,7 @@ export function navigationFor(role: UserRole): NavItem[] {
     // The warehouse starts in the warehouse; its job list comes second.
     if (role === "warehouse") items.unshift({ key: "warehouse", label: "Lager", path: PATHS.warehouse });
     else items.push({ key: "warehouse", label: "Lager", path: PATHS.warehouse });
+    if (maySetUp(role)) items.push({ key: "setup", label: "Lägg upp lagret", path: PATHS.setup });
   }
   // The demo build answers the workshop API in the browser, the business
   // assistant included (rule-based, src/demo/assistant.ts); the document
@@ -62,14 +81,10 @@ export function navigationFor(role: UserRole): NavItem[] {
   const demo = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env?.VITE_DEMO === "1";
   if ((!demo || WORKSHOP_ROLES.includes(role)) && canUseAiAssistant(role)) items.push({ key: "chat", label: "AI-assistent", path: PATHS.chat });
   if (!demo && canManageDocuments(role)) items.push({ key: "documents", label: "Dokumentation", path: PATHS.documents });
-  if (canManageUsers(role)) {
-    items.push(
-      { key: "users", label: "Användare", path: PATHS.users },
-      { key: "audit", label: "Ändringslogg", path: PATHS.audit },
-      // What users sent with "Rapportera ett problem".
-      { key: "feedback", label: "Rapporterade problem", path: PATHS.feedback },
-    );
-  }
+  if (canManageUsers(role)) items.push({ key: "users", label: "Användare", path: PATHS.users });
+  if (canViewAuditLog(role)) items.push({ key: "audit", label: "Ändringslogg", path: PATHS.audit });
+  // What users sent with "Rapportera ett problem".
+  if (canManageFeedback(role)) items.push({ key: "feedback", label: "Rapporterade problem", path: PATHS.feedback });
   return items;
 }
 
@@ -95,13 +110,15 @@ export function startPath(role: UserRole): string {
 }
 
 // The office's tabs.
-export type OfficeView = "orders" | "new" | "registry" | "prices" | "pyramid";
+export type OfficeView = "orders" | "schedule" | "new" | "registry" | "machines" | "company" | "pyramid";
 
 export const OFFICE_PATHS: Record<OfficeView, string> = {
   orders: PATHS.workOrders,
+  schedule: PATHS.schedule,
   new: PATHS.newWorkOrder,
   registry: PATHS.registry,
-  prices: PATHS.prices,
+  machines: PATHS.machines,
+  company: PATHS.company,
   pyramid: PATHS.pyramid,
 };
 

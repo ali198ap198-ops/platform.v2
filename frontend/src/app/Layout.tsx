@@ -1,6 +1,6 @@
 import { Suspense, lazy, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
-import { CircleHelp, Sparkles, X, ClipboardList, Ellipsis, FileText, History, Inbox, LogOut, Menu, MessageSquare, MessageSquarePlus, Monitor, Moon, Package, Sun, Users, Wrench, type LucideIcon } from "lucide-react";
+import { CircleHelp, Sparkles, X, ClipboardList, Ellipsis, FileText, FileUp, History, Inbox, LogOut, Menu, MessageSquare, MessageSquarePlus, Monitor, Moon, Package, Sun, Users, Wrench, type LucideIcon } from "lucide-react";
 import { THEME_LABELS, applyTheme, nextTheme, readTheme, type ThemeChoice } from "../design/theme";
 import { useOffline } from "../offline/OfflineContext";
 import SyncStatus from "../offline/SyncStatus";
@@ -9,7 +9,8 @@ import HelpPanel from "./HelpPanel";
 import FeedbackDialog from "../feedback/FeedbackDialog";
 import { useApiQuery } from "../api/query";
 import { helpSeen, markHelpSeen } from "./help";
-import { canManageUsers, roleLabel, type UserRole } from "../shared/roles";
+import { useCompanyLogo } from "./useCompanyLogo";
+import { WORKSHOP_ROLES, canManageFeedback, roleLabel, type UserRole } from "../shared/roles";
 import { PATHS, activeItem, bottomNavigation, navigationFor, type NavItem, type NavKey } from "./navigation";
 import { personName } from "../shared/utils";
 import { hasAssistant, opensAsPanel, urgentCount, type Briefing } from "../ai/assistant";
@@ -23,6 +24,7 @@ const ICONS: Record<NavKey, LucideIcon> = {
   jobs: ClipboardList,
   myJobs: Wrench,
   warehouse: Package,
+  setup: FileUp,
   chat: MessageSquare,
   documents: FileText,
   users: Users,
@@ -58,7 +60,7 @@ function Layout({ user, onLogout }: Props) {
   const [helpOpen, setHelpOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   // Administrators see in the menu how much feedback waits.
-  const waitingFeedback = useApiQuery<{ new: number }>(canManageUsers(user.role) ? "/feedback/count" : null).data?.new ?? 0;
+  const waitingFeedback = useApiQuery<{ new: number }>(canManageFeedback(user.role) ? "/feedback/count" : null).data?.new ?? 0;
   // A welcome card until the user has opened the help or put the card away.
   const [welcome, setWelcome] = useState(() => !helpSeen(browserStorage(), user.email));
   const putAwayWelcome = () => {
@@ -74,6 +76,8 @@ function Layout({ user, onLogout }: Props) {
   // Signing out with changes that wait asks first.
   const [confirmLogout, setConfirmLogout] = useState(false);
   const waiting = useOffline().entries.length;
+  // The company's own logo under the app's name, once it has one.
+  const company = useCompanyLogo(WORKSHOP_ROLES.includes(user.role));
   const ThemeIcon = THEME_ICONS[theme];
   const { pathname } = useLocation();
   const navigate = useNavigate();
@@ -111,6 +115,11 @@ function Layout({ user, onLogout }: Props) {
           <Wrench size={28} aria-hidden="true" />
           <span>Fältkoll</span>
         </div>
+        {company.url && (
+          <div className="company-mark">
+            <img src={company.url} alt={company.name ?? "Företagets logga"} />
+          </div>
+        )}
         <nav aria-label="Meny">
           {navigation.map((item) =>
             link(item, "nav-item", 20, () => {

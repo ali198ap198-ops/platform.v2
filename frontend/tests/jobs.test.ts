@@ -80,6 +80,12 @@ describe("findParts", () => {
     assert.deepEqual(findParts(parts, "14b").map((p) => p.id), ["a", "b"]);
     assert.deepEqual(findParts(parts, ""), []);
   });
+
+  it("finds a part by words in any order and part of the number", () => {
+    assert.deepEqual(findParts(parts, "fram belägg").map((p) => p.id), ["b"]);
+    assert.deepEqual(findParts(parts, "4410").map((p) => p.id), ["a"]);
+    assert.deepEqual(findParts(parts, "skruv m8").map((p) => p.id), ["c"]);
+  });
 });
 
 describe("myJobs", () => {

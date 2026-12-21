@@ -332,14 +332,25 @@ export function pdfString(value: string): string {
 }
 
 /** A simple A4 document with Helvetica, header and page numbers. */
-export function pdf(blocks: PdfBlock[], header: { company: string; title: string; reference: string }): Uint8Array {
+export type PdfLogo = { hex: string; width: number; height: number };
+
+// The logo stands on a line under the top, at most this high and wide
+// (documents.py LOGO_HEIGHT, LOGO_MAX_WIDTH), the name beside it.
+const LOGO_HEIGHT = 42.5;
+const LOGO_MAX_WIDTH = 156;
+const LOGO_LINE = PAGE_HEIGHT - 62;
+
+/** A simple A4 document with Helvetica, header and page numbers, and the
+ * company's logo in the header when it has one. */
+export function pdf(blocks: PdfBlock[], header: { company: string; title: string; reference: string; logo?: PdfLogo | null }): Uint8Array {
   const pages: string[][] = [[]];
-  let y = PAGE_HEIGHT - MARGIN - 20;
+  const top = header.logo ? LOGO_LINE - 22 : PAGE_HEIGHT - MARGIN - 20;
+  let y = top;
   const page = () => pages[pages.length - 1] as string[];
   const need = (height: number) => {
     if (y - height < MARGIN + 20) {
       pages.push([]);
-      y = PAGE_HEIGHT - MARGIN - 20;
+      y = top;
     }
   };
   const write = (x: number, value: string, size: number, bold = false, right = false) => {
@@ -418,18 +429,38 @@ export function pdf(blocks: PdfBlock[], header: { company: string; title: string
   };
   const font1 = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
   const font2 = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>");
+  const logo = header.logo;
+  const logoId = logo
+    ? add(`<< /Type /XObject /Subtype /Image /Width ${logo.width} /Height ${logo.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter [/ASCIIHexDecode /DCTDecode] /Length ${logo.hex.length + 1} >>\nstream\n${logo.hex}>\nendstream`)
+    : null;
   const pagesId = objects.length + 1;
   add("");
   const kids: number[] = [];
+  const reference = `${header.title} · ${header.reference}`;
+  const right = (value: string, size: number, bold = false) => (PAGE_WIDTH - MARGIN - textWidth(value, size, bold)).toFixed(1);
   pages.forEach((content, index) => {
-    const head = [
-      `BT /F1 8 Tf ${MARGIN} ${PAGE_HEIGHT - 30} Td ${pdfString(header.company)} Tj ET`,
-      `BT /F1 8 Tf ${(PAGE_WIDTH - MARGIN - textWidth(`${header.title} · ${header.reference}`, 8, false)).toFixed(1)} ${PAGE_HEIGHT - 30} Td ${pdfString(`${header.title} · ${header.reference}`)} Tj ET`,
-      `BT /F1 8 Tf ${(PAGE_WIDTH - MARGIN - textWidth(`Sida ${index + 1} av ${pages.length}`, 8, false)).toFixed(1)} 26 Td ${pdfString(`Sida ${index + 1} av ${pages.length}`)} Tj ET`,
-    ];
+    let head: string[];
+    if (logo) {
+      const scale = Math.min(LOGO_HEIGHT / logo.height, LOGO_MAX_WIDTH / logo.width);
+      const [width, height] = [logo.width * scale, logo.height * scale];
+      head = [
+        `q ${width.toFixed(2)} 0 0 ${height.toFixed(2)} ${MARGIN} ${(LOGO_LINE + 4).toFixed(1)} cm /Logo Do Q`,
+        `0.5 w 0.8 0.84 0.88 RG ${MARGIN} ${LOGO_LINE} m ${PAGE_WIDTH - MARGIN} ${LOGO_LINE} l S 0 0 0 RG`,
+        `BT /F2 9 Tf ${right(header.company, 9, true)} ${LOGO_LINE + 18.5} Td ${pdfString(header.company)} Tj ET`,
+        `BT /F1 9 Tf ${right(reference, 9)} ${LOGO_LINE + 6} Td ${pdfString(reference)} Tj ET`,
+      ];
+    } else {
+      head = [
+        `BT /F1 8 Tf ${MARGIN} ${PAGE_HEIGHT - 30} Td ${pdfString(header.company)} Tj ET`,
+        `BT /F1 8 Tf ${right(reference, 8)} ${PAGE_HEIGHT - 30} Td ${pdfString(reference)} Tj ET`,
+      ];
+    }
+    head.push(
+      `BT /F1 8 Tf ${right(`Sida ${index + 1} av ${pages.length}`, 8)} 26 Td ${pdfString(`Sida ${index + 1} av ${pages.length}`)} Tj ET`,
+    );
     const stream = [...head, ...content].join("\n");
     const streamId = add(`<< /Length ${encode(stream, "windows-1252").length} >>\nstream\n${stream}\nendstream`);
-    kids.push(add(`<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${PAGE_WIDTH} ${PAGE_HEIGHT}] /Resources << /Font << /F1 ${font1} 0 R /F2 ${font2} 0 R >> >> /Contents ${streamId} 0 R >>`));
+    kids.push(add(`<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${PAGE_WIDTH} ${PAGE_HEIGHT}] /Resources << /Font << /F1 ${font1} 0 R /F2 ${font2} 0 R >>${logoId ? ` /XObject << /Logo ${logoId} 0 R >>` : ""} >> /Contents ${streamId} 0 R >>`));
   });
   objects[pagesId - 1] = `<< /Type /Pages /Kids [${kids.map((id) => `${id} 0 R`).join(" ")}] /Count ${kids.length} >>`;
   const catalog = add(`<< /Type /Catalog /Pages ${pagesId} 0 R >>`);

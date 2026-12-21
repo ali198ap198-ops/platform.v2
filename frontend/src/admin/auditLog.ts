@@ -37,7 +37,7 @@ export const AUDIT_FILTERS: ReadonlyArray<{ label: string; actions: readonly str
     label: "Lösenord och inloggning",
     actions: ["user.password_reset", "user.password_changed", "session.reuse_detected"],
   },
-  { label: "Priser", actions: ["part.price_changed", "prices.changed", "company_details.changed"] },
+  { label: "Priser och företaget", actions: ["part.price_changed", "prices.changed", "company_details.changed", "company_logo.changed"] },
   {
     label: "Arbetsordrar och fakturering",
     actions: [
@@ -48,6 +48,7 @@ export const AUDIT_FILTERS: ReadonlyArray<{ label: string; actions: readonly str
       "work_order.text_adjusted",
       "work_order.reopened",
       "work_order.invoiced",
+      "work_order.emailed",
       "work_order.charge_removed",
       "work_order.photo_removed",
     ],
@@ -78,6 +79,7 @@ export const AUDIT_FILTERS: ReadonlyArray<{ label: string; actions: readonly str
     label: "Pyramid",
     actions: ["integration.settings_changed", "integration.imported", "integration.exported"],
   },
+  { label: "Lägg upp lagret", actions: ["setup_import.saved"] },
   {
     label: "Inköp",
     actions: ["purchase_order.ordered", "purchase_order.cancelled", "purchase_order.closed"],
@@ -91,12 +93,15 @@ const INTEGRATION_ENTITY_TEXT: Record<string, string> = {
   invoices: "fakturaunderlag",
 };
 
+const SETUP_ENTITY_TEXT: Record<string, string> = { parts: "artiklar", customers: "kunder", machines: "maskiner" };
+
 function integrationEntity(value: unknown): string {
   return typeof value === "string" ? INTEGRATION_ENTITY_TEXT[value] ?? value : "–";
 }
 
 // Who changed a customer or a part's price: "(import från Pyramid)".
 function viaImport(entry: AuditEntry): string {
+  if (entry.details.setup_import === true) return " (inläst från fil)";
   return typeof entry.details.import_run_id === "string" ? " (import från Pyramid)" : "";
 }
 
@@ -240,6 +245,8 @@ export function describeEntry(entry: AuditEntry): string {
       return `Ändrade företagets priser: ${describeChanges(d.changes)}`;
     case "company_details.changed":
       return `Ändrade företagsuppgifterna på underlagen: ${describeChanges(d.changes)}`;
+    case "company_logo.changed":
+      return d.logo === "removed" ? "Tog bort företagets logga" : d.logo === "replaced" ? "Bytte företagets logga" : "Lade till företagets logga";
     case "customer.updated":
       return `Ändrade kunden ${text(d.name)}: ${describeChanges(d.changes)}${viaImport(entry)}`;
     case "customer.archived":
@@ -252,6 +259,13 @@ export function describeEntry(entry: AuditEntry): string {
       return `Arkiverade maskinen ${text(d.machine_number)}`;
     case "machine.restored":
       return `Återställde maskinen ${text(d.machine_number)}`;
+    case "work_order.emailed": {
+      const what = { service_report: "servicerapporten", invoice_basis: "fakturaunderlaget", job_sheet: "arbetsordern" }[
+        String(d.document)
+      ];
+      const to = Array.isArray(d.to) ? d.to.join(", ") : text(d.to);
+      return `Mejlade ${what ?? text(d.document)} för order ${text(d.order_number)} till ${to}`;
+    }
     case "work_order.reopened":
       return `Öppnade order ${text(d.order_number)} igen`;
     case "work_order.invoiced":
@@ -307,6 +321,13 @@ export function describeEntry(entry: AuditEntry): string {
       return (
         `Importerade ${integrationEntity(d.entity)} från Pyramid (${text(d.file_name)}): ` +
         `${swedishNumber(d.created)} nya, ${swedishNumber(d.updated)} ändrade, ${swedishNumber(d.linked)} kopplade`
+      );
+    case "setup_import.saved":
+      return (
+        `Läste in ${SETUP_ENTITY_TEXT[String(d.entity)] ?? text(d.entity)} från fil (${text(d.file_name)}): ` +
+        `${swedishNumber(d.created)} nya, ${swedishNumber(d.updated)} ändrade` +
+        (Number(d.opening_balances) ? `, ${swedishNumber(d.opening_balances)} med startsaldo` : "") +
+        (Number(d.new_customers) ? `, ${swedishNumber(d.new_customers)} nya kunder` : "")
       );
     case "integration.exported":
       return d.entity === "invoices"

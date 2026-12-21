@@ -16,7 +16,7 @@ from app.security.permissions import Permission, UserRole
 
 router = APIRouter(prefix="/audit-log", tags=["Audit log"])
 
-administrator = require_permission(Permission.MANAGE_USERS)
+administrator = require_permission(Permission.VIEW_AUDIT_LOG)
 
 
 class AuditEntryResponse(BaseModel):

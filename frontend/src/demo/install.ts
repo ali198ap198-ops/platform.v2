@@ -9,7 +9,7 @@
 // does not answer either, so the app's offline mode can be tried.
 
 import { STATE_VERSION, type State } from "./core.ts";
-import { seedState } from "./seed.ts";
+import { addInvitedUsers, seedState } from "./seed.ts";
 import { handle, type Cookie, type DemoAnswer, type Upload } from "./server.ts";
 
 const STORAGE_KEY = "faltkoll-demo-state";
@@ -86,7 +86,7 @@ function parseState(raw: unknown): State | null {
   if (typeof raw !== "string") return null;
   try {
     const parsed = JSON.parse(raw) as State;
-    return parsed && parsed.version === STATE_VERSION ? parsed : null;
+    return parsed && parsed.version === STATE_VERSION ? addInvitedUsers(parsed) : null;
   } catch {
     return null;
   }
@@ -237,10 +237,10 @@ export async function resetDemo() {
 // Requests
 // -------------------------
 
-async function scaledPicture(file: File): Promise<Upload["picture"]> {
+async function scaledPicture(file: File, max = PICTURE_MAX): Promise<Upload["picture"]> {
   try {
     const bitmap = await createImageBitmap(file);
-    const scale = Math.min(1, PICTURE_MAX / Math.max(bitmap.width, bitmap.height));
+    const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height));
     const width = Math.max(1, Math.round(bitmap.width * scale));
     const height = Math.max(1, Math.round(bitmap.height * scale));
     const canvas = document.createElement("canvas");
@@ -248,9 +248,16 @@ async function scaledPicture(file: File): Promise<Upload["picture"]> {
     canvas.height = height;
     const context = canvas.getContext("2d");
     if (!context) return null;
-    context.drawImage(bitmap, 0, 0, width, height);
+    // A PNG keeps its transparency (a logo); a JPEG has none, so it is
+    // drawn on white.
+    const png = file.type === "image/png" ? (context.drawImage(bitmap, 0, 0, width, height), canvas.toDataURL("image/png")) : undefined;
+    context.globalCompositeOperation = "destination-over";
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, width, height);
+    context.globalCompositeOperation = "source-over";
+    if (!png) context.drawImage(bitmap, 0, 0, width, height);
     bitmap.close();
-    return { dataUrl: canvas.toDataURL("image/jpeg", 0.8), width, height };
+    return { dataUrl: canvas.toDataURL("image/jpeg", 0.8), width, height, png };
   } catch {
     return null;
   }

@@ -33,7 +33,7 @@ async function signedIn(email: string) {
 describe("demo API", () => {
   it("has the demo workshop", () => {
     const state = seedState();
-    assert.deepEqual(state.users.map((user) => user.email).sort(), ["admin@demo.se", "kontor@demo.se", "lager@demo.se", "patrik@demo.se", "revisor@demo.se", "sara@demo.se"]);
+    assert.deepEqual(state.users.map((user) => user.email).sort(), ["admin@demo.se", "kontor@demo.se", "lager@demo.se", "patrik@demo.se", "revisor@demo.se", "sara@demo.se", "verkmastare@agrohill.se"]);
     assert.deepEqual(state.workOrders.map((order) => order.order_number).sort(), ["1000", "1001", "1002", "1003", "1004", "1005", "1006"]);
     assert.equal(state.workOrders.find((order) => order.order_number === "1000")?.status, "invoiced");
     assert.equal(state.workOrders.find((order) => order.order_number === "1006")?.status, "completed");
@@ -176,5 +176,43 @@ describe("demo API", () => {
     assert.equal(again.status, "already_executed");
     assert.equal(office.state().workOrders.length, before + 1);
     assert.ok(office.state().audit.some((entry) => entry.action === "assistant.proposal_executed"));
+  });
+  it("reads a Winbas list in with Lägg upp lagret, with opening balances", async () => {
+    const lager = await signedIn("lager@demo.se");
+    const csv = "Lagerrapport\n\nNummer;Benämning;Enhet;Lagersaldo;Pris 1;Beställningspunkt\nWB-1;Filter;st;12;450,00;4\nWB-2;Olja;l;40,5;89,00;10\n";
+    const file = { name: "winbas.csv", type: "text/csv", size: csv.length, bytes: new TextEncoder().encode(csv), picture: null };
+    const read = await lager.send({ method: "POST", url: "/workshop/setup-import/read", token: lager.token, form: { file } });
+    assert.equal(read.status, 200);
+    const description = read.json as { entity: string; source: string; suggestions: Record<string, Record<string, string | null>> };
+    assert.equal(description.entity, "parts");
+    assert.equal(description.source, "winbas");
+    assert.equal(description.suggestions.parts?.quantity, "Lagersaldo");
+    const mapping = JSON.stringify(description.suggestions.parts);
+    const saved = await lager.send({ method: "POST", url: "/workshop/setup-import/save", token: lager.token, form: { file, entity: "parts", mapping } });
+    assert.equal(saved.status, 200);
+    assert.deepEqual((saved.json as { saved: boolean; created: number; opening_balances: number }), { ...(saved.json as object), saved: true, created: 2, opening_balances: 2 });
+    const customers = await lager.send({ method: "POST", url: "/workshop/setup-import/check", token: lager.token, form: { file, entity: "customers", mapping: "{}" } });
+    assert.equal(customers.status, 403);
+  });
+
+  it("mails a document in test mode and logs it", async () => {
+    const kontor = await signedIn("kontor@demo.se");
+    const order = kontor.state().workOrders.find((item) => item.order_number === "1006");
+    const sent = await kontor.send({ method: "POST", url: `/workshop/work-orders/${order?.id}/email`, token: kontor.token, text: JSON.stringify({ document: "invoice_basis", to: ["Kund@Exempel.se"] }) });
+    assert.equal(sent.status, 200);
+    assert.deepEqual(sent.json, { sent_to: ["kund@exempel.se"], mode: "log" });
+    assert.ok(kontor.state().audit.some((entry) => entry.action === "work_order.emailed"));
+  });
+  it("lets the invited workshop manager lead the workshop but not read the audit log or problem reports", async () => {
+    const b = browser();
+    const manager = { ...b, token: ((await b.login("verkmastare@agrohill.se", "Patrik123")).json as { access_token: string }).access_token };
+    const send = (method: string, url: string, body?: object) =>
+      manager.send({ method, url, token: manager.token, text: body ? JSON.stringify(body) : "" });
+    assert.equal(manager.state().users.find((user) => user.email === "verkmastare@agrohill.se")?.role, "workshop_manager");
+    assert.equal((await send("GET", "/audit-log")).status, 403);
+    assert.equal((await send("GET", "/feedback")).status, 403);
+    assert.equal((await send("GET", "/workshop/work-orders")).status, 200);
+    assert.equal((await send("POST", "/users", { email: "mek@agrohill.se", password: "Starkt-Lösen-2026", role: "technician" })).status, 200);
+    assert.equal((await send("POST", "/users", { email: "chef@agrohill.se", password: "Starkt-Lösen-2026", role: "customer_admin" })).status, 403);
   });
 });

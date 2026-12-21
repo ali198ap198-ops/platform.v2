@@ -25,12 +25,13 @@ from decimal import ROUND_HALF_UP, Decimal
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.audit.service import AuditAction, record
 from app.core.config import settings
 from app.security.models import UserDB
-from app.workshop.common import commit, now
+from app.workshop.common import commit, conflict, now
 from app.workshop.models import (
     CustomerDB,
     InvoiceBasisDB,
@@ -400,31 +401,52 @@ def update_prices(db: Session, tenant_id: uuid.UUID, user_id: uuid.UUID, data) -
     """Set the company's prices. Logged with every price before and after,
     since they change what open and waiting orders are billed."""
     try:
-        before = company_prices(db, tenant_id)
-        row = db.get(WorkshopSettingsDB, tenant_id, with_for_update=True)
-        if row is None:
-            row = WorkshopSettingsDB(tenant_id=tenant_id)
-            db.add(row)
-        changes = {}
-        for field in PRICE_FIELDS:
-            old, new = getattr(before, field), getattr(data, field)
-            if old != new:
-                changes[field] = {
-                    "from": None if old is None else f"{old:.2f}",
-                    "to": None if new is None else f"{new:.2f}",
-                }
-            setattr(row, field, new)
-        row.updated_at = now()
-        row.updated_by = user_id
-        if changes:
-            record(db, AuditAction.PRICES_CHANGED, tenant_id=tenant_id, actor_id=user_id,
-                   entity_type="workshop_settings", entity_id=None, details={"changes": changes})
+        _apply_prices(db, tenant_id, user_id, data)
         commit(db, unique_constraint="workshop_settings_pkey",
                duplicate_detail="The change conflicted with a concurrent change. Try again.")
         return company_prices(db, tenant_id)
     except Exception:
         db.rollback()
         raise
+
+
+def _settings_row(db: Session, tenant_id: uuid.UUID, user_id: uuid.UUID) -> WorkshopSettingsDB:
+    """The company's settings row, locked; made with today's prices when the
+    company has none yet."""
+    row = db.get(WorkshopSettingsDB, tenant_id, with_for_update=True)
+    if row is None:
+        prices = company_prices(db, tenant_id)
+        row = WorkshopSettingsDB(tenant_id=tenant_id, **{field: getattr(prices, field) for field in PRICE_FIELDS})
+        row.updated_at = now()
+        row.updated_by = user_id
+        db.add(row)
+        # Written now, so the rest of the transaction finds it (the session
+        # does not flush by itself); two first saves at once: 409.
+        try:
+            db.flush()
+        except IntegrityError as error:
+            db.rollback()
+            raise conflict("The change conflicted with a concurrent change. Try again.") from error
+    return row
+
+
+def _apply_prices(db: Session, tenant_id: uuid.UUID, user_id: uuid.UUID, data) -> None:
+    before = company_prices(db, tenant_id)
+    row = _settings_row(db, tenant_id, user_id)
+    changes = {}
+    for field in PRICE_FIELDS:
+        old, new = getattr(before, field), getattr(data, field)
+        if old != new:
+            changes[field] = {
+                "from": None if old is None else f"{old:.2f}",
+                "to": None if new is None else f"{new:.2f}",
+            }
+        setattr(row, field, new)
+    row.updated_at = now()
+    row.updated_by = user_id
+    if changes:
+        record(db, AuditAction.PRICES_CHANGED, tenant_id=tenant_id, actor_id=user_id,
+               entity_type="workshop_settings", entity_id=None, details={"changes": changes})
 
 
 # -------------------------
@@ -453,6 +475,9 @@ def company_details(db: Session, tenant_id: uuid.UUID) -> dict:
     stored = (row.company_details if row is not None else None) or {}
     result = {field: (stored.get(field) or None) for field in COMPANY_FIELDS}
     result["f_skatt"] = stored.get("f_skatt")
+    # A new logo gets a new time: the app adds it to the logo's address.
+    updated = row.logo_updated_at if row is not None else None
+    result["logo_version"] = updated.isoformat() if updated is not None else None
     return result
 
 
@@ -474,22 +499,64 @@ def seller_lines(details: dict, fallback_name: str) -> list[str]:
 def update_company_details(db: Session, tenant_id: uuid.UUID, user_id: uuid.UUID, data: dict) -> dict:
     """Save the details; logged with what changed."""
     try:
-        before = company_details(db, tenant_id)
-        row = db.get(WorkshopSettingsDB, tenant_id, with_for_update=True)
-        if row is None:
-            prices = company_prices(db, tenant_id)
-            row = WorkshopSettingsDB(tenant_id=tenant_id, **{field: getattr(prices, field) for field in PRICE_FIELDS})
-            row.updated_at = now()
-            row.updated_by = user_id
-            db.add(row)
-        cleaned = {field: ((data.get(field) or "").strip() or None) for field in COMPANY_FIELDS}
-        cleaned["f_skatt"] = data.get("f_skatt")
-        changes = {field: {"from": before.get(field), "to": cleaned[field]}
-                   for field in cleaned if before.get(field) != cleaned[field]}
-        row.company_details = cleaned
-        if changes:
-            record(db, AuditAction.COMPANY_DETAILS_CHANGED, tenant_id=tenant_id, actor_id=user_id,
-                   entity_type="workshop_settings", entity_id=None, details={"changes": changes})
+        _apply_company_details(db, tenant_id, user_id, data)
+        commit(db, unique_constraint="workshop_settings_pkey",
+               duplicate_detail="The change conflicted with a concurrent change. Try again.")
+        return company_details(db, tenant_id)
+    except Exception:
+        db.rollback()
+        raise
+
+
+def _apply_company_details(db: Session, tenant_id: uuid.UUID, user_id: uuid.UUID, data: dict) -> None:
+    before = company_details(db, tenant_id)
+    row = _settings_row(db, tenant_id, user_id)
+    cleaned = {field: ((data.get(field) or "").strip() or None) for field in COMPANY_FIELDS}
+    cleaned["f_skatt"] = data.get("f_skatt")
+    changes = {field: {"from": before.get(field), "to": cleaned[field]}
+               for field in cleaned if before.get(field) != cleaned[field]}
+    row.company_details = cleaned
+    if changes:
+        record(db, AuditAction.COMPANY_DETAILS_CHANGED, tenant_id=tenant_id, actor_id=user_id,
+               entity_type="workshop_settings", entity_id=None, details={"changes": changes})
+
+
+def update_company(db: Session, tenant_id: uuid.UUID, user_id: uuid.UUID, details: dict, prices) -> dict:
+    """The Företaget page's one Spara: the details and the prices together,
+    in one transaction, each logged as when saved on its own."""
+    try:
+        _apply_company_details(db, tenant_id, user_id, details)
+        _apply_prices(db, tenant_id, user_id, prices)
+        commit(db, unique_constraint="workshop_settings_pkey",
+               duplicate_detail="The change conflicted with a concurrent change. Try again.")
+        return {"details": company_details(db, tenant_id), "prices": company_prices(db, tenant_id)}
+    except Exception:
+        db.rollback()
+        raise
+
+
+# -------------------------
+# The company's logo
+# -------------------------
+
+def company_logo(db: Session, tenant_id: uuid.UUID) -> bytes | None:
+    """The logo as PNG, or None."""
+    row = db.get(WorkshopSettingsDB, tenant_id)
+    return row.logo_png if row is not None else None
+
+
+def set_company_logo(db: Session, tenant_id: uuid.UUID, user_id: uuid.UUID, png: bytes | None) -> dict:
+    """Replace the logo (None removes it). Logged, without the image."""
+    try:
+        row = _settings_row(db, tenant_id, user_id)
+        had = row.logo_png is not None
+        if png is None and not had:
+            return company_details(db, tenant_id)
+        row.logo_png = png
+        row.logo_updated_at = now() if png is not None else None
+        change = "removed" if png is None else ("replaced" if had else "added")
+        record(db, AuditAction.COMPANY_LOGO_CHANGED, tenant_id=tenant_id, actor_id=user_id,
+               entity_type="workshop_settings", entity_id=None, details={"logo": change})
         commit(db, unique_constraint="workshop_settings_pkey",
                duplicate_detail="The change conflicted with a concurrent change. Try again.")
         return company_details(db, tenant_id)

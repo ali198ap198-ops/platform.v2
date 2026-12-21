@@ -27,11 +27,13 @@ const labels = (role: UserRole) => navigationFor(role).map((item) => item.label)
 describe("navigationFor", () => {
   it("gives each role only the pages it may use", () => {
     assert.deepEqual(labels("technician"), ["Mina jobb", "Lager", "AI-assistent"]);
-    assert.deepEqual(labels("warehouse"), ["Lager", "Mina jobb", "AI-assistent"]);
-    assert.deepEqual(labels("office"), ["Arbetsordrar", "Lager", "AI-assistent"]);
+    assert.deepEqual(labels("warehouse"), ["Lager", "Mina jobb", "Lägg upp lagret", "AI-assistent"]);
+    assert.deepEqual(labels("office"), ["Arbetsordrar", "Lager", "Lägg upp lagret", "AI-assistent"]);
     assert.deepEqual(labels("viewer"), ["Arbetsordrar", "Lager"]);
     // The administrator has everything: the office's list and "Mina jobb".
-    assert.deepEqual(labels("customer_admin"), ["Arbetsordrar", "Mina jobb", "Lager", "AI-assistent", "Dokumentation", "Användare", "Ändringslogg", "Rapporterade problem"]);
+    assert.deepEqual(labels("customer_admin"), ["Arbetsordrar", "Mina jobb", "Lager", "Lägg upp lagret", "AI-assistent", "Dokumentation", "Användare", "Ändringslogg", "Rapporterade problem"]);
+    // The workshop manager leads everything but sees no audit log or problem reports.
+    assert.deepEqual(labels("workshop_manager"), ["Arbetsordrar", "Mina jobb", "Lager", "Lägg upp lagret", "AI-assistent", "Dokumentation", "Användare"]);
     // No workshop data for a platform administrator.
     assert.deepEqual(labels("platform_admin"), ["AI-assistent", "Dokumentation", "Användare", "Ändringslogg", "Rapporterade problem"]);
   });
@@ -48,6 +50,7 @@ describe("navigationFor", () => {
     assert.equal(activeItem(office, "/arbetsordrar/abc")?.key, "jobs");
     assert.equal(activeItem(office, "/pyramid/korningar")?.key, "jobs");
     assert.equal(activeItem(office, "/kunder")?.key, "jobs");
+    assert.equal(activeItem(office, "/maskiner")?.key, "jobs");
     assert.equal(activeItem(office, "/lager/artiklar")?.key, "warehouse");
     const admin = navigationFor("customer_admin");
     assert.equal(activeItem(admin, "/arbetsordrar/abc")?.key, "jobs");
@@ -89,7 +92,7 @@ describe("addresses", () => {
     assert.equal(mayOpenOfficeView("viewer", "pyramid"), false);
     assert.equal(mayOpenOfficeView("office", "pyramid"), true);
     assert.equal(mayOpenOfficeView("office", "new"), true);
-    assert.deepEqual(Object.values(OFFICE_PATHS), ["/arbetsordrar", "/arbetsordrar/ny", "/kunder", "/priser", "/pyramid"]);
+    assert.deepEqual(Object.values(OFFICE_PATHS), ["/arbetsordrar", "/schema", "/arbetsordrar/ny", "/kunder", "/maskiner", "/foretaget", "/pyramid"]);
   });
 
   it("gives every warehouse tab and Pyramid section an address that leads back to it", () => {

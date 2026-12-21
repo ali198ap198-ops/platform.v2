@@ -440,6 +440,24 @@ class PricesResponse(PricesUpdate):
     updated_by: uuid.UUID | None
 
 
+class CompanyDetailsResponse(CompanyDetails):
+    # When the logo was last replaced; None: no logo. The app adds it to
+    # GET /workshop/company-logo as ?v=, so a new logo is fetched at once.
+    logo_version: str | None = None
+
+
+class CompanyUpdate(BaseModel):
+    """Everything on the Företaget page, saved at once."""
+
+    details: CompanyDetails
+    prices: PricesUpdate
+
+
+class CompanyResponse(BaseModel):
+    details: CompanyDetailsResponse
+    prices: PricesResponse
+
+
 class WorkOrderLine(BaseModel):
     """Net quantity of one part on a work order, priced for the invoice."""
 
@@ -1606,3 +1624,28 @@ class PickListJob(BaseModel):
     assigned_to: uuid.UUID | None
     van_location_id: uuid.UUID | None
     lines: list[PickLine]
+
+
+class EmailDocument(BaseModel):
+    """A work order's document sent by e-mail as a PDF."""
+
+    document: Literal["service_report", "invoice_basis", "job_sheet"]
+    to: list[EmailStr] = Field(min_length=1, max_length=10)
+    # Replaces the standard greeting; the company's name, phone and e-mail
+    # are always added as the signature.
+    message: str | None = Field(default=None, max_length=2000)
+
+
+class EmailSent(BaseModel):
+    sent_to: list[str]
+    # "smtp": sent; "log": no mail server, only written to the server's log.
+    mode: str
+
+
+class DaySheets(BaseModel):
+    day: date
+
+
+class EmailStatus(BaseModel):
+    enabled: bool
+    mode: str

@@ -41,6 +41,22 @@
   white-space: nowrap;
 }
 
+/* The company's own logo under the app's name. */
+.company-mark {
+  margin: calc(-1 * var(--space-4)) 0 var(--space-5);
+  padding: var(--space-2);
+  border-radius: var(--radius-md);
+  background: #fff;
+}
+
+.company-mark img {
+  display: block;
+  max-width: 100%;
+  max-height: 48px;
+  margin: 0 auto;
+  object-fit: contain;
+}
+
 .sidebar nav {
   display: flex;
   flex-direction: column;
@@ -196,6 +212,11 @@
   }
 
   .user-email {
+    display: none;
+  }
+
+  /* The page's name needs the room more than the role does on a phone. */
+  .user-label {
     display: none;
   }
 

@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { ChevronRight, Plus, RefreshCw } from "lucide-react";
 import { useApiQuery } from "../api/query";
@@ -7,9 +7,13 @@ import { workshopErrorMessage } from "../shared/messages";
 import type { ApiRequest, StockLocation, WorkshopUser } from "../shared/types";
 import { can } from "../shared/roles";
 import JobView from "../field/JobView";
+import MachinePicker from "../shared/MachinePicker";
+import { jobFields, matchesSearch } from "../shared/search";
 import ErpPanel from "./ErpPanel";
-import PricesPanel from "./PricesPanel";
-import RegistryPanel from "./RegistryPanel";
+import CompanyPage from "./CompanyPage";
+import CustomersPanel from "./CustomersPanel";
+import MachinesPanel from "./MachinesPanel";
+import SchedulePanel from "./SchedulePanel";
 import { activeMachines } from "./registryLogic";
 import { PRIORITIES, PRIORITY_LABELS, flagsPriority, formatHours, officeGroups, plannedText } from "../shared/jobLogic";
 import { todayIso } from "../shared/lots";
@@ -67,11 +71,18 @@ function OfficePage({ apiRequest, currentUser, view }: Props) {
   const { jobs, machines, customers, parts, technicians, locations, loading, error: loadError, reload } = useOfficeData();
   const error = loadError !== null ? workshopErrorMessage(loadError, LOAD_ERROR) : "";
   const navigate = useNavigate();
-  const selected = useParams().jobId ?? null;
+  const params = useParams();
+  const selected = params.jobId ?? null;
+  const customerId = params.customerId ?? null;
   // The machine picked from a machine card's "Arbetsorder" button.
   const newJobMachine = useSearchParams()[0].get("maskin") ?? "";
   const notice = (useLocation().state as OfficeLocationState)?.notice ?? "";
   const [search, setSearch] = useState("");
+  // On a phone the tabs slide sideways: keep the open one in view.
+  const tabsRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    tabsRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [view, selected]);
 
   const machineById = useMemo(() => new Map(machines.map((m) => [m.id, m])), [machines]);
   const customerById = useMemo(() => new Map(customers.map((c) => [c.id, c])), [customers]);
@@ -102,13 +113,10 @@ function OfficePage({ apiRequest, currentUser, view }: Props) {
     return { machine, customer };
   };
 
-  const query = search.trim().toLowerCase();
+  // Every word anywhere: "c63", "2192" or "2192 c63" find MK 2192 C63.
   const matches = (job: Job) => {
-    if (!query) return true;
     const { machine, customer } = describe(job);
-    return [job.order_number, job.description, machine?.machine_number, machine?.model, customer?.name]
-      .filter(Boolean)
-      .some((value) => String(value).toLowerCase().includes(query));
+    return matchesSearch(search, jobFields(job, machine, customer));
   };
   const groups = officeGroups(jobs.filter(matches));
   const today = todayIso();
@@ -157,22 +165,24 @@ function OfficePage({ apiRequest, currentUser, view }: Props) {
 
   const tabs: [OfficeView, string][] = [
     ["orders", "Översikt"],
+    ["schedule", "Schema"],
     ...(plansJobs ? ([["new", "Ny arbetsorder"]] as [OfficeView, string][]) : []),
-    ["registry", "Kunder och maskiner"],
-    ["prices", "Priser"],
+    ["registry", "Kunder"],
+    ["machines", "Maskiner"],
+    ["company", "Företaget"],
     ...(integrates ? ([["pyramid", "Pyramid"]] as [OfficeView, string][]) : []),
   ];
 
   return (
-    <div className="job-page wide">
+    <div className={`job-page wide${view === "schedule" ? " full" : ""}`}>
       <div className="job-row spread">
-        <h1>Arbetsordrar</h1>
+        <h1>{view === "orders" || view === "new" ? "Arbetsordrar" : tabs.find(([id]) => id === view)?.[1]}</h1>
         <button type="button" className="button ghost" onClick={reload} aria-label="Uppdatera">
           <RefreshCw size={18} />
         </button>
       </div>
 
-      <nav className="segmented" aria-label="Kontoret">
+      <nav className="segmented page-tabs" aria-label="Kontoret" ref={tabsRef}>
         {tabs.map(([id, label]) => (
           <Link key={id} to={OFFICE_PATHS[id]} aria-current={view === id ? "page" : undefined}>
             {id === "new" && <Plus size={16} aria-hidden="true" />} {label}
@@ -196,7 +206,8 @@ function OfficePage({ apiRequest, currentUser, view }: Props) {
             type="search"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Sök kund, maskin eller ordernummer"
+            placeholder="Sök kund, maskin, modell, reg.nr eller ordernummer"
+            aria-label="Sök arbetsorder"
           />
           {section(
             "Klara att fakturera",
@@ -222,15 +233,37 @@ function OfficePage({ apiRequest, currentUser, view }: Props) {
         />
       ) : view === "pyramid" && integrates ? (
         <ErpPanel apiRequest={apiRequest} currentUser={currentUser} />
-      ) : view === "prices" ? (
-        <PricesPanel apiRequest={apiRequest} currentUser={currentUser} canEdit={setsPrices} />
-      ) : (
-        <RegistryPanel
+      ) : view === "schedule" ? (
+        <SchedulePanel
+          apiRequest={apiRequest}
+          role={currentUser.role}
+          canPlan={plansJobs}
+          jobs={jobs}
+          machines={machines}
+          customers={customers}
+          technicians={technicians}
+        />
+      ) : view === "company" ? (
+        <CompanyPage apiRequest={apiRequest} currentUser={currentUser} canEdit={setsPrices} />
+      ) : view === "machines" ? (
+        <MachinesPanel
           apiRequest={apiRequest}
           canEdit={managesRegistry}
           canPlan={plansJobs}
           customers={customers}
           machines={machines}
+          onChanged={reload}
+          onNewJob={(machineId) => navigate(`${PATHS.newWorkOrder}?maskin=${encodeURIComponent(machineId)}`)}
+        />
+      ) : (
+        <CustomersPanel
+          apiRequest={apiRequest}
+          canEdit={managesRegistry}
+          canPlan={plansJobs}
+          customers={customers}
+          machines={machines}
+          jobs={jobs}
+          customerId={customerId}
           onChanged={reload}
           onNewJob={(machineId) => navigate(`${PATHS.newWorkOrder}?maskin=${encodeURIComponent(machineId)}`)}
         />
@@ -294,17 +327,10 @@ function NewJobForm({
     <form className="job-card job-form" onSubmit={submit}>
       <h2>Ny arbetsorder</h2>
       <p className="job-note">Ordernumret sätts automatiskt. Kund och adress följer med maskinen.</p>
-      <label className="job-field">
+      <div className="job-field">
         <span>Maskin</span>
-        <select value={machineId} onChange={(event) => setMachineId(event.target.value)}>
-          <option value="">Ingen maskin</option>
-          {machines.map((machine) => (
-            <option key={machine.id} value={machine.id}>
-              {machine.machine_number} · {machine.model} · {customerById.get(machine.customer_id)?.name ?? ""}
-            </option>
-          ))}
-        </select>
-      </label>
+        <MachinePicker machines={machines} customerById={customerById} value={machineId} onChange={setMachineId} />
+      </div>
       {customer && (
         <p className="job-note">
           {customer.name}

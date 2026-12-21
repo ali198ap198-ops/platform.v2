@@ -22,6 +22,7 @@ from reportlab.lib.enums import TA_RIGHT
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
+from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
@@ -39,7 +40,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import PDF_FONTS, settings
 from app.security.models import UserDB
-from app.workshop import billing
+from app.workshop import billing, refill_service
 from app.workshop.billing import grouped_lines, work_days_text
 from app.workshop.common import now
 from app.workshop.field_service import photo_dir
@@ -60,6 +61,11 @@ INSET = MARGIN + 6
 CONTENT_WIDTH = PAGE_WIDTH - 2 * INSET
 GREY = colors.HexColor("#64748b")
 LINE = colors.HexColor("#cbd5e1")
+# The header's line from the top of the page, without and with a logo.
+HEADER_PLAIN = 14 * mm
+HEADER_WITH_LOGO = 22 * mm
+LOGO_HEIGHT = 15 * mm
+LOGO_MAX_WIDTH = 55 * mm
 WARN = colors.HexColor("#b45309")
 
 CHARGE_TEXT = {"travel_time": "Restid", "callout": "Framkörning", "mileage": "Milersättning"}
@@ -182,10 +188,12 @@ class _NumberedCanvas(canvas.Canvas):
     """Draws the header and "Sida x av y" on every page once the number
     of pages is known."""
 
-    def __init__(self, *args, header: tuple[str, str, str], footer: tuple[str, ...] = (), **kwargs):
+    def __init__(self, *args, header: tuple[str, str, str], footer: tuple[str, ...] = (),
+                 logo: ImageReader | None = None, **kwargs):
         super().__init__(*args, **kwargs)
         self._header = header
         self._footer = footer
+        self._logo = logo
         self._pages: list[dict] = []
 
     def showPage(self):  # noqa: N802 (reportlab's name)
@@ -203,14 +211,28 @@ class _NumberedCanvas(canvas.Canvas):
     def _draw_frame(self, total: int) -> None:
         regular, bold, _ = fonts()
         company, title, reference = self._header
+        line_y = PAGE_HEIGHT - (HEADER_WITH_LOGO if self._logo is not None else HEADER_PLAIN)
+        text_y = line_y + 2 * mm
+        name_x = INSET
+        if self._logo is not None:
+            # The logo stands on the line, at most LOGO_HEIGHT high and
+            # LOGO_MAX_WIDTH wide, its proportions kept; the name follows it.
+            width, height = self._logo.getSize()
+            scale = min(LOGO_HEIGHT / height, LOGO_MAX_WIDTH / width)
+            self.drawImage(self._logo, INSET, line_y + 1.5 * mm, width * scale, height * scale, mask="auto")
         self.setStrokeColor(LINE)
         self.setLineWidth(0.5)
-        self.line(INSET, PAGE_HEIGHT - 14 * mm, PAGE_WIDTH - INSET, PAGE_HEIGHT - 14 * mm)
+        self.line(INSET, line_y, PAGE_WIDTH - INSET, line_y)
         self.setFont(bold, 9)
         self.setFillColor(colors.black)
-        self.drawString(INSET, PAGE_HEIGHT - 12 * mm, printable(company))
+        if self._logo is not None:
+            # Next to a logo the name and the document stand on two lines
+            # at the right.
+            self.drawRightString(PAGE_WIDTH - INSET, text_y + 4.5 * mm, printable(company))
+        else:
+            self.drawString(name_x, text_y, printable(company))
         self.setFont(regular, 9)
-        self.drawRightString(PAGE_WIDTH - INSET, PAGE_HEIGHT - 12 * mm, printable(f"{title} · {reference}"))
+        self.drawRightString(PAGE_WIDTH - INSET, text_y, printable(f"{title} · {reference}"))
         self.setFillColor(GREY)
         self.setFont(regular, 8)
         self.drawRightString(PAGE_WIDTH - INSET, 10 * mm, f"Sida {self._pageNumber} av {total}")
@@ -219,14 +241,31 @@ class _NumberedCanvas(canvas.Canvas):
             self.drawString(INSET, (10 + 3.2 * (len(self._footer) - 1 - index)) * mm, printable(line))
 
 
-def _render(story: list, header: tuple[str, str, str], title: str, footer: tuple[str, ...] = ()) -> bytes:
+def _logo_reader(png: bytes | None) -> ImageReader | None:
+    """The company's logo for the header; None without one, or if the
+    stored image cannot be read (the document is still made)."""
+    if not png:
+        return None
+    try:
+        reader = ImageReader(io.BytesIO(png))
+        reader.getSize()
+        return reader
+    except Exception:  # noqa: BLE001 (a broken logo must not stop the PDF)
+        logger.warning("The company logo could not be read; the PDF is made without it")
+        return None
+
+
+def _render(story: list, header: tuple[str, str, str], title: str, footer: tuple[str, ...] = (),
+            logo: bytes | None = None) -> bytes:
     buffer = io.BytesIO()
+    reader = _logo_reader(logo)
+    top = (HEADER_WITH_LOGO if reader is not None else HEADER_PLAIN) + 6 * mm
     document = SimpleDocTemplate(
         buffer, pagesize=A4, leftMargin=MARGIN, rightMargin=MARGIN,
-        topMargin=20 * mm, bottomMargin=(16 + 3.2 * len(footer)) * mm, title=printable(title),
+        topMargin=top, bottomMargin=(16 + 3.2 * len(footer)) * mm, title=printable(title),
         author=printable(header[0]), creator="Fältkoll",
     )
-    document.build(story, canvasmaker=partial(_NumberedCanvas, header=header, footer=footer))
+    document.build(story, canvasmaker=partial(_NumberedCanvas, header=header, footer=footer, logo=reader))
     return buffer.getvalue()
 
 
@@ -431,7 +470,8 @@ def service_report(db: Session, tenant_id: uuid.UUID, work_order_id: uuid.UUID) 
     story += [Spacer(0, 8 * mm), KeepTogether([signature])]
 
     reference = f"Arbetsorder {order.order_number}"
-    pdf = _render(story, (company, "Servicerapport", reference), f"Servicerapport {order.order_number}", footer)
+    pdf = _render(story, (company, "Servicerapport", reference), f"Servicerapport {order.order_number}", footer,
+                  billing.company_logo(db, tenant_id))
     return pdf, f"servicerapport-{order.order_number}.pdf"
 
 
@@ -569,5 +609,81 @@ def invoice_basis(db: Session, tenant_id: uuid.UUID, work_order_id: uuid.UUID) -
     )]
 
     reference = f"Arbetsorder {order.order_number}"
-    pdf = _render(story, (company, "Fakturaunderlag", reference), f"Fakturaunderlag {order.order_number}", footer)
+    pdf = _render(story, (company, "Fakturaunderlag", reference), f"Fakturaunderlag {order.order_number}", footer,
+                  billing.company_logo(db, tenant_id))
     return pdf, f"fakturaunderlag-{order.order_number}.pdf"
+
+
+# -------------------------
+# Job sheet (arbetsorder) for the technician
+# -------------------------
+
+PRIORITY_TEXT = {"low": "Låg", "normal": "Normal", "high": "Hög", "urgent": "Akut"}
+
+
+def job_sheet(db: Session, tenant_id: uuid.UUID, work_order_id: uuid.UUID) -> tuple[bytes, str]:
+    """What the technician needs before going out: where, who to call, the
+    machine, the task, the material planned and what was done on the
+    machine before. No prices."""
+    detail = work_order_service.detail(db, tenant_id, work_order_id)
+    order = detail["work_order"]
+    customer, machine = detail["customer"], detail["machine"]
+    styles = _styles()
+    company, _, footer = _seller(db, tenant_id)
+    people = _emails(db, {order.assigned_to})
+
+    story: list = [_p("Arbetsorder", styles["title"]), Spacer(0, 2 * mm)]
+    facts = [
+        ("ORDER", order.order_number),
+        ("PLANERAD", order.planned_date.isoformat() if order.planned_date else "Ingen dag satt"),
+        ("PRIORITET", PRIORITY_TEXT.get(order.priority, order.priority)),
+        ("TEKNIKER", people.get(order.assigned_to, "Ej tilldelad")),
+    ]
+    story += [_facts_table(facts, styles), Spacer(0, 5 * mm)]
+    story.append(_two_columns(
+        [_p("KUND OCH PLATS", styles["label"])] + _customer_lines(
+            customer.name if customer else None, None,
+            customer.address if customer else None, customer.phone if customer else None,
+            customer.email if customer else None, styles["body"],
+        ),
+        [_p("MASKIN", styles["label"])] + _machine_lines(machine, styles["body"])
+        + ([_p(machine.notes, styles["small"])] if machine is not None and machine.notes else []),
+    ))
+    if order.customer_reference:
+        story += [Spacer(0, 2 * mm), _p(f"Er referens: {order.customer_reference}", styles["body"])]
+
+    story += [_p("Uppdrag", styles["heading"]), _p(order.description or "Ingen beskrivning.", styles["body"])]
+
+    planned = refill_service.planned_parts(db, tenant_id, order.id)
+    story.append(_p("Planerat material", styles["heading"]))
+    if planned:
+        rows = [[_p("Artikelnr", styles["head"]), _p("Benämning", styles["head"]), _p("Antal", styles["head_right"])]]
+        for line in planned:
+            rows.append([
+                _p(line["article_number"], styles["cell"]), _p(line["name"], styles["cell"]),
+                _p(quantity(line["quantity"], line["unit"]), styles["cell_right"]),
+            ])
+        story.append(_grid(rows, [35 * mm, CONTENT_WIDTH - 60 * mm, 25 * mm]))
+    else:
+        story.append(_p("Inget planerat material.", styles["body"]))
+
+    history = detail["machine_history"][:3]
+    if history:
+        story.append(_p("Senast på maskinen", styles["heading"]))
+        rows = [[_p("Klart", styles["head"]), _p("Order", styles["head"]), _p("Utfört", styles["head"])]]
+        for entry in history:
+            rows.append([
+                _p(day(entry["completed_at"]) if entry.get("completed_at") else "–", styles["cell"]),
+                _p(entry["order_number"], styles["cell"]),
+                _p(entry.get("text") or "–", styles["cell"]),
+            ])
+        story.append(_grid(rows, [25 * mm, 20 * mm, CONTENT_WIDTH - 45 * mm]))
+
+    story += [
+        Spacer(0, 6 * mm),
+        _p("Öppna jobbet i appen för att starta klockan, ta ut material och skriva vad som gjordes.", styles["small"]),
+    ]
+    reference = f"Arbetsorder {order.order_number}"
+    pdf = _render(story, (company, "Arbetsorder", reference), f"Arbetsorder {order.order_number}", footer,
+                  billing.company_logo(db, tenant_id))
+    return pdf, f"arbetsorder-{order.order_number}.pdf"

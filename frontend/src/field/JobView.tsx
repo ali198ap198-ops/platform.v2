@@ -23,6 +23,8 @@ import BillingPanel from "../office/BillingPanel";
 import OrderEditor from "../office/OrderEditor";
 import PlannedParts from "../office/PlannedParts";
 import DownloadButton from "../shared/DownloadButton";
+import EmailDocument from "../shared/EmailDocument";
+import { emailOptions } from "../shared/emailLogic";
 import { formatQuantity, roundQuantity } from "../shared/quantities";
 import {
   CHARGE_LABELS,
@@ -861,7 +863,8 @@ function JobView({
         />
       )}
 
-      {/* The customer's copy: what was done, the time and the material, no prices. */}
+      {/* The customer's copy: what was done, the time and the material, no
+          prices; the technician's job sheet; and both by e-mail. */}
       <div className="job-actions">
         <DownloadButton
           className="button secondary"
@@ -870,6 +873,30 @@ function JobView({
         >
           <FileText size={18} /> Servicerapport (PDF)
         </DownloadButton>
+        {isOffice && !closed && (
+          <DownloadButton
+            className="button secondary"
+            fetchFile={() => apiRequest(`${jobPath}/job-sheet.pdf`)}
+            fileName={`arbetsorder-${job.order_number}.pdf`}
+          >
+            <FileText size={18} /> Arbetsorder till tekniker (PDF)
+          </DownloadButton>
+        )}
+        <EmailDocument
+          apiRequest={apiRequest}
+          jobPath={jobPath}
+          orderNumber={job.order_number}
+          options={emailOptions({
+            status: job.status,
+            mayWork: canWork || isOffice,
+            isOffice,
+            canInvoice,
+            customerEmail: customer?.email ?? "",
+            technicianEmail: technicians?.find((person) => person.id === job.assigned_to)?.email ?? "",
+          })}
+          customer={customer ? { name: customer.name, email: customer.email ?? "" } : null}
+          me={currentUser.email ? { id: currentUser.id, email: currentUser.email } : null}
+        />
       </div>
     </div>
   );

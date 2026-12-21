@@ -49,7 +49,7 @@ test('kontoret justerar underlaget, laddar ner det och markerar ordern fakturera
   const { id } = (await orderByNumber('1001')).work_order
   const { context, page } = await signIn(browser, 'kontor@demo.se', { viewport: { width: 1280, height: 900 } })
 
-  await page.getByPlaceholder('Sök kund, maskin eller ordernummer').fill('1001')
+  await page.getByLabel('Sök arbetsorder').fill('1001')
   await page.locator('.job-list-item', { hasText: 'MK-0877' }).click()
   await expect(page).toHaveURL(`/arbetsordrar/${id}`)
 

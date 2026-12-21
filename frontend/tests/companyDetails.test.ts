@@ -23,3 +23,15 @@ describe("företagsuppgifter", () => {
     for (const field of COMPANY_FIELDS) assert.ok(!/\d{6}-\d{4}/.test(field.example), field.key);
   });
 });
+
+describe("missing company details", () => {
+  it("counts the empty fields and an unanswered F-skatt", async () => {
+    const { missingCompanyFields, companyForm } = await import("../src/office/companyDetails.ts");
+    const empty = companyForm({
+      legal_name: null, org_number: null, vat_number: null, f_skatt: null, address: null,
+      phone: null, email: null, bankgiro: null, payment_terms: null,
+    });
+    assert.equal(missingCompanyFields(empty), 9);
+    assert.equal(missingCompanyFields({ ...empty, legal_name: " AB ", f_skatt: "yes" }), 7);
+  });
+});

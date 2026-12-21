@@ -8,7 +8,9 @@
 // (backend/app/core/idempotency.py).
 
 import { ask, briefing, briefingSummary, cancel, execute, status as assistantStatus } from "./assistant.ts";
-import { billingCheck, companyDetails, updateCompanyDetails } from "./company.ts";
+import { billingCheck, companyDetailsResponse, setCompanyLogo, updateCompany, updateCompanyDetails } from "./company.ts";
+import { emailDaySheets, emailDocument, emailStatus } from "./email.ts";
+import { ENTITIES as SETUP_ENTITIES, describe as describeSetupFile, fieldNames as setupFieldNames, run as runSetupImport } from "./setup.ts";
 import { countFeedback, feedbackImage, listFeedback, myFeedback, sendFeedback, updateFeedback } from "./feedback.ts";
 import { can, type Permission } from "../shared/roles.ts";
 import {
@@ -115,7 +117,7 @@ import {
   updateSupplier,
 } from "./purchasing.ts";
 import { levels, pickList, plannedParts, replacePlannedParts, setLevel } from "./refill.ts";
-import { countFile, invoiceBasisPdf, movementsFile, serviceReport, slowMoversFile, stockValueFile } from "./reports.ts";
+import { countFile, invoiceBasisPdf, jobSheet, movementsFile, serviceReport, slowMoversFile, stockValueFile } from "./reports.ts";
 import {
   archiveLocation,
   createLocation,
@@ -149,7 +151,7 @@ export type Upload = {
   type: string;
   size: number;
   bytes: Uint8Array;
-  picture: { dataUrl: string; width: number; height: number } | null;
+  picture: { dataUrl: string; width: number; height: number; png?: string } | null;
 };
 
 export type DemoRequest = {
@@ -203,7 +205,8 @@ const stockCounter: Permission[] = ["count_stock"];
 const countApprover: Permission[] = ["approve_counts"];
 const integrator: Permission[] = ["manage_integrations"];
 const purchaser: Permission[] = ["manage_parts", "receive_goods"];
-const administrator: Permission[] = ["manage_users"];
+const auditReader: Permission[] = ["view_audit_log"];
+const feedbackManager: Permission[] = ["manage_feedback"];
 // Signed in, whatever the role.
 const anyone: Permission[] = [];
 
@@ -273,7 +276,7 @@ route("POST", "/users/{user_id}/password", anyone, (c) => {
   resetPassword(c.state, c.user, param(c, 0), c.body);
   return noContent;
 });
-route("GET", "/audit-log", administrator, (c) => auditLog(c.state, c.query));
+route("GET", "/audit-log", auditReader, (c) => auditLog(c.state, c.query));
 
 // --- Work orders ---
 const W = "/workshop/work-orders";
@@ -281,6 +284,9 @@ route("POST", W, manager, (c) => created(createOrder(c.state, c.body)));
 route("GET", W, viewer, (c) => listOrders(c.state));
 route("GET", `${W}/{work_order_id}`, viewer, (c) => orderDetail(c.state, param(c, 0)));
 route("GET", `${W}/{work_order_id}/service-report.pdf`, viewer, (c) => fileAnswer(serviceReport(c.state, param(c, 0))));
+route("GET", `${W}/{work_order_id}/job-sheet.pdf`, viewer, (c) => fileAnswer(jobSheet(c.state, param(c, 0))));
+route("POST", `${W}/email-day-sheets`, manager, (c) => emailDaySheets(c.state, c.actor, c.body));
+route("POST", `${W}/{work_order_id}/email`, jobEditor, (c) => emailDocument(c.state, c.actor, param(c, 0), c.body));
 route("GET", `${W}/{work_order_id}/billing-check`, invoicer, (c) => billingCheck(c.state, param(c, 0)));
 route("GET", `${W}/{work_order_id}/invoice-basis.pdf`, viewer, (c) => fileAnswer(invoiceBasisPdf(c.state, param(c, 0))));
 route("PATCH", `${W}/{work_order_id}`, viewer, (c) => updateOrder(c.state, c.actor, param(c, 0), c.body));
@@ -321,12 +327,12 @@ route("POST", "/feedback", anyone, (c) => {
   return created(sendFeedback(c.state, c.user, formBody(c), image));
 });
 route("GET", "/feedback/mine", anyone, (c) => myFeedback(c.state, c.user));
-route("GET", "/feedback", administrator, (c) => listFeedback(c.state, c.query));
-route("GET", "/feedback/count", administrator, (c) => countFeedback(c.state));
+route("GET", "/feedback", feedbackManager, (c) => listFeedback(c.state, c.query));
+route("GET", "/feedback/count", feedbackManager, (c) => countFeedback(c.state));
 route("GET", "/feedback/{feedback_id}/image", anyone, (c) =>
-  fileAnswer(dataUrlFile(feedbackImage(c.state, c.user, param(c, 0), c.can("manage_users")), `${param(c, 0)}.webp`), true),
+  fileAnswer(dataUrlFile(feedbackImage(c.state, c.user, param(c, 0), c.can("manage_feedback")), `${param(c, 0)}.webp`), true),
 );
-route("PATCH", "/feedback/{feedback_id}", administrator, (c) => updateFeedback(c.state, c.user, param(c, 0), c.body));
+route("PATCH", "/feedback/{feedback_id}", feedbackManager, (c) => updateFeedback(c.state, c.user, param(c, 0), c.body));
 
 // --- Customers, machines, prices, people ---
 const S = "/workshop";
@@ -343,8 +349,49 @@ route("POST", `${S}/machines/{machine_id}/restore`, registryManager, (c) => setM
 route("GET", `${S}/machines/{machine_id}/history`, viewer, (c) => history(c.state, param(c, 0)));
 route("GET", `${S}/prices`, viewer, (c) => pricesResponse(c.state));
 route("PUT", `${S}/prices`, invoicer, (c) => updatePrices(c.state, c.user.id, c.body));
-route("GET", `${S}/company-details`, viewer, (c) => companyDetails(c.state));
-route("PUT", `${S}/company-details`, invoicer, (c) => updateCompanyDetails(c.state, c.user.id, c.body));
+route("GET", `${S}/company-details`, viewer, (c) => companyDetailsResponse(c.state));
+route("PUT", `${S}/company-details`, invoicer, (c) => {
+  updateCompanyDetails(c.state, c.user.id, c.body);
+  return companyDetailsResponse(c.state);
+});
+route("PUT", `${S}/company`, invoicer, (c) => updateCompany(c.state, c.user.id, c.body));
+route("PUT", `${S}/company-logo`, invoicer, (c) => setCompanyLogo(c.state, c.user.id, picture(c)));
+route("DELETE", `${S}/company-logo`, invoicer, (c) => setCompanyLogo(c.state, c.user.id, null));
+route("GET", `${S}/company-logo`, viewer, (c) => {
+  const logo = c.state.companyLogo;
+  if (!logo) throw new Fail(404, "The company has no logo");
+  const file = dataUrlFile(logo.image, "logga");
+  return fileAnswer({ ...file, name: file.mediaType === "image/png" ? "logga.png" : "logga.jpg" }, true);
+});
+route("GET", `${S}/email-status`, viewer, () => emailStatus());
+
+// --- Lägg upp lagret (routers/setup_import.py) ---
+const SETUP_NEEDS: Record<string, Permission> = { parts: "manage_parts", customers: "manage_registry", machines: "manage_registry" };
+const setupAllowed = (c: Context) => SETUP_ENTITIES.filter((entity) => c.can(SETUP_NEEDS[entity] as Permission));
+function setupRun(c: Context, save: boolean) {
+  const entity = String(c.form?.entity ?? "");
+  if (!(SETUP_ENTITIES as readonly string[]).includes(entity)) {
+    throw new Fail(422, [{ loc: ["body", "entity"], msg: "Input should be 'parts', 'customers' or 'machines'", type: "literal_error" }]);
+  }
+  if (!setupAllowed(c).includes(entity as (typeof SETUP_ENTITIES)[number])) throw new Fail(403, "Insufficient permissions");
+  let mapping: unknown;
+  try {
+    mapping = JSON.parse(String(c.form?.mapping ?? ""));
+  } catch {
+    throw new Fail(422, "The column choice is not valid JSON");
+  }
+  if (!mapping || typeof mapping !== "object" || Array.isArray(mapping) ||
+      !Object.values(mapping).every((item) => item === null || typeof item === "string")) {
+    throw new Fail(422, "The column choice must map each field to a column name");
+  }
+  const file = upload(c);
+  return runSetupImport(c.state, c.user.id, entity, file.bytes, mapping as Record<string, string | null>, save, file.name);
+}
+const setupUser: Permission[] = ["manage_parts", "manage_registry"];
+route("GET", `${S}/setup-import/fields`, setupUser, (c) => ({ fields: setupFieldNames(), allowed: setupAllowed(c) }));
+route("POST", `${S}/setup-import/read`, setupUser, (c) => describeSetupFile(upload(c).bytes, setupAllowed(c)));
+route("POST", `${S}/setup-import/check`, setupUser, (c) => setupRun(c, false));
+route("POST", `${S}/setup-import/save`, setupUser, (c) => setupRun(c, true));
 route("GET", `${S}/technicians`, viewer, (c) => technicians(c.state));
 route("GET", `${S}/users`, viewer, (c) => workshopUsers(c.state));
 
