@@ -1,10 +1,10 @@
 import uuid
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.workshop import billing, schemas
+from app.workshop import billing, company_logo, emailing, part_images, schemas
 from app.workshop.dependencies import WorkshopActor, invoicer, registry_manager, viewer
 from app.workshop.field_service import field_service
 from app.workshop.registry_service import registry_service
@@ -136,7 +136,7 @@ def update_prices(
     return billing.update_prices(db, actor.tenant_id, actor.user_id, data)
 
 
-@router.get("/company-details", response_model=schemas.CompanyDetails)
+@router.get("/company-details", response_model=schemas.CompanyDetailsResponse)
 def get_company_details(
     db: Session = Depends(get_db),
     actor: WorkshopActor = Depends(viewer),
@@ -145,7 +145,7 @@ def get_company_details(
     return billing.company_details(db, actor.tenant_id)
 
 
-@router.put("/company-details", response_model=schemas.CompanyDetails)
+@router.put("/company-details", response_model=schemas.CompanyDetailsResponse)
 def update_company_details(
     data: schemas.CompanyDetails,
     db: Session = Depends(get_db),
@@ -153,6 +153,59 @@ def update_company_details(
 ):
     """Set the company's details. Empty fields are printed as placeholders."""
     return billing.update_company_details(db, actor.tenant_id, actor.user_id, data.model_dump())
+
+
+@router.put("/company", response_model=schemas.CompanyResponse)
+def update_company(
+    data: schemas.CompanyUpdate,
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(invoicer),
+):
+    """The Företaget page: the company's details and prices saved together."""
+    return billing.update_company(db, actor.tenant_id, actor.user_id, data.details.model_dump(), data.prices)
+
+
+@router.put("/company-logo", response_model=schemas.CompanyDetailsResponse)
+def set_company_logo(
+    file: UploadFile = File(description="A JPEG, PNG or WebP image, at most 15 MB"),
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(invoicer),
+):
+    """Replace the logo printed on service reports and invoice bases. Stored
+    as PNG, at most 600 pixels on the longest side, without metadata."""
+    content = file.file.read(part_images.MAX_UPLOAD_BYTES + 1)
+    return billing.set_company_logo(db, actor.tenant_id, actor.user_id, company_logo.process_logo(content))
+
+
+@router.delete("/company-logo", response_model=schemas.CompanyDetailsResponse)
+def remove_company_logo(
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(invoicer),
+):
+    return billing.set_company_logo(db, actor.tenant_id, actor.user_id, None)
+
+
+@router.get("/company-logo", responses={200: {"content": {company_logo.CONTENT_TYPE: {}}}})
+def get_company_logo(
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(viewer),
+):
+    """The logo; 404 when the company has none. Cached by the browser: add
+    the details' logo_version as ?v= to get a new one."""
+    png = billing.company_logo(db, actor.tenant_id)
+    if png is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="The company has no logo")
+    return Response(
+        content=png,
+        media_type=company_logo.CONTENT_TYPE,
+        headers={"Cache-Control": "private, max-age=86400", "Content-Disposition": "inline"},
+    )
+
+
+@router.get("/email-status", response_model=schemas.EmailStatus)
+def get_email_status(actor: WorkshopActor = Depends(viewer)):
+    """Whether the app can send e-mail, so it can say so before anyone tries."""
+    return emailing.email_status()
 
 
 @router.get("/machines/{machine_id}/history", response_model=list[schemas.MachineHistoryEntry])

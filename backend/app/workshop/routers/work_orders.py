@@ -5,7 +5,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.workshop import documents, part_images, schemas
+from app.workshop import documents, emailing, part_images, schemas
 from app.workshop.downloads import attachment
 from app.workshop.dependencies import (
     WorkshopActor,
@@ -63,6 +63,41 @@ def get_service_report(
     parts with batches and serial numbers, travel and photos. No prices."""
     pdf, name = documents.service_report(db, actor.tenant_id, work_order_id)
     return attachment(pdf, documents.PDF_MEDIA_TYPE, name)
+
+
+@router.get("/{work_order_id}/job-sheet.pdf", response_class=Response)
+def get_job_sheet(
+    work_order_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(viewer),
+):
+    """The job sheet for the technician: where, who to call, the machine,
+    the task, the material planned and the machine's last jobs. No prices."""
+    pdf, name = documents.job_sheet(db, actor.tenant_id, work_order_id)
+    return attachment(pdf, documents.PDF_MEDIA_TYPE, name)
+
+
+@router.post("/email-day-sheets")
+def email_day_sheets(
+    data: schemas.DaySheets,
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(work_order_manager),
+):
+    """Each technician with jobs planned on the day gets one e-mail with
+    the job sheet of every one of them."""
+    return emailing.email_day_sheets(db, actor, data.day)
+
+
+@router.post("/{work_order_id}/email", response_model=schemas.EmailSent)
+def email_document(
+    work_order_id: uuid.UUID,
+    data: schemas.EmailDocument,
+    db: Session = Depends(get_db),
+    actor: WorkshopActor = Depends(job_editor),
+):
+    """Send the service report, the invoice basis or the job sheet as a PDF.
+    Who may send which is checked per document; 503 when e-mail is off."""
+    return emailing.email_document(db, actor, work_order_id, data.document, data.to, data.message)
 
 
 @router.get("/{work_order_id}/billing-check")

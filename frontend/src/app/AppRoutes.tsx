@@ -4,7 +4,7 @@ import { useApiClient } from "../api/query";
 import { WORKSHOP_ROLES, canManageDocuments, canManageUsers, canUseAiAssistant, hasOwnJobs, worksInTheField } from "../shared/roles";
 import type { AppUser } from "../shared/types";
 import Layout from "./Layout";
-import { PATHS, mayOpenOfficeView, myJobPath, startPath, warehousePath, warehouseTab, type OfficeView } from "./navigation";
+import { PATHS, maySetUp, mayOpenOfficeView, myJobPath, startPath, warehousePath, warehouseTab, type OfficeView } from "./navigation";
 
 // Each area is loaded when it is first opened, so a phone downloads only
 // what its user's pages need.
@@ -16,6 +16,7 @@ const KnowledgePage = lazy(() => import("../ai/KnowledgePage"));
 const MyJobsPage = lazy(() => import("../field/MyJobsPage"));
 const OfficePage = lazy(() => import("../office/OfficePage"));
 const WarehousePage = lazy(() => import("../warehouse/WarehousePage"));
+const SetupImportPage = lazy(() => import("../setup/SetupImportPage"));
 
 type Props = { user: AppUser; onLogout: () => void };
 
@@ -53,6 +54,11 @@ function OfficeRoute({ user, view }: { user: AppUser; view: OfficeView }) {
   return <OfficePage apiRequest={request} currentUser={user} view={view} />;
 }
 
+function SetupRoute({ user }: { user: AppUser }) {
+  const { request } = useApiClient();
+  return <SetupImportPage apiRequest={request} role={user.role} />;
+}
+
 function WarehouseRoute({ user }: { user: AppUser }) {
   const { request } = useApiClient();
   const navigate = useNavigate();
@@ -84,11 +90,15 @@ function AppRoutes({ user, onLogout }: Props) {
         <Route path="arbetsordrar" element={only(office, <OfficeRoute user={user} view="orders" />)} />
         <Route path="arbetsordrar/ny" element={only(office, <OfficeRoute user={user} view="new" />)} />
         <Route path="arbetsordrar/:jobId" element={only(office, <OfficeRoute user={user} view="orders" />)} />
-        <Route path="kunder" element={only(office, <OfficeRoute user={user} view="registry" />)} />
-        <Route path="priser" element={only(office, <OfficeRoute user={user} view="prices" />)} />
+        <Route path="schema" element={only(office, <OfficeRoute user={user} view="schedule" />)} />
+        <Route path="kunder/:customerId?" element={only(office, <OfficeRoute user={user} view="registry" />)} />
+        <Route path="maskiner" element={only(office, <OfficeRoute user={user} view="machines" />)} />
+        <Route path="foretaget" element={only(office, <OfficeRoute user={user} view="company" />)} />
+        <Route path="priser" element={only(office, <Navigate to={PATHS.company} replace />)} />
         <Route path="pyramid/:section?" element={only(office, <OfficeRoute user={user} view="pyramid" />)} />
 
         <Route path="lager/:tab?" element={only(workshop, <WarehouseRoute user={user} />)} />
+        <Route path="lagg-upp" element={only(maySetUp(user.role), <SetupRoute user={user} />)} />
 
         <Route path="ai/:conversationId?" element={only(canUseAiAssistant(user.role), <ChatPage role={user.role} />)} />
         <Route path="dokumentation" element={only(canManageDocuments(user.role), <KnowledgePage />)} />

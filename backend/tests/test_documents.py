@@ -8,6 +8,7 @@ from decimal import Decimal
 
 import pymupdf
 import pytest
+from PIL import Image
 from openpyxl import load_workbook
 from pydantic import ValidationError
 
@@ -418,7 +419,7 @@ def test_the_seller_is_printed_as_the_office_saved_it(shop, storage):
                "f_skatt": True, "address": "Verkstadsgatan 1, 123 45 Ort", "phone": "010-000 00 00",
                "email": "faktura@example.se", "bankgiro": "000-0000", "payment_terms": "30 dagar netto"}
     saved = ok(as_("office").put("/workshop/company-details", json=details))
-    assert saved == details
+    assert saved == {**details, "logo_version": None}
     assert as_("tech").put("/workshop/company-details", json=details).status_code == 403
     text = plain(pdf_text(as_("admin").get(f"/workshop/work-orders/{order['id']}/invoice-basis.pdf")))
     for expected in ("Testverkstan AB", "Org.nr 559999-0001", "Momsreg.nr SE559999000101", "Godkänd för F-skatt",
@@ -426,6 +427,77 @@ def test_the_seller_is_printed_as_the_office_saved_it(shop, storage):
         assert expected in text, expected
     assert "[FYLL I" not in text
     assert audit(as_, "company_details.changed")
+
+
+def test_the_company_page_saves_details_and_prices_with_one_click(shop):
+    _, _, as_ = shop
+    details = {"legal_name": "Ettklick AB", "org_number": "559999-0002", "f_skatt": True}
+    prices = {"hourly_rate": "950.00", "travel_rate": None, "callout_fee": "450.00", "mileage_rate": "7.00",
+              "vat_percent": "25.00"}
+    body = {"details": details, "prices": prices}
+    assert as_("tech").put("/workshop/company", json=body).status_code == 403
+    assert as_("lager").put("/workshop/company", json=body).status_code == 403
+    saved = ok(as_("office").put("/workshop/company", json=body))
+    assert saved["details"]["legal_name"] == "Ettklick AB"
+    assert saved["details"]["vat_number"] is None
+    assert saved["prices"]["hourly_rate"] == "950.00"
+    assert saved["prices"]["configured"] is True
+    assert ok(as_("tech").get("/workshop/prices"))["callout_fee"] == "450.00"
+    assert audit(as_, "company_details.changed")
+    assert audit(as_, "prices.changed")
+
+
+def test_a_bad_price_saves_nothing_of_the_company_page(shop):
+    _, _, as_ = shop
+    body = {"details": {"legal_name": "Halvsparat AB"},
+            "prices": {"hourly_rate": "-5", "vat_percent": "25"}}
+    assert as_("office").put("/workshop/company", json=body).status_code == 422
+    assert ok(as_("office").get("/workshop/company-details"))["legal_name"] is None
+
+
+def test_the_logo_is_stored_as_png_and_printed_on_both_documents(shop, storage):
+    _, users, as_ = shop
+    _, _, _, order = job_with_everything(as_, users, storage)
+    path = f"/workshop/work-orders/{order['id']}"
+    without = {kind: pdf_images(as_("admin").get(f"{path}/{kind}.pdf")) for kind in ("invoice-basis", "service-report")}
+    assert as_("office").get("/workshop/company-logo").status_code == 404
+
+    upload = {"file": ("logga.jpg", image_bytes("JPEG", size=(1800, 600)), "image/jpeg")}
+    assert as_("tech").put("/workshop/company-logo", files=upload).status_code == 403
+    saved = ok(as_("office").put("/workshop/company-logo", files=upload))
+    assert saved["logo_version"]
+
+    logo = as_("tech").get("/workshop/company-logo")
+    assert logo.status_code == 200
+    assert logo.headers["content-type"] == "image/png"
+    with Image.open(io.BytesIO(logo.content)) as image:
+        assert image.format == "PNG"
+        assert max(image.size) == 600
+    for kind, before in without.items():
+        response = as_("admin").get(f"{path}/{kind}.pdf")
+        with pymupdf.open(stream=response.content, filetype="pdf") as pdf:
+            pages = pdf.page_count
+        # The logo is at the top of every page.
+        assert pdf_images(response) == before + pages, kind
+
+    assert as_("office").put(
+        "/workshop/company-logo", files={"file": ("x.txt", b"not an image", "text/plain")},
+    ).status_code == 422
+    removed = ok(as_("office").delete("/workshop/company-logo"))
+    assert removed["logo_version"] is None
+    assert as_("office").get("/workshop/company-logo").status_code == 404
+    changes = [entry["details"]["logo"] for entry in audit(as_, "company_logo.changed")]
+    assert sorted(changes) == ["added", "removed"]
+
+
+def test_another_companys_logo_is_never_shown(shop, client):
+    _, _, as_ = shop
+    ok(as_("office").put("/workshop/company-logo", files={"file": ("l.png", image_bytes("PNG"), "image/png")}))
+    with TestingSessionLocal() as db:
+        other = create_tenant(db, name="Annan").id
+        stranger = create_user(db, other, role=UserRole.OFFICE.value).id
+    act_as(client, UserRole.OFFICE, other, stranger)
+    assert client.get("/workshop/company-logo").status_code == 404
 
 
 def test_customer_documents_never_show_purchase_prices_or_margins(shop, storage):

@@ -206,6 +206,13 @@ const BACKEND_MESSAGES: Record<string, string> = {
   "The data changed during the import; nothing was saved. Try again":
     "Uppgifterna ändrades under importen, så inget sparades. Försök igen.",
   "Run not found": "Körningen hittades inte.",
+  // Lägg upp lagret (backend/app/workshop/setup_import.py).
+  "Old Excel files (.xls) cannot be read; save the file as .xlsx or CSV":
+    "Gamla Excel-filer (.xls) kan inte läsas. Öppna filen i Excel och spara den som .xlsx eller CSV.",
+  "The file is neither an Excel workbook (.xlsx) nor a text file with columns":
+    "Filen är varken en Excel-fil (.xlsx) eller en CSV-fil med kolumner.",
+  "The file has no row with column names": "Filen har ingen rad med rubriker. Lägg rubrikerna på första raden.",
+  "The file has more than 20000 rows; split it": "Filen har fler än 20 000 rader. Dela upp den i flera filer.",
   "File not found": "Körningen har ingen fil.",
 };
 

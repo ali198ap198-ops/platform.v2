@@ -1,7 +1,8 @@
 import { useMemo, useState, type FormEvent } from "react";
 import LotSearchResults from "./LotSearchResults";
 import LotTracePanel from "./LotTracePanel";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
+import { PATHS } from "../app/navigation";
 import type { Part, PartCreate, StockLocation, StockLot, WorkshopUser } from "../shared/types";
 import { workshopErrorMessage } from "../shared/messages";
 import { buildPartSearchIndex, searchParts } from "./partSearch";
@@ -314,6 +315,11 @@ function PartsTab({
             <button type="button" className="panel-primary-button" onClick={() => setCreating(true)}>
               Ny artikel
             </button>
+          )}
+          {canManage && !creating && (
+            <Link className="button" to={`${PATHS.setup}?lista=parts`}>
+              Läs in från fil
+            </Link>
           )}
         </div>
 

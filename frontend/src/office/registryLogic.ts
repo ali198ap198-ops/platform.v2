@@ -1,7 +1,7 @@
 // Pure helpers for customers and machine cards (backend/app/workshop/
 // registry_service.py), tested in tests/registry.test.ts.
 
-import type { Customer, Machine } from "../shared/jobTypes";
+import type { Customer, Job, Machine } from "../shared/jobTypes";
 import { formatPercent, moneyInput, parseMoney, parsePercent } from "./billingLogic.ts";
 
 export type CustomerForm = {
@@ -145,4 +145,51 @@ export function activeMachines(machines: Machine[], customers: Customer[], keep:
   return machines
     .filter((m) => m.id === keep || (!m.archived_at && !archivedOwners.has(m.customer_id)))
     .sort((a, b) => a.machine_number.localeCompare(b.machine_number, "sv"));
+}
+
+/** What a customer's row in the list says about them: how many active
+ * machines, open jobs (not yet completed) and jobs waiting for invoicing. */
+export type CustomerSummary = { machines: number; open: number; toInvoice: number };
+
+export function customerSummaries(
+  machines: Pick<Machine, "id" | "customer_id" | "archived_at">[],
+  jobs: Pick<Job, "machine_id" | "status">[],
+): Map<string, CustomerSummary> {
+  const summaries = new Map<string, CustomerSummary>();
+  const ownerOf = new Map<string, string>();
+  const of = (customerId: string) => {
+    let summary = summaries.get(customerId);
+    if (!summary) {
+      summary = { machines: 0, open: 0, toInvoice: 0 };
+      summaries.set(customerId, summary);
+    }
+    return summary;
+  };
+  for (const machine of machines) {
+    ownerOf.set(machine.id, machine.customer_id);
+    if (!machine.archived_at) of(machine.customer_id).machines += 1;
+  }
+  for (const job of jobs) {
+    const owner = job.machine_id ? ownerOf.get(job.machine_id) : undefined;
+    if (!owner) continue;
+    if (job.status === "completed") of(owner).toInvoice += 1;
+    else if (job.status !== "invoiced") of(owner).open += 1;
+  }
+  return summaries;
+}
+
+/** "2 maskiner · 1 öppet jobb · 1 att fakturera" */
+export function customerSummaryText(summary: CustomerSummary | undefined): string {
+  const s = summary ?? { machines: 0, open: 0, toInvoice: 0 };
+  const parts = [s.machines === 0 ? "Inga maskiner" : s.machines === 1 ? "1 maskin" : `${s.machines} maskiner`];
+  if (s.open) parts.push(s.open === 1 ? "1 öppet jobb" : `${s.open} öppna jobb`);
+  if (s.toInvoice) parts.push(`${s.toInvoice} att fakturera`);
+  return parts.join(" · ");
+}
+
+/** The town of an address such as "Industrivägen 4, 745 37 Enköping". */
+export function townOf(address: string | null): string {
+  if (!address) return "";
+  const last = address.split(",").pop()?.trim() ?? "";
+  return last.replace(/^\d{3}\s?\d{2}\s+/, "");
 }

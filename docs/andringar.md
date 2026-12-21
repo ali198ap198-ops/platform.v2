@@ -59,7 +59,16 @@ varje pull request och i [`PROJECT_GUIDE.md`](../PROJECT_GUIDE.md).
 | [#36](https://github.com/ali198ap198-ops/platform.v2/pull/36) | Inloggning: visa lösenord, "Glömt lösenordet?", länk till Kom igång; formulär från webbplatsen sparas på servern och syns för plattformsadministratören. |
 | [#37](https://github.com/ali198ap198-ops/platform.v2/pull/37) | "Skicka feedback" heter nu "Rapportera ett problem", och administratörens sida "Rapporterade problem". |
 | [#40](https://github.com/ali198ap198-ops/platform.v2/pull/40) | Fakturaunderlaget delas in i kategorier: Arbete, Resor och Material, med delsumma för Resor och Material. Samma indelning i PDF:en och i "Kopiera underlag". |
-| Denna | Fakturaunderlagen säger vem, när och vad: kundnummer, beställning, arbetsdatum och tekniker i PDF:en, i "Kopiera underlag" och hos kontoret; Pyramid-filen får också adress, villkor, momssats, registreringsnummer och radtyp (Arbete, Resor, Material) som standard, och text på flera rader blir en rad i CSV. Nya fält går att välja i Pyramid-inställningarna. |
+| [#42](https://github.com/ali198ap198-ops/platform.v2/pull/42) | Fakturaunderlagen säger vem, när och vad: kundnummer, beställning, arbetsdatum och tekniker i PDF:en, i "Kopiera underlag" och hos kontoret; Pyramid-filen får också adress, villkor, momssats, registreringsnummer och radtyp (Arbete, Resor, Material) som standard, och text på flera rader blir en rad i CSV. Nya fält går att välja i Pyramid-inställningarna. |
+| [#53](https://github.com/ali198ap198-ops/platform.v2/pull/53) | Design: exempeltext i tomma fält ser inte längre ifylld ut; kontorets och lagrets flikar ligger på en rad i mobilen. |
+| [#54](https://github.com/ali198ap198-ops/platform.v2/pull/54) | Kundlista: tryck på en kund och se kontaktuppgifter, maskinerna den äger och alla dess arbetsordrar (`/kunder/<id>`). |
+| [#55](https://github.com/ali198ap198-ops/platform.v2/pull/55) | Företaget (`/foretaget`, ersätter Priser): logga, företagsuppgifter och priser på en sida med en Spara-knapp. Loggan står överst på servicerapporter och fakturaunderlag. |
+| [#56](https://github.com/ali198ap198-ops/platform.v2/pull/56) | E-post från appen: "Skicka med e-post" på en order skickar servicerapporten eller fakturaunderlaget till kunden och arbetsordern (ny PDF) till teknikern; en dags arbetsordrar till varje tekniker i ett mejl. SMTP i `.env`; utan server bara i loggen (utveckling) eller avstängt (produktion). |
+| [#57](https://github.com/ali198ap198-ops/platform.v2/pull/57) | Lägg upp lagret (`/lagg-upp`): läs in artiklar med saldo och beställningspunkt, kunder och maskiner från Excel (.xlsx) eller CSV i vilket vanligt format som helst. Appen föreslår kolumnerna från rubrikerna (Winbas, Pyramid, egna), kontrollerar hela filen och sparar allt eller inget. Startsaldo bara för nya artiklar; maskiner kopplas till ägaren på kundnummer eller namn och en ny ägare blir kund. "Läs in från fil" på Kunder, Maskiner och Artiklar. Ingen migrering. |
+| [#58](https://github.com/ali198ap198-ops/platform.v2/pull/58) | Schema (`/schema`, flik under Arbetsordrar): teknikernas vecka med en rad per tekniker och en kolumn per dag. Dra ett jobb till en tekniker och dag, eller tryck på jobbet och välj; "Att planera" visar jobb utan dag och försenade. Kuvertet vid en dag mejlar dagens arbetsordrar till varje tekniker. Helgen visas på begäran; på lördag och söndag öppnar nästa vecka. Bara frontend. |
+| [#59](https://github.com/ali198ap198-ops/platform.v2/pull/59) | Företagets logga syns i menyn under Fältkoll för alla i verkstaden, och byts direkt när en ny sparas under Företaget. Bara frontend. |
+| [#60](https://github.com/ali198ap198-ops/platform.v2/pull/60) | "Skicka med e-post": välj själv vem mejlet går till. Under Till finns knappar för kunden, Mig själv och varje tekniker (tryck för att lägga till eller ta bort), och vilken adress som helst kan skrivas in, flera med komma. Bara frontend. |
+| [#61](https://github.com/ali198ap198-ops/platform.v2/pull/61) | Lägg upp lagret känner igen exporter från Winbas och Pyramid utan att något väljs: deras egna kolumnnamn (Winbas: Nummer, Lagersaldo, Pris 1, Beställningspunkt; Pyramid: Artikelkod, Saldo, Kalkylpris, Pris exkl, Kundkod), rubrikraden hittas även under en titel, kolumner utan bra rubrik gissas från innehållet (e-post, org.nr, telefon, postnummer, "123 45 Ort", reg.nr, årsmodell, enhet). Visar "Filen känns igen som en export från …" och "Gissad utifrån innehållet". Ingen migration. |
 
 ## Databasen
 
@@ -86,6 +95,7 @@ downgrade som är provad i CI; vad en downgrade raderar står i
 | `dda550f4fb15` | Inköp: leverantörer, inköpsorder, maxnivå och leverantör per artikel |
 | `a43507b2f531` | Nivåer per servicebil och planerat material på jobb |
 | `558f30400d5f` | Förfrågningar från webbplatsen |
+| `a8f2c6e1d9b4` | Företagets logga (downgrade raderar loggan) |
 
 ## Beslut som Ali har tagit
 

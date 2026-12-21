@@ -12,6 +12,7 @@ from app.workshop.routers import (
     refill,
     registry,
     reports,
+    setup_import,
     stock,
     stock_counts,
     work_orders,
@@ -22,6 +23,6 @@ router = APIRouter(prefix="/workshop", tags=["Workshop"])
 
 for module in (
     work_orders, parts, lots, stock, locations, reconciliations, stock_counts, registry, reports, integration,
-    purchasing, refill,
+    purchasing, refill, setup_import,
 ):
     router.include_router(module.router)
