@@ -1,7 +1,7 @@
 // Where everything is: the app's addresses, the menu for each role and the
 // page a role starts on. Pure, so tests/navigation.test.ts can check it.
 
-import { WORKSHOP_ROLES, can, canManageDocuments, canManageUsers, canUseAiAssistant, hasOwnJobs, worksInTheField, type UserRole } from "../shared/roles.ts";
+import { WORKSHOP_ROLES, can, canManageDocuments, canManageFeedback, canManageUsers, canUseAiAssistant, canViewAuditLog, hasOwnJobs, worksInTheField, type UserRole } from "../shared/roles.ts";
 
 export const PATHS = {
   myJobs: "/jobb",
@@ -81,14 +81,10 @@ export function navigationFor(role: UserRole): NavItem[] {
   const demo = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env?.VITE_DEMO === "1";
   if ((!demo || WORKSHOP_ROLES.includes(role)) && canUseAiAssistant(role)) items.push({ key: "chat", label: "AI-assistent", path: PATHS.chat });
   if (!demo && canManageDocuments(role)) items.push({ key: "documents", label: "Dokumentation", path: PATHS.documents });
-  if (canManageUsers(role)) {
-    items.push(
-      { key: "users", label: "Användare", path: PATHS.users },
-      { key: "audit", label: "Ändringslogg", path: PATHS.audit },
-      // What users sent with "Rapportera ett problem".
-      { key: "feedback", label: "Rapporterade problem", path: PATHS.feedback },
-    );
-  }
+  if (canManageUsers(role)) items.push({ key: "users", label: "Användare", path: PATHS.users });
+  if (canViewAuditLog(role)) items.push({ key: "audit", label: "Ändringslogg", path: PATHS.audit });
+  // What users sent with "Rapportera ett problem".
+  if (canManageFeedback(role)) items.push({ key: "feedback", label: "Rapporterade problem", path: PATHS.feedback });
   return items;
 }
 

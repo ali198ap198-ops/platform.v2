@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { RefreshCw, Users } from "lucide-react";
 import { useApiClient, useApiQuery } from "../api/query";
-import { TENANT_MANAGED_ROLES, assignableRoles, canChangeRole, roleLabel, type UserRole } from "../shared/roles";
+import { TENANT_MANAGED_ROLES, assignableRoles, canChangeRole, companyManagedRoles, roleLabel, type UserRole } from "../shared/roles";
 import type { AppUser } from "../shared/types";
 
 function errorText(error: unknown, fallback: string): string {
@@ -15,7 +15,10 @@ type Props = { currentUser: AppUser };
 function UsersPage({ currentUser }: Props) {
   const { request } = useApiClient();
   const users = useApiQuery<AppUser[]>("/users");
-  const tenantAdmin = currentUser.role === "customer_admin";
+  // The company's own user administrator (administrator or workshop
+  // manager) gives only the roles below them, in their own company.
+  const companyRoles = companyManagedRoles(currentUser.role);
+  const tenantAdmin = companyRoles !== null;
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState<UserRole>(tenantAdmin ? "technician" : "customer_admin");
@@ -63,7 +66,7 @@ function UsersPage({ currentUser }: Props) {
     }
   }
 
-  const creatable = tenantAdmin ? TENANT_MANAGED_ROLES : (["platform_admin", "customer_admin", ...TENANT_MANAGED_ROLES] as UserRole[]);
+  const creatable = companyRoles ?? (["platform_admin", "customer_admin", "workshop_manager", ...TENANT_MANAGED_ROLES] as UserRole[]);
   const loadError = users.error !== null ? errorText(users.error, "Kunde inte hämta användarna.") : "";
   return (
     <div className="page">
@@ -201,7 +204,7 @@ function UsersPage({ currentUser }: Props) {
                             type="button"
                             className={`button ${user.is_active ? "danger" : "secondary"}`}
                             onClick={() => void change(user, "status", { is_active: !user.is_active }, "Kunde inte ändra kontostatus.")}
-                            disabled={isSelf || busy || (tenantAdmin && !TENANT_MANAGED_ROLES.includes(user.role))}
+                            disabled={isSelf || busy || (companyRoles !== null && !companyRoles.includes(user.role))}
                           >
                             {user.is_active ? "Inaktivera" : "Aktivera"}
                           </button>

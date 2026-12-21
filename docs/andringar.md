@@ -69,6 +69,7 @@ varje pull request och i [`PROJECT_GUIDE.md`](../PROJECT_GUIDE.md).
 | [#59](https://github.com/ali198ap198-ops/platform.v2/pull/59) | Företagets logga syns i menyn under Fältkoll för alla i verkstaden, och byts direkt när en ny sparas under Företaget. Bara frontend. |
 | [#60](https://github.com/ali198ap198-ops/platform.v2/pull/60) | "Skicka med e-post": välj själv vem mejlet går till. Under Till finns knappar för kunden, Mig själv och varje tekniker (tryck för att lägga till eller ta bort), och vilken adress som helst kan skrivas in, flera med komma. Bara frontend. |
 | [#61](https://github.com/ali198ap198-ops/platform.v2/pull/61) | Lägg upp lagret känner igen exporter från Winbas och Pyramid utan att något väljs: deras egna kolumnnamn (Winbas: Nummer, Lagersaldo, Pris 1, Beställningspunkt; Pyramid: Artikelkod, Saldo, Kalkylpris, Pris exkl, Kundkod), rubrikraden hittas även under en titel, kolumner utan bra rubrik gissas från innehållet (e-post, org.nr, telefon, postnummer, "123 45 Ort", reg.nr, årsmodell, enhet). Visar "Filen känns igen som en export från …" och "Gissad utifrån innehållet". Ingen migration. |
+| [#63](https://github.com/ali198ap198-ops/platform.v2/pull/63) | Ny roll **Verkmästare** (`workshop_manager`): leder kontoret, lagret och teknikerna, godkänner inventeringar och lägger till användare i sitt eget företag (kontor, lager, tekniker, läsare), men ser inte ändringsloggen eller rapporterade problem. Nya behörigheter `view_audit_log` och `manage_feedback` (bara administratören). Administratören kan göra någon till verkmästare. Migration `f1b7c3e9a2d4` (ck_users_role). |
 
 ## Databasen
 
@@ -109,6 +110,8 @@ downgrade som är provad i CI; vad en downgrade raderar står i
 - Administratören ser och får göra allt i företaget: kontorets
   arbetsordrar, lagret, Pyramid, användarna och även teknikerns "Mina
   jobb".
+- Verkmästaren leder verkstaden och lägger till användare i sitt företag,
+  men ändringsloggen och de rapporterade problemen är bara administratörens.
 - Domänen är `havra.se`, registrerad hos Strato; appen ligger på
   `app.havra.se`.
 - Servern är en VPS hos GleSYS i Sverige, till en början utan lokal AI.

@@ -1,7 +1,7 @@
 import { Suspense, lazy, type ReactNode } from "react";
 import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router";
 import { useApiClient } from "../api/query";
-import { WORKSHOP_ROLES, canManageDocuments, canManageUsers, canUseAiAssistant, hasOwnJobs, worksInTheField } from "../shared/roles";
+import { WORKSHOP_ROLES, canManageDocuments, canManageFeedback, canManageUsers, canViewAuditLog, canUseAiAssistant, hasOwnJobs, worksInTheField } from "../shared/roles";
 import type { AppUser } from "../shared/types";
 import Layout from "./Layout";
 import { PATHS, maySetUp, mayOpenOfficeView, myJobPath, startPath, warehousePath, warehouseTab, type OfficeView } from "./navigation";
@@ -103,8 +103,8 @@ function AppRoutes({ user, onLogout }: Props) {
         <Route path="ai/:conversationId?" element={only(canUseAiAssistant(user.role), <ChatPage role={user.role} />)} />
         <Route path="dokumentation" element={only(canManageDocuments(user.role), <KnowledgePage />)} />
         <Route path="anvandare" element={only(canManageUsers(user.role), <UsersPage currentUser={user} />)} />
-        <Route path="andringslogg" element={only(canManageUsers(user.role), <AuditLogPage />)} />
-        <Route path="feedback" element={only(canManageUsers(user.role), <FeedbackPage role={user.role} />)} />
+        <Route path="andringslogg" element={only(canViewAuditLog(user.role), <AuditLogPage />)} />
+        <Route path="feedback" element={only(canManageFeedback(user.role), <FeedbackPage role={user.role} />)} />
 
         <Route path="*" element={<NotFound user={user} />} />
       </Route>

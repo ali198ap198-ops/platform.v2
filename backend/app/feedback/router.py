@@ -23,7 +23,7 @@ from app.workshop import part_images
 
 router = APIRouter(prefix="/feedback", tags=["Feedback"])
 
-administrator = require_permission(Permission.MANAGE_USERS)
+administrator = require_permission(Permission.MANAGE_FEEDBACK)
 
 FeedbackKind = Literal["problem", "idea", "question"]
 FeedbackStatus = Literal["new", "done"]
@@ -162,7 +162,7 @@ def get_image(
     db: Session = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
 ):
-    scope = _scope(user) if has_permission(user.role, Permission.MANAGE_USERS) else {
+    scope = _scope(user) if has_permission(user.role, Permission.MANAGE_FEEDBACK) else {
         "tenant_id": None, "all_tenants": False,
     }
     path = service.image_file(db, feedback_id, user_id=uuid.UUID(user.user_id), **scope)

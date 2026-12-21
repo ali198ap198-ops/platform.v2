@@ -32,6 +32,8 @@ describe("navigationFor", () => {
     assert.deepEqual(labels("viewer"), ["Arbetsordrar", "Lager"]);
     // The administrator has everything: the office's list and "Mina jobb".
     assert.deepEqual(labels("customer_admin"), ["Arbetsordrar", "Mina jobb", "Lager", "Lägg upp lagret", "AI-assistent", "Dokumentation", "Användare", "Ändringslogg", "Rapporterade problem"]);
+    // The workshop manager leads everything but sees no audit log or problem reports.
+    assert.deepEqual(labels("workshop_manager"), ["Arbetsordrar", "Mina jobb", "Lager", "Lägg upp lagret", "AI-assistent", "Dokumentation", "Användare"]);
     // No workshop data for a platform administrator.
     assert.deepEqual(labels("platform_admin"), ["AI-assistent", "Dokumentation", "Användare", "Ändringslogg", "Rapporterade problem"]);
   });

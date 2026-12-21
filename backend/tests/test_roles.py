@@ -433,16 +433,91 @@ def test_customer_admin_holds_every_workshop_permission():
 
 
 def test_only_administrators_approve_stock_counts():
-    """Warehouse workers count; an administrator approves (segregation of duties)."""
+    """Warehouse workers count; an administrator or the workshop manager
+    approves (segregation of duties)."""
     holders = {role for role in UserRole if has_permission(role, Permission.APPROVE_COUNTS)}
 
-    assert holders == {UserRole.PLATFORM_ADMIN, ADMIN}
+    assert holders == {UserRole.PLATFORM_ADMIN, ADMIN, UserRole.WORKSHOP_MANAGER}
 
 
-def test_only_admins_manage_users():
+def test_only_admins_and_workshop_managers_manage_users():
     holders = {role for role in UserRole if has_permission(role, Permission.MANAGE_USERS)}
 
-    assert holders == {UserRole.PLATFORM_ADMIN, ADMIN}
+    assert holders == {UserRole.PLATFORM_ADMIN, ADMIN, UserRole.WORKSHOP_MANAGER}
+
+
+def test_workshop_manager_sees_no_audit_log_or_problem_reports():
+    """The workshop manager has the administrator's workshop permissions
+    but not the audit log or the problem reports."""
+    for permission in (Permission.VIEW_AUDIT_LOG, Permission.MANAGE_FEEDBACK):
+        holders = {role for role in UserRole if has_permission(role, permission)}
+        assert holders == {UserRole.PLATFORM_ADMIN, ADMIN}
+    assert ROLE_PERMISSIONS[UserRole.WORKSHOP_MANAGER] == ROLE_PERMISSIONS[ADMIN] - {
+        Permission.VIEW_AUDIT_LOG, Permission.MANAGE_FEEDBACK,
+    }
+
+
+def test_workshop_manager_adds_users_below_them_in_their_own_company(client):
+    from app.security.dependencies import CurrentUser, get_current_user
+    from app.tenants.db_models import TenantDB
+
+    with TestingSessionLocal() as db:
+        tenant = TenantDB(id=uuid.uuid4(), name="Agro", slug=f"a-{uuid.uuid4().hex[:6]}")
+        other = TenantDB(id=uuid.uuid4(), name="Annan", slug=f"o-{uuid.uuid4().hex[:6]}")
+        db.add_all([tenant, other])
+        db.commit()
+        tenant_id, other_id = tenant.id, other.id
+        manager_id = create_user(db, tenant_id, role=UserRole.WORKSHOP_MANAGER.value).id
+        admin_id = create_user(db, tenant_id, role=ADMIN.value).id
+        stranger_id = create_user(db, other_id, role=OFFICE.value).id
+
+    client.app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+        user_id=str(manager_id), role=UserRole.WORKSHOP_MANAGER, tenant_id=str(tenant_id),
+    )
+
+    for role in TENANT_MANAGED_ROLES:
+        created = client.post("/users", json={
+            "email": f"{role.value}@agro.se", "password": "Starkt-Lösen-2026", "role": role.value,
+            "tenant_id": str(other_id),
+        })
+        assert created.status_code == 200, created.text
+        # Always the manager's own company, whatever the request says.
+        assert created.json()["tenant_id"] == str(tenant_id)
+    for role in (ADMIN, UserRole.WORKSHOP_MANAGER):
+        refused = client.post("/users", json={
+            "email": f"x-{role.value}@agro.se", "password": "Starkt-Lösen-2026", "role": role.value,
+        })
+        assert refused.status_code == 403
+
+    listed = client.get("/users")
+    assert listed.status_code == 200
+    assert {user["tenant_id"] for user in listed.json()} == {str(tenant_id)}
+    # Not the administrator, not someone in another company.
+    assert client.patch(f"/users/{admin_id}/status", json={"is_active": False}).status_code == 403
+    assert client.patch(f"/users/{stranger_id}/role", json={"role": "viewer"}).status_code == 403
+    assert client.get("/audit-log").status_code == 403
+    assert client.get("/feedback").status_code == 403
+    assert client.get("/feedback/count").status_code == 403
+
+
+def test_customer_admin_can_make_a_workshop_manager(client):
+    from app.security.dependencies import CurrentUser, get_current_user
+    from app.tenants.db_models import TenantDB
+
+    with TestingSessionLocal() as db:
+        tenant = TenantDB(id=uuid.uuid4(), name="Firma", slug=f"f-{uuid.uuid4().hex[:6]}")
+        db.add(tenant)
+        db.commit()
+        tenant_id = tenant.id
+        admin_id = create_user(db, tenant_id, role=ADMIN.value).id
+        office_id = create_user(db, tenant_id, role=OFFICE.value).id
+
+    client.app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+        user_id=str(admin_id), role=ADMIN, tenant_id=str(tenant_id),
+    )
+    promoted = client.patch(f"/users/{office_id}/role", json={"role": "workshop_manager"})
+    assert promoted.status_code == 200, promoted.text
+    assert promoted.json()["role"] == "workshop_manager"
 
 
 def test_unknown_role_has_no_permissions():
