@@ -37,6 +37,29 @@ export const DEMO_USERS: [string, UserRole][] = [
   ["revisor@demo.se", "viewer"],
 ];
 
+// Real people invited to try the demo, each with their own password. They
+// are in every copy of the demo data, also copies saved before they were
+// added (addInvitedUsers).
+export const INVITED_USERS: [string, UserRole, string][] = [
+  ["verkmastare@agrohill.se", "workshop_manager", "Patrik123"],
+];
+
+/** Adds the invited accounts that a copy of the data does not have yet,
+ * and gives an invited account the role it is invited with. */
+export function addInvitedUsers(state: State): State {
+  for (const [email, role, password] of INVITED_USERS) {
+    const existing = state.users.find((user) => user.email === email);
+    if (existing) {
+      existing.role = role;
+      continue;
+    }
+    const user: User = { id: newId(), email, role, is_active: true, password };
+    state.users.push(user);
+    record(state, "user.created", null, "user", user.id, { email, role, via: "demodata" });
+  }
+  return state;
+}
+
 const CUSTOMERS: Record<string, [string, string, string, string | null]> = {
   ekholm: ["Ekholms Åkeri AB", "070-174 06 11", "Industrivägen 4, 745 37 Enköping", "10045"],
   lindqvist: ["Lindqvist Lantbruk", "070-174 06 27", "Gammelgården 2, 749 51 Grillby", "10112"],
@@ -261,6 +284,7 @@ export function seedState(): State {
     users.set(email, user);
     record(state, "user.created", null, "user", user.id, { email, role, via: "demodata" });
   }
+  addInvitedUsers(state);
   const userOf = (email: string): User => {
     const user = users.get(email);
     if (!user) throw new Error(`No demo user ${email}`);

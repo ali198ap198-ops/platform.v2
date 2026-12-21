@@ -53,7 +53,7 @@ const WORK_ORDER_INVOICED = "The work order is already invoiced";
 const JOB_CLOSED_FOR_CHARGES = "Travel can be changed until the job is completed. The office adjusts it after that.";
 const NOT_YOURS = "Only the one who added it, or the office, can remove it";
 const MAX_ACTION_AGE_MS = 30 * 86_400_000;
-const ASSIGNABLE = ["technician", "warehouse", "customer_admin"];
+const ASSIGNABLE = ["technician", "warehouse", "customer_admin", "workshop_manager"];
 
 export function getOrder(state: State, id: string): WorkOrder {
   const order = state.workOrders.find((item) => item.id === id);

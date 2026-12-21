@@ -9,7 +9,7 @@
 // does not answer either, so the app's offline mode can be tried.
 
 import { STATE_VERSION, type State } from "./core.ts";
-import { seedState } from "./seed.ts";
+import { addInvitedUsers, seedState } from "./seed.ts";
 import { handle, type Cookie, type DemoAnswer, type Upload } from "./server.ts";
 
 const STORAGE_KEY = "faltkoll-demo-state";
@@ -86,7 +86,7 @@ function parseState(raw: unknown): State | null {
   if (typeof raw !== "string") return null;
   try {
     const parsed = JSON.parse(raw) as State;
-    return parsed && parsed.version === STATE_VERSION ? parsed : null;
+    return parsed && parsed.version === STATE_VERSION ? addInvitedUsers(parsed) : null;
   } catch {
     return null;
   }

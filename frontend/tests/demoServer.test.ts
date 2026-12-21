@@ -33,7 +33,7 @@ async function signedIn(email: string) {
 describe("demo API", () => {
   it("has the demo workshop", () => {
     const state = seedState();
-    assert.deepEqual(state.users.map((user) => user.email).sort(), ["admin@demo.se", "kontor@demo.se", "lager@demo.se", "patrik@demo.se", "revisor@demo.se", "sara@demo.se"]);
+    assert.deepEqual(state.users.map((user) => user.email).sort(), ["admin@demo.se", "kontor@demo.se", "lager@demo.se", "patrik@demo.se", "revisor@demo.se", "sara@demo.se", "verkmastare@agrohill.se"]);
     assert.deepEqual(state.workOrders.map((order) => order.order_number).sort(), ["1000", "1001", "1002", "1003", "1004", "1005", "1006"]);
     assert.equal(state.workOrders.find((order) => order.order_number === "1000")?.status, "invoiced");
     assert.equal(state.workOrders.find((order) => order.order_number === "1006")?.status, "completed");
@@ -202,5 +202,17 @@ describe("demo API", () => {
     assert.equal(sent.status, 200);
     assert.deepEqual(sent.json, { sent_to: ["kund@exempel.se"], mode: "log" });
     assert.ok(kontor.state().audit.some((entry) => entry.action === "work_order.emailed"));
+  });
+  it("lets the invited workshop manager lead the workshop but not read the audit log or problem reports", async () => {
+    const b = browser();
+    const manager = { ...b, token: ((await b.login("verkmastare@agrohill.se", "Patrik123")).json as { access_token: string }).access_token };
+    const send = (method: string, url: string, body?: object) =>
+      manager.send({ method, url, token: manager.token, text: body ? JSON.stringify(body) : "" });
+    assert.equal(manager.state().users.find((user) => user.email === "verkmastare@agrohill.se")?.role, "workshop_manager");
+    assert.equal((await send("GET", "/audit-log")).status, 403);
+    assert.equal((await send("GET", "/feedback")).status, 403);
+    assert.equal((await send("GET", "/workshop/work-orders")).status, 200);
+    assert.equal((await send("POST", "/users", { email: "mek@agrohill.se", password: "Starkt-Lösen-2026", role: "technician" })).status, 200);
+    assert.equal((await send("POST", "/users", { email: "chef@agrohill.se", password: "Starkt-Lösen-2026", role: "customer_admin" })).status, 403);
   });
 });

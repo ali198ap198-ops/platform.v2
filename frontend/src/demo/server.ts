@@ -205,7 +205,8 @@ const stockCounter: Permission[] = ["count_stock"];
 const countApprover: Permission[] = ["approve_counts"];
 const integrator: Permission[] = ["manage_integrations"];
 const purchaser: Permission[] = ["manage_parts", "receive_goods"];
-const administrator: Permission[] = ["manage_users"];
+const auditReader: Permission[] = ["view_audit_log"];
+const feedbackManager: Permission[] = ["manage_feedback"];
 // Signed in, whatever the role.
 const anyone: Permission[] = [];
 
@@ -275,7 +276,7 @@ route("POST", "/users/{user_id}/password", anyone, (c) => {
   resetPassword(c.state, c.user, param(c, 0), c.body);
   return noContent;
 });
-route("GET", "/audit-log", administrator, (c) => auditLog(c.state, c.query));
+route("GET", "/audit-log", auditReader, (c) => auditLog(c.state, c.query));
 
 // --- Work orders ---
 const W = "/workshop/work-orders";
@@ -326,12 +327,12 @@ route("POST", "/feedback", anyone, (c) => {
   return created(sendFeedback(c.state, c.user, formBody(c), image));
 });
 route("GET", "/feedback/mine", anyone, (c) => myFeedback(c.state, c.user));
-route("GET", "/feedback", administrator, (c) => listFeedback(c.state, c.query));
-route("GET", "/feedback/count", administrator, (c) => countFeedback(c.state));
+route("GET", "/feedback", feedbackManager, (c) => listFeedback(c.state, c.query));
+route("GET", "/feedback/count", feedbackManager, (c) => countFeedback(c.state));
 route("GET", "/feedback/{feedback_id}/image", anyone, (c) =>
-  fileAnswer(dataUrlFile(feedbackImage(c.state, c.user, param(c, 0), c.can("manage_users")), `${param(c, 0)}.webp`), true),
+  fileAnswer(dataUrlFile(feedbackImage(c.state, c.user, param(c, 0), c.can("manage_feedback")), `${param(c, 0)}.webp`), true),
 );
-route("PATCH", "/feedback/{feedback_id}", administrator, (c) => updateFeedback(c.state, c.user, param(c, 0), c.body));
+route("PATCH", "/feedback/{feedback_id}", feedbackManager, (c) => updateFeedback(c.state, c.user, param(c, 0), c.body));
 
 // --- Customers, machines, prices, people ---
 const S = "/workshop";

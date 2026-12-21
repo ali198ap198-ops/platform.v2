@@ -533,7 +533,7 @@ function stockCountForNegative(state: State, actor: Actor) {
     [...parts.values()].map(partSource).slice(0, 20));
 }
 
-const ASSIGNABLE = ["technician", "warehouse", "customer_admin"];
+const ASSIGNABLE = ["technician", "warehouse", "customer_admin", "workshop_manager"];
 
 function leastLoadedTechnician(state: State): [string, string, number] | null {
   const load = (id: string) => state.workOrders.filter((o) => o.assigned_to === id && !CLOSED.includes(o.status)).length;
