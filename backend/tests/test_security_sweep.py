@@ -24,6 +24,7 @@ from app.core.config import settings
 from app.main import app
 from app.security.permissions import UserRole
 from app.workshop import reports
+from app.workshop.addons.switches import ADDONS
 from app.workshop.models import StockBalanceDB, StockLotBalanceDB, StockMovementDB
 from conftest import TestingSessionLocal
 from test_billing import ok
@@ -43,7 +44,10 @@ UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 
 # What the ids in the addresses are the ids of. A new name has to be added.
 TABLES = {
-    "action": None, "entity": None, "file_format": None,
+    "action": None, "addon_key": None, "entity": None, "file_format": None,
+    "basis_document_id": "addon_basis_documents", "claim_id": "addon_warranty_claims", "decision_id": "addon_basis_decisions",
+    "identification_id": "addon_identifications", "kit_id": "addon_kits", "question_id": "addon_questions", "quote_id": "addon_quotes",
+    "shipment_id": "addon_shipments",
     "barcode_id": "part_barcodes", "campaign_id": "campaigns", "charge_id": "work_order_charges", "check_id": "work_order_checks",
     "chemical_id": "chemicals", "conversation_id": "conversations", "count_id": "stock_counts", "customer_id": "customers",
     "day_id": "work_days", "deviation_id": "deviations", "document_id": "knowledge_documents", "feedback_id": "feedback",
@@ -55,7 +59,10 @@ TABLES = {
     "tenant_id": "tenants", "thread": "users", "unknown_id": "stock_count_unknowns", "user_id": "users", "work_order_id": "work_orders",
 }
 NOT_IN_THE_DEMO = {"check_id", "conversation_id", "document_id", "proposal_id", "reconciliation_id", "request_id"}
-WORDS = {"file_format": "csv", "entity": "parts", "action": "approve"}
+# The add-ons of Tillägg are off in the demo; tests/test_addons.py has one
+# company ask for another's.
+NOT_IN_THE_DEMO |= {name for name, table in TABLES.items() if (table or "").startswith("addon_")}
+WORDS = {"file_format": "csv", "entity": "parts", "action": "approve", "addon_key": "nothing"}
 
 
 def addresses(routes=None, prefix=""):
@@ -139,6 +146,8 @@ def test_a_stranger_reads_and_changes_nothing(demo):
     client, _ = demo
     stranger_id, users, as_ = new_shop(client)
     as_("admin").get("/workshop/locations")
+    for key in ADDONS:
+        ok(as_("admin").put(f"/workshop/addons/switches/{key}", json={"enabled": True}))
     with TestingSessionLocal() as db:
         # Everything that is not the stranger's own.
         own = {str(stranger_id)} | {str(each) for each in users.values()}

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useLocation, useOutletContext } from "react-router";
 import { useApiQuery } from "../api/query";
 import type { FrameActions } from "../app/Layout";
+import { ADDONS_PATH } from "../addons/addons";
 import { PATHS, SETTINGS_IDS, chosenStart, maySetUp, pyramidPath, saveStart, startChoices, type SettingsGroup } from "../app/navigation";
 import { THEME_CHOICES, THEME_LABELS, applyTheme, readTheme, type ThemeChoice } from "../design/theme";
 import { isComputer } from "../design/size";
@@ -99,6 +100,7 @@ function CompanyGroup() {
           </>
         }
       />
+      <OpenRow to={ADDONS_PATH} label="Tillägg" hint="Frivilliga funktioner som är avstängda tills ni slår på dem" />
     </Group>
   );
 }

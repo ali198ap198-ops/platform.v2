@@ -104,6 +104,7 @@ export const AUDIT_FILTERS: ReadonlyArray<{ label: string; actions: readonly str
   },
   { label: "Kampanjer", actions: ["campaign.created", "campaign.archived"] },
   { label: "Assistenten", actions: ["assistant.proposal_executed"] },
+  { label: "Tillägg", actions: ["addon.switched", "addon.recorded"] },
 ];
 
 const INTEGRATION_ENTITY_TEXT: Record<string, string> = {
@@ -489,9 +490,57 @@ export function describeEntry(entry: AuditEntry): string {
     }
     case "assistant.proposal_executed":
       return `Godkände assistentens förslag: ${text(d.title)}`;
+    case "addon.switched":
+      return `${d.enabled ? "Slog på" : "Stängde av"} tillägget ${text(d.addon)}`;
+    case "addon.recorded":
+      return describeAddon(d);
     default:
       return entry.action;
   }
+}
+
+// What was done in one of the add-ons (Tillägg), by details.event.
+const ADDON_EVENTS: Record<string, string> = {
+  basis_document: "Registrerade ett underlag",
+  basis_document_withdrawn: "Tog bort ett registrerat underlag",
+  basis_supplement: "Kompletterade underlaget",
+  basis_included: "Markerade material som inkluderat",
+  basis_rejected: "Avfärdade en skillnad på underlaget",
+  basis_reversed: "Ångrade en åtgärd på underlaget",
+  basis_question: "Bad teknikern kontrollera material",
+  basis_answer: "Svarade på en fråga om material",
+  linked_return: "Lämnade tillbaka material mot ett uttag",
+  shipment_sent: "Skickade material mellan lagerplatser",
+  shipment_received: "Tog emot en sändning",
+  shipment_cancelled: "Tog tillbaka en sändning",
+  machine_facts: "Ändrade serienummer eller mätarställning",
+  payers: "Ändrade vem som betalar",
+  warranty_claim: "Skapade ett garantiärende",
+  warranty_sent: "Markerade ett garantiärende som skickat",
+  warranty_decided: "Sparade beslut om garanti",
+  warranty_paid: "Sparade ersättning för garanti",
+  warranty_closed: "Stängde ett garantiärende",
+  warranty_comment: "Kommenterade ett garantiärende",
+  recount: "Markerade en artikel för ny räkning",
+  kit_saved: "Sparade ett servicepaket",
+  kit_active: "Tog ett servicepaket i bruk",
+  kit_retired: "Slutade använda ett servicepaket",
+  kit_planned: "Planerade ett servicepaket",
+  quote_saved: "Sparade ett offertutkast",
+  quote_sent: "Markerade en offert som skickad",
+  quote_approved: "Sparade kundens godkännande av offert",
+  quote_rejected: "Sparade kundens nej till offert",
+  identification_added: "Lade till en okänd del",
+  identification_decided: "Avgjorde en okänd del",
+};
+
+function describeAddon(d: Record<string, unknown>): string {
+  const facts = [
+    d.order_number && `order ${text(d.order_number)}`, d.part && text(d.part), d.machine && `maskin ${text(d.machine)}`, d.name && text(d.name),
+    d.version && `version ${text(d.version)}`, d.supplier && text(d.supplier), d.reference && text(d.reference), d.source && `från ${text(d.source)}`,
+    d.target && `till ${text(d.target)}`, d.reason && text(d.reason),
+  ].filter(Boolean);
+  return `${ADDON_EVENTS[String(d.event)] ?? "Tillägg"}${facts.length ? `: ${facts.join(", ")}` : ""}`;
 }
 
 // How a change without a user was made (details.via in the backend).

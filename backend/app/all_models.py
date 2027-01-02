@@ -15,6 +15,8 @@ from app.security.models import LoginAttemptDB, RefreshTokenDB, UserDB, Verifica
 from app.services.assistant.models import AssistantProposalDB
 from app.services.knowledge.models import KnowledgeChunkDB, KnowledgeDocumentDB
 from app.tenants.db_models import TenantDB
+import app.workshop.addons.models  # noqa: F401  (the add-ons' tables)
+
 from app.workshop.models import (
     CustomerDB,
     MachineDB,

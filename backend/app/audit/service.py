@@ -99,6 +99,9 @@ class AuditAction(str, Enum):
     PURCHASE_ORDER_CLOSED = "purchase_order.closed"
     # An assistant proposal the user approved; entity_id is the proposal.
     ASSISTANT_PROPOSAL_EXECUTED = "assistant.proposal_executed"
+    # The optional add-ons (app/workshop/addons); details.event says what.
+    ADDON_SWITCHED = "addon.switched"
+    ADDON_RECORDED = "addon.recorded"
 
 
 def record(

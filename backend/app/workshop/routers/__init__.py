@@ -2,6 +2,7 @@
 
 from fastapi import APIRouter
 
+from app.workshop.addons import router as addons
 from app.workshop.routers import (
     attendance,
     campaigns,
@@ -34,3 +35,4 @@ for module in (
     staff_messages, deviations, service_templates, economy, chemicals,
 ):
     router.include_router(module.router)
+router.include_router(addons.router)

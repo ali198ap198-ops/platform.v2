@@ -5,7 +5,7 @@ Levande checklista för vidareutvecklingen enligt masterprompten
 Hur koden är uppbyggd står i [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md), driften
 i [`docs/drift.md`](docs/drift.md).
 
-Senast uppdaterad: 2026-12-29. Gren: `claude/project-thread-2covlx`. Inget
+Senast uppdaterad: 2027-01-02. Gren: `claude/cool-darwin-g4djmd`. Inget
 av detta är publicerat i produktion.
 
 ## Läget i korthet
@@ -17,6 +17,144 @@ av detta är publicerat i produktion.
 | 3. Kundövergång | Importcentret klart. Fortnox byggt men **ej anslutet**: kräver ett utvecklarkonto |
 | 4. Intelligent lagerhantering | Klar |
 | 5. Kommersiell beredskap | Kemikalieregister och säkerhetsgenomgång klara. Hemsidan ligger utanför kodbasen och är inte ändrad. Användartider är inte mätta |
+
+## Tillägg enligt "Havra Claude Produktutveckling" (januari 2027)
+
+Gren: `claude/cool-darwin-g4djmd`. Inget är publicerat i produktion.
+
+Allt nytt är frivilliga tillägg som är **avstängda** tills en administratör
+slår på dem under Inställningar, Tillägg (`/tillagg`). De har egna adresser
+(`/workshop/addons/*`), egna tabeller (`addon_*`) och egna vyer
+(`frontend/src/addons/`). Ordervyn, exportknappen, beräkningarna,
+inloggningen och de publika sidorna är inte ändrade.
+
+Rört i befintlig kod, bara tillagda rader: menyn får raden "Tillägg" när något
+tillägg är på (`app/Layout.tsx`), en adress (`app/AppRoutes.tsx`), en rad i
+inställningarna (`settings/SettingsPage.tsx`), svenska texter
+(`shared/messages.ts`, `admin/auditLog.ts`), två händelser i ändringsloggen
+(`audit/service.py`) och inkopplingen (`all_models.py`, `routers/__init__.py`).
+
+Migration: `d7f2b9c4e6a1`. Skapar bara nya tabeller. Provad på en kopia med
+demodata: alla befintliga tabeller och kolumner är identiska före, efter och
+efter återställning.
+
+### Fas 1: rätta underlaget
+
+| Del | Vy | Kod | Test |
+|---|---|---|---|
+| "2 liter saknas på underlaget", med uträkning och källor | `/tillagg/order/<id>/underlag` | `addons/basis.py`, `BasisView.tsx` | `test_addon_basis.py`, `27-addons.spec.ts` |
+| Komplettera, markera som inkluderat, avfärda, ångra | samma | samma | dubbeltryck, två administratörer, låst faktura, ändrad retur |
+| Be teknikern kontrollera, och svaret | `/tillagg/fragor` | samma | `test_the_technician_is_asked_and_answers` |
+| Samma status i Avvikelser och på ordern | `/avvikelser` | `deviations` återanvänd | `test_addon_basis.py` |
+
+Underlaget är det registrerade dokumentet från ekonomisystemet. Finns inget
+jämförs med Havras eget. Enheter räknas om bara när det är exakt, annars står
+det att omräkningsfaktorn saknas. En komplettering ändrar varken lagret,
+Havras underlag eller en skickad faktura: den är en egen rad med egen summa.
+
+### Fas 2: verkstadsflödet (K2, K5, K6, K8, K9)
+
+| Del | Vy | Test |
+|---|---|---|
+| Registrera med röst, text, skanning, favoriter och senaste. Order och plats syns alltid. Utkast sparas per användare | `/tillagg/order/<id>/registrera` | `addons.test.ts`, `27-addons.spec.ts` (utan täckning, omstart, ett uttag) |
+| Väntar, konflikt eller synkad per rad | samma | samma |
+| Verklig plats och hemhylla, retur mot ursprungsuttaget | `/tillagg/order/<id>/uttag` | `test_addons.py` |
+| Skickat, på väg, mottaget | `/tillagg/sandningar` | `test_goods_on_the_way_are_in_neither_van` |
+| Maskinens tidslinje med kvarhållna filter | `/tillagg/maskin` | `test_the_machine_has_one_line_of_time_and_hides_the_economy` |
+| Vem betalar vad, garantiärende med kvarvarande anspråk | `/tillagg/order/<id>/betalare`, `/tillagg/garanti` | `test_the_payers_add_up_…`, `test_a_partly_approved_claim_…` |
+| Tre frågor om material hålls isär | `/tillagg/order/<id>/fragor` | `test_the_material_check_…`, `test_what_was_not_used_suggests_no_sale` |
+
+Fanns redan: kö för arbete utan täckning, påfyllning per bil (`/lager/pafyllning`),
+reservationer, kontroll före fakturering.
+
+### Fas 3: kundbyte och ekonomi (K4, K7)
+
+| Del | Vy | Test |
+|---|---|---|
+| Gamla nummer, leverantörsnummer, skrivsätt, hylla, nollor. Flera träffar blir ett val | `/tillagg/artiklar` | `test_two_suppliers_with_the_same_number_are_a_choice`, `test_another_spelling_…` |
+| Återkommande differens till orsaker, händelser och ny räkning | `/tillagg/differenser` | `test_stock_that_keeps_differing_…` |
+| Godkänd version, skickat, mottaget, faktura, kredit | `/tillagg/order/<id>/underlag` | `test_addon_basis.py` |
+
+Fanns redan: provkörning, bekräftad import, ångra som behåller senare
+ändringar, samt Fortnoxutkast som aldrig görs två gånger när svaret uteblir
+(`test_setup_runs.py`, `test_economy.py`).
+
+### Fas 4: planering, paket och offert (K1, K3, K10)
+
+| Del | Vy | Test |
+|---|---|---|
+| Hinder, tidigaste start eller vad som saknas, dra och släpp | `/tillagg/planering` | `test_a_late_delivery_hits_the_right_job_…` |
+| "Vilka jobb riskerar att bli sena i morgon?" med länkar | knapp på tavlan | `addons.test.ts` |
+| Paket per modell, serienummer och intervall, i versioner | `/tillagg/servicepaket`, `/tillagg/order/<id>/paket` | `test_the_serial_number_decides_…`, `test_a_kit_is_planned_whole_…` |
+| Offert i versioner, kundens svar, godkänt mot använt | `/tillagg/order/<id>/offert` | `test_a_dearer_part_waits_for_the_customer` |
+| Okänd del med foto, möjliga träffar och bekräftelse | `/tillagg/okanda` | `test_an_unknown_part_is_matched_by_a_person_or_stays_unknown` |
+
+Fanns redan: riktad inventering, inköpsförslag med säsong, kemikalier,
+assistentens svar och nyckeltalen (`test_count_risk.py`, `test_purchasing.py`,
+`test_foresight.py`, `test_chemicals.py`, `test_risk_questions.py`,
+`test_insights.py`).
+
+### Fas 5: verifiering
+
+Den sista hela testkörningen pågår. Resultatet förs in här när den är klar.
+
+Demofallen (`27-addons.spec.ts`, inget är hårdkodat för ordernumren):
+
+- **1002:** 3 m hydraulslang ska lastas. Ingen skruvbrist, bilen har 50.
+- **1006:** 50 minuter blir en timme eftersom Havra debiterar per påbörjad
+  kvart. Vinterkampanjen ligger inte på ordern: en kampanj gäller först när
+  kontoret väljer den, och visas då per rad. Uttagen kom från BIL-SARA, och
+  2B och 8D visas som hemplatser.
+- **1007:** olja och filter från 0999 är historik. Inget finns på underlaget.
+- **Zon B:** −225 och −290 kr är −515 kr. Slangen utan etikett står för sig,
+  utan värde, och inventeringen väntar på godkännande.
+
+### Checklistan med 17 punkter
+
+| # | Punkt | Vy | Test |
+|---|---|---|---|
+| 1 | Uttag och retur | `/tillagg/order/<id>/uttag` | `test_addons.py` |
+| 2 | Samtidighet | `/tillagg/order/<id>/registrera` | `test_workshop.py`, `27-addons.spec.ts` |
+| 3 | Debiteringsregel | ordern, `/tillagg/order/<id>/betalare` | `test_order_prices_and_trace.py`, `test_addons.py` |
+| 4 | Isolering och logg | `/andringslogg` | `test_security_sweep.py`, `test_only_the_right_roles_…` |
+| 5 | Provimport | `/lagg-upp` | `test_setup_runs.py` |
+| 6 | Orderkontroll | `/tillagg/order/<id>/underlag` | `test_addon_basis.py` |
+| 7 | Anteckning mot material | `/tillagg/order/<id>/fragor` | `test_what_was_not_used_suggests_no_sale` |
+| 8 | Gemensam avvikelselista | `/avvikelser` | `test_deviations.py`, `test_addon_basis.py` |
+| 9 | Exportkvitto | `/tillagg/order/<id>/underlag` | `test_addon_basis.py`, `test_economy.py` |
+| 10 | Brist inför avresa | `/lager/pafyllning`, `/tillagg/planering` | `test_refill.py`, `test_addons.py` |
+| 11 | Riktad omräkning | `/lager`, inventering | `test_count_risk.py` |
+| 12 | Okänd vara | `/tillagg/okanda` | `test_addons.py` |
+| 13 | Ersättningskedja | `/tillagg/artiklar` | `test_addons.py`, `test_part_numbers.py` |
+| 14 | Servicemall | `/tillagg/servicepaket` | `test_addons.py`, `test_service_templates.py` |
+| 15 | Prognos och inköp | `/lager`, inköp | `test_purchasing.py`, `test_foresight.py` |
+| 16 | Röstregistrering | `/tillagg/order/<id>/registrera` | `addons.test.ts` |
+| 17 | Återkoppling och dagslista | `/avvikelser` | `test_deviations.py`, `test_insights.py` |
+
+Mätningar i verklig verksamhet (tid, sökträffar, falsklarm) är **inte
+genomförda**. Jämförelser med andra produkter är inte heller gjorda.
+
+### Begränsningar i tilläggen
+
+- Röst tolkas av webbläsaren och kräver oftast anslutning. Textfältet fungerar
+  alltid. Riktigt tal i buller är inte provat.
+- Ingen text läses ur foton (OCR). Etiketten skrivs av för hand.
+- Retur mot ett visst uttag och sändningar kräver anslutning. Den vanliga
+  returen på ordern köas som förut.
+- Listan Avvikelser får med en ny skillnad när kontrollvyn öppnas.
+- Mottaget underlag och faktura skrivs in för hand tills en anslutning finns.
+- En artikel har en leverantör i registret.
+- Ersättningsnummer har ingen egen giltighetstid eller serienummergräns; den
+  gränsen finns på servicepaketen.
+
+### Kräver godkännande, inte gjort
+
+| Ändring | Varför | Påverkar |
+|---|---|---|
+| Visa "Kontroll av underlag" direkt på ordersidan | Ett steg mindre för kontoret | Ordervyn |
+| Stoppa även kontorets godkännande när en dyrare del väntar på kunden | I dag stoppas fakturamarkeringen, och därmed båda exporterna, men inte själva godkännandet | Godkännandet på ordern |
+| Låta assistenten svara bara för i morgon | Den svarar i dag om alla jobb med risk | Assistentens befintliga svar |
+| Köa retur mot uttag och sändningar utan täckning | Kön känner bara igen befintliga åtgärder | Den gemensamma kön |
 
 ## Fas 1: stabilisering
 

@@ -1,6 +1,6 @@
 import { Fragment, Suspense, lazy, useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
-import { CircleHelp, TriangleAlert, Sparkles, X, ClipboardList, Ellipsis, FileText, FileUp, History, Inbox, LogOut, Menu, MessageSquarePlus, MessagesSquare, Monitor, Moon, Package, Settings, Sun, Users, Wrench, type LucideIcon } from "lucide-react";
+import { Blocks, CircleHelp, TriangleAlert, Sparkles, X, ClipboardList, Ellipsis, FileText, FileUp, History, Inbox, LogOut, Menu, MessageSquarePlus, MessagesSquare, Monitor, Moon, Package, Settings, Sun, Users, Wrench, type LucideIcon } from "lucide-react";
 import { THEME_LABELS, applyTheme, nextTheme, readTheme, subscribeTheme, type ThemeChoice } from "../design/theme";
 import { useOffline } from "../offline/OfflineContext";
 import SyncStatus from "../offline/SyncStatus";
@@ -20,6 +20,7 @@ import { APP_NAME } from "../shared/appName";
 import { personName } from "../shared/utils";
 import { maySendMessages, unreadCount, type StaffThread } from "../messages/staffMessages";
 import { useMessagePolling } from "../messages/useMessagePolling";
+import { ADDONS_PATH, menuPath, type Addon } from "../addons/addons";
 import { hasAssistant, opensAsPanel, urgentCount, type Briefing } from "../ai/assistant";
 
 // Loaded when the panel is first opened.
@@ -111,6 +112,9 @@ function Layout({ user, onLogout }: Props) {
   const { pathname } = useLocation();
   const navigation = navigationFor(user.role);
   const current = activeItem(navigation, pathname);
+  // The optional add-ons are in the menu only when the company has one on.
+  const addons = useApiQuery<Addon[]>(WORKSHOP_ROLES.includes(user.role) ? "/workshop/addons/switches" : null).data;
+  const inAddons = pathname === ADDONS_PATH || pathname.startsWith(`${ADDONS_PATH}/`);
   const inSettings = pathname.startsWith(PATHS.settings);
   const bottom = bottomNavigation(navigation);
   const currentInMore = bottom.more && !bottom.tabs.some((item) => item.key === current?.key);
@@ -200,6 +204,12 @@ function Layout({ user, onLogout }: Props) {
               )}
             </Fragment>
           ))}
+          {addons?.some((each) => each.enabled) && (
+            <NavLink to={menuPath(pathname)} className={`nav-item${inAddons ? " active" : ""}`} aria-current={inAddons ? "page" : undefined} onClick={closeOnPhone}>
+              <Blocks size={20} aria-hidden="true" />
+              <span>Tillägg</span>
+            </NavLink>
+          )}
         </nav>
         <div className="sidebar-bottom">
           <NavLink
@@ -262,7 +272,7 @@ function Layout({ user, onLogout }: Props) {
           >
             <Menu size={22} aria-hidden="true" />
           </button>
-          <span className="topbar-title">{current?.label ?? (inSettings ? "Inställningar" : APP_NAME)}</span>
+          <span className="topbar-title">{current?.label ?? (inSettings ? "Inställningar" : inAddons ? "Tillägg" : APP_NAME)}</span>
           <SyncStatus />
           {assistant && (
             <button

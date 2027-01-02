@@ -28,6 +28,7 @@ const PricesPage = lazy(() => import("../office/PricesPage"));
 const DeviationsPage = lazy(() => import("../deviations/DeviationsPage"));
 const TemplatesPage = lazy(() => import("../office/TemplatesPage"));
 const ImportCentre = lazy(() => import("../setup/ImportCentre"));
+const AddonsPage = lazy(() => import("../addons/AddonsPage"));
 
 type Props = { user: AppUser; onLogout: () => void };
 
@@ -146,6 +147,8 @@ function AppRoutes({ user, onLogout }: Props) {
         <Route path="lager/:tab?" element={only(workshop, <WarehouseRoute user={user} />)} />
         <Route path="avvikelser/:deviationId?" element={only(workshop && can(user.role, "view_prices"), <DeviationsPage role={user.role} />)} />
         <Route path="lagg-upp/:section?" element={only(maySetUp(user.role), <SetupRoute user={user} />)} />
+
+        <Route path="tillagg/*" element={only(workshop, <AddonsPage user={user} />)} />
 
         <Route path="meddelanden/:thread?" element={only(maySendMessages(user.role), <MessagesPage />)} />
         <Route path="ai/:conversationId?" element={only(canUseAiAssistant(user.role), <ChatPage role={user.role} />)} />
